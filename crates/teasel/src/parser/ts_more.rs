@@ -120,6 +120,18 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			}
 			expression
 		};
+		let type_arguments = if matches!(self.tok.kind, Kind::Lt | Kind::LtLt) {
+			self.attempt(|p| {
+				let list = p.parse_type_arguments_in_expression();
+				if p.tok.kind != Kind::ParenL {
+					p.fail();
+				}
+				list
+			})
+			.flatten()
+		} else {
+			None
+		};
 		if self.error {
 			return expression;
 		}
@@ -136,6 +148,9 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				},
 				callee_start,
 			);
+			if type_arguments.is_some() && !self.error {
+				self.extras_mut(expression).type_arguments = type_arguments;
+			}
 		}
 		self.scratch.ts.state.decorators.pop();
 		self.add(NodeKind::Decorator { expression }, start)
