@@ -426,6 +426,9 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		if self.error {
 			return Some(NodeId::at(0));
 		}
+		if matches!(self.src.as_bytes().get(self.prev_end as usize), Some(b'>' | b'=')) {
+			return None;
+		}
 		if is_optional_call && self.tok.kind != Kind::ParenL {
 			return None;
 		}
