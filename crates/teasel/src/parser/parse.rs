@@ -2855,10 +2855,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	#[cold]
 	#[inline(never)]
 	fn construct(&mut self, start: u32) -> NodeId {
-		// `new` is read as a name is: spelled with an escape it is no error
-		if self.tok.flags & ESCAPED != 0 {
-			self.named(self.tok);
-		}
 		self.bump(true);
 		if self.tok.kind == Kind::Dot {
 			let name = self.ast.strings.intern("new");
