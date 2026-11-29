@@ -860,8 +860,9 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			if self.depth > MAX_DEPTH {
 				return self.raise(self.tok.start, Code::NestingDepth);
 			}
+			let floor = if kind == Kind::QuestionQuestion { PREC[Kind::AmpAmp as usize] } else { prec };
 			let right = if self.operator_follows() {
-				self.binary(operand, right_start, prec)
+				self.binary(operand, right_start, floor)
 			} else {
 				operand
 			};
