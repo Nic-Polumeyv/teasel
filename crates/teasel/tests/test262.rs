@@ -13,8 +13,9 @@ use teasel::estree::parse;
 use teasel::{Entry, Options, parse_at};
 
 /// Where the suite predates the language: `\8` and `\9` in sloppy strings (Annex B, ES2021),
-/// class fields (ES2022), `for (var x = 1 in o)` (Annex B.3.5) and a function declared twice in
-/// a sloppy block (Annex B.3.3.4).
+/// class fields (ES2022), `for (var x = 1 in o)` (Annex B.3.5), a function declared twice in
+/// a sloppy block (Annex B.3.3.4) and a catch parameter declared again by the `var` of a for-of
+/// (Annex B.3.4).
 const SUPERSEDED: &[&str] = &[
 	"fail/0d5e450f1da8a92a.js",
 	"fail/748656edbfb2d0bb.js",
@@ -23,6 +24,7 @@ const SUPERSEDED: &[&str] = &[
 	"fail/98204d734f8c72b3.js",
 	"fail/ef81b93cf9bdb4ec.js",
 	"fail/e3fbcf63d7e43ead.js",
+	"early/0f5f47108da5c34e.js",
 	"early/12a74c60f52a60de.js",
 	"early/1aff49273f3e3a98.js",
 	"early/be7329119eaa3d47.js",
