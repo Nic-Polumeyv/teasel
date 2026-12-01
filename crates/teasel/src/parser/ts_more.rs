@@ -120,6 +120,18 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			}
 			expression
 		};
+		let type_arguments = if matches!(self.tok.kind, Kind::Lt | Kind::LtLt) {
+			self.attempt(|p| {
+				let list = p.parse_type_arguments_in_expression();
+				if p.tok.kind != Kind::ParenL {
+					p.fail();
+				}
+				list
+			})
+			.flatten()
+		} else {
+			None
+		};
 		if self.error {
 			return expression;
 		}
@@ -136,6 +148,9 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				},
 				callee_start,
 			);
+			if type_arguments.is_some() && !self.error {
+				self.extras_mut(expression).type_arguments = type_arguments;
+			}
 		}
 		self.scratch.ts.state.decorators.pop();
 		self.add(NodeKind::Decorator { expression }, start)
@@ -454,7 +469,9 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			}
 			return Some(node);
 		}
-		if matches!(self.tok.kind, Kind::Gt | Kind::GtGt | Kind::GtGtGt | Kind::LtLt)
+		if (Kind::Gt as u8..=Kind::GtEq as u8).contains(&(self.tok.kind as u8))
+			|| self.tok.kind == Kind::Lt
+			|| self.src.as_bytes().get(self.prev_end as usize) == Some(&b'=')
 			|| (self.tok.kind != Kind::ParenL && self.starts_expression() && !self.newline())
 		{
 			return None;

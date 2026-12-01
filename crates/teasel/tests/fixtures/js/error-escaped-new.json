@@ -2,14 +2,14 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 41,
+			"code": 11,
 			"args": [
-				"a"
+				"new"
 			],
-			"pos": 28,
-			"end": 28,
+			"pos": 0,
+			"end": 8,
 			"line": 1,
-			"column": 28
+			"column": 0
 		}
 	]
 }

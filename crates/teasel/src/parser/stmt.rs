@@ -897,14 +897,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			let NodeKind::VariableDeclaration { declarations, .. } = self.ast.node(init).kind else {
 				unreachable!()
 			};
-			let of = self.is_word(b"of");
-			if kind == VariableKind::Var && of {
-				self.check_for_of_var(declarations);
-				if self.error {
-					return init;
-				}
-			}
-			if (self.tok.kind == Kind::In || of) && declarations.len == 1 {
+			if (self.tok.kind == Kind::In || self.is_word(b"of")) && declarations.len == 1 {
 				let is_await = if self.tok.kind == Kind::In {
 					if let Some(pos) = await_at {
 						return self.raise(pos, Code::UnexpectedToken);
@@ -984,34 +977,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			return self.raise(pos, Code::UnexpectedToken);
 		}
 		self.for_rest(start, Some(init))
-	}
-
-	/// Annex B.3.4 lets a var redeclare the parameter of a simple catch clause, except the
-	/// binding of a for-of.
-	#[cold]
-	#[inline(never)]
-	fn check_for_of_var(&mut self, declarations: List) {
-		let mut stack: Vec<Option<NodeId>> = (0..declarations.len).map(|i| self.ast.nth(declarations, i)).collect();
-		while let Some(item) = stack.pop() {
-			let Some(id) = item else { continue };
-			let node = *self.ast.node(id);
-			match node.kind {
-				NodeKind::Identifier { name } => {
-					if self.rebinds_catch_param(name) {
-						self.raise_name(node.start, Code::Redeclaration, name);
-						return;
-					}
-				}
-				NodeKind::VariableDeclarator { id, .. } => stack.push(Some(id)),
-				NodeKind::ObjectPattern { properties: list } | NodeKind::ArrayPattern { elements: list } => {
-					stack.extend((0..list.len).map(|i| self.ast.nth(list, i)));
-				}
-				NodeKind::Property { value, .. } => stack.push(Some(value)),
-				NodeKind::RestElement { argument } => stack.push(Some(argument)),
-				NodeKind::AssignmentPattern { left, .. } => stack.push(Some(left)),
-				_ => {}
-			}
-		}
 	}
 
 	fn for_rest(&mut self, start: u32, init: Option<NodeId>) -> NodeId {
