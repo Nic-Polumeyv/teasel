@@ -2,8 +2,10 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 131,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"A 'set' accessor cannot have an optional parameter"
+			],
 			"pos": 16,
 			"end": 16,
 			"line": 1,

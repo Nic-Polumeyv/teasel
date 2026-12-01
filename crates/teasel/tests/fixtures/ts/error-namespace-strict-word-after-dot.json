@@ -2,9 +2,9 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 10,
+			"code": "js_parse_error",
 			"args": [
-				"yield"
+				"The keyword 'yield' is reserved"
 			],
 			"pos": 12,
 			"end": 12,

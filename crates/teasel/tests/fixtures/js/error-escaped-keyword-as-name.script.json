@@ -2,12 +2,12 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 11,
+			"code": "js_parse_error",
 			"args": [
-				"if"
+				"Escape sequence in keyword if"
 			],
 			"pos": 4,
-			"end": 11,
+			"end": 4,
 			"line": 1,
 			"column": 4
 		}

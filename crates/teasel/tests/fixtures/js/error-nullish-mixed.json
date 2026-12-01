@@ -2,10 +2,12 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 79,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"Logical expressions and coalesce expressions cannot be mixed. Wrap either by parentheses"
+			],
 			"pos": 7,
-			"end": 9,
+			"end": 7,
 			"line": 1,
 			"column": 7
 		}

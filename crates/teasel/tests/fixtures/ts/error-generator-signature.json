@@ -2,8 +2,10 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 166,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"An overload signature cannot be declared as a generator"
+			],
 			"pos": 12,
 			"end": 12,
 			"line": 1,

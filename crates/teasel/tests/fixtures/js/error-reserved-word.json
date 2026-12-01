@@ -2,9 +2,9 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 9,
+			"code": "js_parse_error",
 			"args": [
-				"class"
+				"Unexpected keyword 'class'"
 			],
 			"pos": 6,
 			"end": 6,

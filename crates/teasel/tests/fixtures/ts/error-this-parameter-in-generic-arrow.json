@@ -2,8 +2,10 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 72,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"Assigning to rvalue"
+			],
 			"pos": 15,
 			"end": 15,
 			"line": 1,

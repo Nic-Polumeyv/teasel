@@ -2,7 +2,7 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 217,
+			"code": "svelte_meta_invalid_placement",
 			"args": [
 				"svelte:window"
 			],

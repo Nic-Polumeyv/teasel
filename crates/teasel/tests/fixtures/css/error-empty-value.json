@@ -2,7 +2,7 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 194,
+			"code": "css_empty_declaration",
 			"args": [],
 			"pos": 6,
 			"end": 12,

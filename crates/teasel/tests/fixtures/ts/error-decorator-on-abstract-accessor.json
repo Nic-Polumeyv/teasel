@@ -2,8 +2,10 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 126,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"A decorator can only decorate a method or accessor with a body"
+			],
 			"pos": 19,
 			"end": 19,
 			"line": 1,

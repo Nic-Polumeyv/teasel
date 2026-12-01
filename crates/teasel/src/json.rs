@@ -103,8 +103,22 @@ impl Json {
 		if marks.is_empty() {
 			return self.text(value);
 		}
+		self.begin_text();
+		self.part(value, marks);
+		self.end_text();
+	}
+
+	/// A string written in parts: each `part` between `begin_text` and `end_text`.
+	pub(crate) fn begin_text(&mut self) {
 		self.sep();
 		self.out.push('"');
+	}
+
+	pub(crate) fn end_text(&mut self) {
+		self.out.push('"');
+	}
+
+	pub(crate) fn part(&mut self, value: &str, marks: &[crate::interner::Surrogate]) {
 		let mut marks = marks.iter();
 		let mut next = marks.next();
 		let mut units = 0u32;
@@ -121,7 +135,6 @@ impl Json {
 			units += c.len_utf16() as u32;
 		}
 		escape_json(&mut self.out, &value[from..]);
-		self.out.push('"');
 	}
 }
 

@@ -2,9 +2,9 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 134,
+			"code": "js_parse_error",
 			"args": [
-				"override"
+				"'override' modifier cannot appear on a constructor declaration"
 			],
 			"pos": 20,
 			"end": 20,

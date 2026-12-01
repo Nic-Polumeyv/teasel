@@ -169,17 +169,9 @@
 	"comments": [],
 	"errors": [
 		{
-			"code": 0,
-			"args": [],
-			"pos": 11,
-			"end": 12,
-			"line": 1,
-			"column": 11
-		},
-		{
-			"code": 8,
+			"code": "js_parse_error",
 			"args": [
-				")"
+				"Unexpected token"
 			],
 			"pos": 11,
 			"end": 11,
@@ -187,9 +179,19 @@
 			"column": 11
 		},
 		{
-			"code": 8,
+			"code": "js_parse_error",
 			"args": [
-				"@"
+				"Unexpected character ')'"
+			],
+			"pos": 11,
+			"end": 11,
+			"line": 1,
+			"column": 11
+		},
+		{
+			"code": "js_parse_error",
+			"args": [
+				"Unexpected character '@'"
 			],
 			"pos": 25,
 			"end": 25,
@@ -197,9 +199,9 @@
 			"column": 5
 		},
 		{
-			"code": 8,
+			"code": "js_parse_error",
 			"args": [
-				"@"
+				"Unexpected character '@'"
 			],
 			"pos": 50,
 			"end": 50,

@@ -2,10 +2,12 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 84,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"'super' keyword outside a method"
+			],
 			"pos": 0,
-			"end": 5,
+			"end": 0,
 			"line": 1,
 			"column": 0
 		}

@@ -2,9 +2,9 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 81,
+			"code": "js_parse_error",
 			"args": [
-				"#x"
+				"Private field '#x' must be declared in an enclosing class"
 			],
 			"pos": 21,
 			"end": 21,

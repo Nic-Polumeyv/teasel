@@ -2225,17 +2225,19 @@
 	"comments": [],
 	"errors": [
 		{
-			"code": 0,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"Unexpected token"
+			],
 			"pos": 973,
-			"end": 974,
+			"end": 973,
 			"line": 71,
 			"column": 13
 		},
 		{
-			"code": 41,
+			"code": "js_parse_error",
 			"args": [
-				"b0"
+				"Identifier 'b0' has already been declared"
 			],
 			"pos": 979,
 			"end": 979,
@@ -2243,17 +2245,19 @@
 			"column": 4
 		},
 		{
-			"code": 0,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"Unexpected token"
+			],
 			"pos": 1011,
-			"end": 1012,
+			"end": 1011,
 			"line": 74,
 			"column": 13
 		},
 		{
-			"code": 41,
+			"code": "js_parse_error",
 			"args": [
-				"b1"
+				"Identifier 'b1' has already been declared"
 			],
 			"pos": 1018,
 			"end": 1018,
@@ -2261,9 +2265,9 @@
 			"column": 5
 		},
 		{
-			"code": 41,
+			"code": "js_parse_error",
 			"args": [
-				"a3"
+				"Identifier 'a3' has already been declared"
 			],
 			"pos": 1028,
 			"end": 1028,
@@ -2271,9 +2275,9 @@
 			"column": 4
 		},
 		{
-			"code": 41,
+			"code": "js_parse_error",
 			"args": [
-				"b1"
+				"Identifier 'b1' has already been declared"
 			],
 			"pos": 1036,
 			"end": 1036,
@@ -2281,9 +2285,9 @@
 			"column": 4
 		},
 		{
-			"code": 41,
+			"code": "js_parse_error",
 			"args": [
-				"b1"
+				"Identifier 'b1' has already been declared"
 			],
 			"pos": 1049,
 			"end": 1049,

@@ -2,8 +2,10 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 32,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"Expecting Unicode escape sequence \\uXXXX"
+			],
 			"pos": 22,
 			"end": 22,
 			"line": 1,

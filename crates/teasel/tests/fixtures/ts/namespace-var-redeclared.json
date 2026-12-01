@@ -2,9 +2,9 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 41,
+			"code": "js_parse_error",
 			"args": [
-				"x"
+				"Identifier 'x' has already been declared"
 			],
 			"pos": 31,
 			"end": 31,

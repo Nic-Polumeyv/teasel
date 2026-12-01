@@ -85,9 +85,9 @@
 	"comments": [],
 	"errors": [
 		{
-			"code": 47,
+			"code": "js_parse_error",
 			"args": [
-				"b"
+				"Export 'b' is not defined"
 			],
 			"pos": 17,
 			"end": 17,
@@ -95,9 +95,9 @@
 			"column": 17
 		},
 		{
-			"code": 47,
+			"code": "js_parse_error",
 			"args": [
-				"a"
+				"Export 'a' is not defined"
 			],
 			"pos": 31,
 			"end": 31,

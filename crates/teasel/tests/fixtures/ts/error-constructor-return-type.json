@@ -2,8 +2,10 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 133,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"Type annotation cannot appear on a constructor declaration"
+			],
 			"pos": 23,
 			"end": 23,
 			"line": 1,

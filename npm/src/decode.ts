@@ -2,7 +2,7 @@
 // is spelled and where its fields sit.
 
 import type { Tree, Views } from './types.ts';
-import { CODES } from './types.ts';
+import { CODES } from './codes.ts';
 import { SLOT, type Flags } from './options.ts';
 
 // symbol keys: ten times cheaper than a WeakMap entry, and skipped by JSON, Object.keys and for-in

@@ -2,7 +2,7 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 211,
+			"code": "script_reserved_attribute",
 			"args": [
 				"server"
 			],

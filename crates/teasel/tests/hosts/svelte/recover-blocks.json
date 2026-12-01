@@ -138,7 +138,7 @@
 	"comments": [],
 	"errors": [
 		{
-			"code": 191,
+			"code": "block_unclosed",
 			"args": [],
 			"pos": 5,
 			"end": 6,
@@ -146,7 +146,7 @@
 			"column": 5
 		},
 		{
-			"code": 191,
+			"code": "block_unclosed",
 			"args": [],
 			"pos": 26,
 			"end": 27,
@@ -154,7 +154,7 @@
 			"column": 7
 		},
 		{
-			"code": 188,
+			"code": "block_invalid_continuation_placement",
 			"args": [],
 			"pos": 48,
 			"end": 48,
@@ -162,7 +162,7 @@
 			"column": 1
 		},
 		{
-			"code": 192,
+			"code": "block_unexpected_close",
 			"args": [],
 			"pos": 56,
 			"end": 56,
@@ -170,8 +170,10 @@
 			"column": 1
 		},
 		{
-			"code": 0,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"Unexpected token"
+			],
 			"pos": 70,
 			"end": 70,
 			"line": 5,

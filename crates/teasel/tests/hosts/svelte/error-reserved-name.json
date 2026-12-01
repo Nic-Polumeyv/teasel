@@ -2,7 +2,7 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 6,
+			"code": "unexpected_reserved_word",
 			"args": [
 				"class"
 			],

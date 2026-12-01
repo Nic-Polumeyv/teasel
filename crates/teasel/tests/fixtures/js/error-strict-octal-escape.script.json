@@ -2,8 +2,10 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 38,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"Octal literal in strict mode"
+			],
 			"pos": 26,
 			"end": 26,
 			"line": 1,

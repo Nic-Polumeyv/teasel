@@ -2,8 +2,10 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 29,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"Bad character escape sequence"
+			],
 			"pos": 9,
 			"end": 9,
 			"line": 1,

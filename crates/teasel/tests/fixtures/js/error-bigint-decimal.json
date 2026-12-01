@@ -2,8 +2,10 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 24,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"Identifier directly after number"
+			],
 			"pos": 3,
 			"end": 3,
 			"line": 1,

@@ -70,26 +70,32 @@
 	"comments": [],
 	"errors": [
 		{
-			"code": 0,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"Unexpected token"
+			],
 			"pos": 14,
-			"end": 15,
+			"end": 14,
 			"line": 1,
 			"column": 14
 		},
 		{
-			"code": 0,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"Unexpected token"
+			],
 			"pos": 24,
-			"end": 25,
+			"end": 24,
 			"line": 2,
 			"column": 8
 		},
 		{
-			"code": 0,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"Unexpected token"
+			],
 			"pos": 31,
-			"end": 32,
+			"end": 31,
 			"line": 3,
 			"column": 5
 		}

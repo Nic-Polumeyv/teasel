@@ -209,7 +209,8 @@ impl<'a> Writer<'a> {
 		self.json.end();
 	}
 
-	/// The recovered errors as the thrown one would be: code, args, `pos`, `end`, `line`, `column`.
+	/// The errors as the package answers them: one of Svelte's with its code, arguments and range,
+	/// one of JavaScript's as `js_parse_error` at `pos` with its sentence, the arguments in it.
 	fn errors(&mut self) {
 		let places = self.positions.of_errors(self.source, &self.ast.errors);
 		self.key("errors");
@@ -217,17 +218,30 @@ impl<'a> Writer<'a> {
 		for (error, [pos, end, line, column]) in self.ast.errors.iter().zip(places) {
 			self.json.object();
 			self.key("code");
-			self.json.int(error.code as u32);
+			self.json.text(error.code.sentence().map_or(error.code.name(), |_| "js_parse_error"));
 			self.key("args");
 			self.json.list();
-			for &arg in error.args.iter().flatten() {
-				self.str_of(arg);
+			match error.code.sentence() {
+				Some(sentence) => {
+					let mut args = error.args.iter().flatten();
+					self.json.begin_text();
+					for (i, part) in sentence.split("{}").enumerate() {
+						if i > 0
+							&& let Some(&arg) = args.next()
+						{
+							self.json.part(self.ast.str(arg), self.ast.strings.marks_of(arg));
+						}
+						self.json.part(part, &[]);
+					}
+					self.json.end_text();
+				}
+				None => error.args.iter().flatten().for_each(|&arg| self.str_of(arg)),
 			}
 			self.json.end();
 			self.key("pos");
 			self.json.int(pos);
 			self.key("end");
-			self.json.int(end);
+			self.json.int(if error.code.sentence().is_some() { pos } else { end });
 			self.key("line");
 			self.json.int(line);
 			self.key("column");

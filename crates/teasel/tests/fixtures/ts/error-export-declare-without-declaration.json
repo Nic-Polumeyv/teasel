@@ -2,10 +2,12 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 146,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"'export declare' must be followed by an ambient declaration"
+			],
 			"pos": 15,
-			"end": 16,
+			"end": 15,
 			"line": 1,
 			"column": 15
 		}

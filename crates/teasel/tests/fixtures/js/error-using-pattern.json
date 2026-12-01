@@ -2,9 +2,9 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 91,
+			"code": "js_parse_error",
 			"args": [
-				"using"
+				"'using' declarations may not have binding patterns"
 			],
 			"pos": 27,
 			"end": 27,

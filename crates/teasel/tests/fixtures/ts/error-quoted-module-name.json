@@ -2,10 +2,12 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 142,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"Only ambient modules can use quoted names"
+			],
 			"pos": 7,
-			"end": 10,
+			"end": 7,
 			"line": 1,
 			"column": 7
 		}

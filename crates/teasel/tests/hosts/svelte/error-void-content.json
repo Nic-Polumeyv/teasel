@@ -2,7 +2,7 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 222,
+			"code": "void_element_invalid_content",
 			"args": [],
 			"pos": 5,
 			"end": 5,

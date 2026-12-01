@@ -2,9 +2,9 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 46,
+			"code": "js_parse_error",
 			"args": [
-				"b"
+				"Duplicate export 'b'"
 			],
 			"pos": 42,
 			"end": 42,

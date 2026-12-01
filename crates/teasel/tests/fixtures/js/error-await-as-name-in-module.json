@@ -2,8 +2,10 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 66,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"Cannot use keyword 'await' outside an async function"
+			],
 			"pos": 4,
 			"end": 4,
 			"line": 1,

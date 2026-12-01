@@ -2,10 +2,12 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 184,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"Invalid regular expression: Invalid character class"
+			],
 			"pos": 2,
-			"end": 6,
+			"end": 2,
 			"line": 1,
 			"column": 2
 		}

@@ -156,23 +156,27 @@
 	"comments": [],
 	"errors": [
 		{
-			"code": 0,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"Unexpected token"
+			],
 			"pos": 9,
 			"end": 9,
 			"line": 1,
 			"column": 9
 		},
 		{
-			"code": 0,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"Unexpected token"
+			],
 			"pos": 16,
-			"end": 17,
+			"end": 16,
 			"line": 1,
 			"column": 16
 		},
 		{
-			"code": 186,
+			"code": "attribute_empty_shorthand",
 			"args": [],
 			"pos": 18,
 			"end": 18,
@@ -180,15 +184,17 @@
 			"column": 18
 		},
 		{
-			"code": 0,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"Unexpected token"
+			],
 			"pos": 32,
-			"end": 33,
+			"end": 32,
 			"line": 2,
 			"column": 8
 		},
 		{
-			"code": 2,
+			"code": "expected_token",
 			"args": [
 				"="
 			],
@@ -198,15 +204,17 @@
 			"column": 8
 		},
 		{
-			"code": 0,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"Unexpected token"
+			],
 			"pos": 32,
-			"end": 33,
+			"end": 32,
 			"line": 2,
 			"column": 8
 		},
 		{
-			"code": 2,
+			"code": "expected_token",
 			"args": [
 				">"
 			],

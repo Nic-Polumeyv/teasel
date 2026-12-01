@@ -2,12 +2,12 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 92,
+			"code": "js_parse_error",
 			"args": [
-				"using"
+				"Missing initializer in using declaration"
 			],
 			"pos": 9,
-			"end": 10,
+			"end": 9,
 			"line": 1,
 			"column": 9
 		}

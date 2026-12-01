@@ -499,7 +499,7 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 // a tag under `svelte:` needs a rule of its own; under any other prefix it reads as any other
 // a caller raises an error as Svelte's own: every code the package names is one of its compiler's
 {
-	const { CODES } = await import('../src/types.ts');
+	const { CODES } = await import('../src/codes.ts');
 	const catalog = await import(new URL('src/compiler/errors.js', import.meta.resolve('svelte/package.json')).href);
 	for (const [code, sentence] of CODES) if (sentence === undefined) assert.equal(typeof catalog[code], 'function', code);
 	assert.equal(typeof catalog.js_parse_error, 'function');

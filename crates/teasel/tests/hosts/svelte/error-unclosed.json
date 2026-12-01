@@ -2,7 +2,7 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 203,
+			"code": "element_unclosed",
 			"args": [
 				"div"
 			],

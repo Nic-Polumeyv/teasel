@@ -2,8 +2,10 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 15,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"Unterminated comment"
+			],
 			"pos": 0,
 			"end": 0,
 			"line": 1,

@@ -2,9 +2,9 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 8,
+			"code": "js_parse_error",
 			"args": [
-				"]"
+				"Unexpected character ']'"
 			],
 			"pos": 18,
 			"end": 18,

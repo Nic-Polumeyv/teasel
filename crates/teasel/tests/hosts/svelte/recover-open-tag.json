@@ -117,7 +117,7 @@
 	"comments": [],
 	"errors": [
 		{
-			"code": 2,
+			"code": "expected_token",
 			"args": [
 				">"
 			],
@@ -127,7 +127,7 @@
 			"column": 0
 		},
 		{
-			"code": 2,
+			"code": "expected_token",
 			"args": [
 				">"
 			],

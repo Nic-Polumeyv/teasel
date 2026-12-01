@@ -2,9 +2,9 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 118,
+			"code": "js_parse_error",
 			"args": [
-				"accessor"
+				"Index signatures cannot have the 'accessor' modifier"
 			],
 			"pos": 10,
 			"end": 10,

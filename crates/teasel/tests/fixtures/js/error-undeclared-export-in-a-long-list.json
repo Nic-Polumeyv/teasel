@@ -2,9 +2,9 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 47,
+			"code": "js_parse_error",
 			"args": [
-				"a5"
+				"Export 'a5' is not defined"
 			],
 			"pos": 349,
 			"end": 349,

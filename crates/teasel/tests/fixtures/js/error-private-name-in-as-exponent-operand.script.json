@@ -2,8 +2,10 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 80,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"Private identifier can only be left side of binary expression"
+			],
 			"pos": 25,
 			"end": 25,
 			"line": 1,
