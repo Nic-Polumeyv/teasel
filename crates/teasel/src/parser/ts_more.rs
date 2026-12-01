@@ -441,9 +441,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		if self.error {
 			return Some(NodeId::at(0));
 		}
-		if matches!(self.src.as_bytes().get(self.prev_end as usize), Some(b'>' | b'=')) {
-			return None;
-		}
 		if is_optional_call && self.tok.kind != Kind::ParenL {
 			return None;
 		}
@@ -472,7 +469,9 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			}
 			return Some(node);
 		}
-		if matches!(self.tok.kind, Kind::Gt | Kind::GtGt | Kind::GtGtGt | Kind::LtLt)
+		if (Kind::Gt as u8..=Kind::GtEq as u8).contains(&(self.tok.kind as u8))
+			|| self.tok.kind == Kind::LtLt
+			|| self.src.as_bytes().get(self.prev_end as usize) == Some(&b'=')
 			|| (self.tok.kind != Kind::ParenL && self.starts_expression() && !self.newline())
 		{
 			return None;
