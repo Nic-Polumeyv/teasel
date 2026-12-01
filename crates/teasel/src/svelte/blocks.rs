@@ -514,9 +514,8 @@ impl<'a> Walker<'a> {
 		}
 		self.space();
 		let kind = match construct {
-			Construct::Debug => match self.debugged() {
-				Ok(identifiers) => NodeKind::DebugTag { identifiers },
-				Err(error) => return Err(self.debug_error(error)),
+			Construct::Debug => NodeKind::DebugTag {
+				identifiers: self.debugged()?,
 			},
 			Construct::Const => NodeKind::ConstTag {
 				declaration: self.constant()?,
@@ -546,64 +545,32 @@ impl<'a> Walker<'a> {
 			}
 		};
 		self.space();
-		if let Err(error) = self.expect("}") {
-			return Err(match construct {
-				Construct::Debug => self.debug_error(error),
-				_ => error,
-			});
-		}
+		self.expect("}")?;
 		let end = self.at;
 		Ok(self.ast().add(kind, start, end))
 	}
 
-	/// The identifiers of a `{@debug}`, between commas.
+	/// The identifiers of a `{@debug}`: the parts of one expression, as Svelte reads them.
 	fn debugged(&mut self) -> Result<List> {
-		let mut ids = self.nodes.take();
-		loop {
-			self.space();
-			if self.at >= self.len() || self.matches("}") {
-				break;
-			}
-			ids.push(self.identifier()?);
-			self.space();
-			if !self.eat(",") {
-				break;
-			}
-			self.space();
-			if self.at >= self.len() || self.matches("}") {
-				let at = self.at;
-				return self.fail(at, at, Code::ExpectedIdentifier, &[]);
+		if self.matches("}") {
+			return Ok(self.list(&[]));
+		}
+		// Svelte asks for no whitespace here, and so reads `{@debug(x)}` as it reads `{@debugx}`
+		if !self.src[..self.at as usize].ends_with(is_space) {
+			self.report_at(self.at, self.at, Code::ExpectedWhitespace, &[])?;
+		}
+		let expression = self.expression_of("}")?;
+		let identifiers = match self.tree().node(expression).kind {
+			NodeKind::SequenceExpression { expressions } => expressions,
+			_ => self.list(&[expression]),
+		};
+		for i in 0..identifiers.len {
+			let part = *self.tree().node(self.tree().nth(identifiers, i).unwrap());
+			if !matches!(part.kind, NodeKind::Identifier { .. }) {
+				self.report_at(part.start, part.start, Code::DebugTagInvalidArguments, &[])?;
 			}
 		}
-		let identifiers = self.list(&ids);
-		self.nodes.give(ids);
 		Ok(identifiers)
-	}
-
-	/// What Svelte says of a `{@debug}` that does not read as identifiers: it reads an
-	/// expression there, and refuses the first part of it that is not an identifier.
-	#[cold]
-	fn debug_error(&mut self, error: Box<SyntaxError>) -> Box<SyntaxError> {
-		let from = self.keyword + "debug".len() as u32;
-		let said = self.probe(from, "}", |walker, read| {
-			let tree = walker.tree();
-			let root = walker.first(read?);
-			let parts = match tree.node(root).kind {
-				NodeKind::SequenceExpression { expressions } => tree.list(expressions).to_vec(),
-				_ => vec![Some(root)],
-			};
-			let stray = parts
-				.into_iter()
-				.flatten()
-				.map(|part| tree.node(part))
-				.find(|part| !matches!(part.kind, NodeKind::Identifier { .. }));
-			Ok(stray.map(|part| part.start))
-		});
-		match said {
-			Err(error) => error,
-			Ok(Some(at)) => self.error(at, at, Code::DebugTagInvalidArguments, &[]),
-			Ok(None) => error,
-		}
 	}
 
 	/// `pattern = expression` of a `{@const}`, as the declaration it spells without its keyword.

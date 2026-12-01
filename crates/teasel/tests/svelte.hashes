@@ -4903,7 +4903,7 @@ validator/samples/css-mismatched-quotes/input.svelte 316a547216a35479
 validator/samples/custom-element-props-identifier/input.svelte 5b9ec3b707a303a6
 validator/samples/custom-element-props-identifier-props-option/input.svelte 766ddb76abacd506
 validator/samples/custom-element-props-identifier-rest/input.svelte 566b3660fba56e58
-validator/samples/debug-invalid-args/input.svelte 30958a2b2dc69e58
+validator/samples/debug-invalid-args/input.svelte 6bd62a5a2bcf680c
 validator/samples/declaration-tag-already-declared/input.svelte 8d5e000a893f2e5d
 validator/samples/declaration-tag-invalid-function/input.svelte 10d9263aec590c14
 validator/samples/declaration-tag-invalid-type/input.svelte aa570ba757f14587
