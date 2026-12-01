@@ -497,10 +497,7 @@ impl<'a> Walker<'a> {
 			// `{@debug}` alone takes no whitespace, and Svelte reads `{@debugx}` as a debug of `x`
 			Some(b'@') if rest.starts_with("debug") => (Code::ExpectedWhitespace, after + 5, &[]),
 			Some(b'@') => (Code::ExpectedTag, after, &[]),
-			_ => {
-				let otherwise = self.error(start, start + 1, Code::UnexpectedToken, &[]);
-				return self.expression_error(start + 1, otherwise);
-			}
+			_ => (Code::UnexpectedToken, sign, &[]),
 		};
 		self.error(at, at, code, args)
 	}

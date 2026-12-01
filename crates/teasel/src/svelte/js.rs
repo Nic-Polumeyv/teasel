@@ -122,30 +122,6 @@ impl<'a> Walker<'a> {
 		None
 	}
 
-	/// What reading the expression at `at` strictly says of it, `says` seeing the nodes before
-	/// they are taken back with the cursor.
-	#[cold]
-	pub(super) fn probe<T>(&mut self, at: u32, stop: &str, says: impl FnOnce(&Self, Result<List>) -> T) -> T {
-		let (back, comments, mark) = (self.at, self.tree().comments.len(), self.tree().mark());
-		let options = self.options;
-		self.options = options.without(Options::ERROR_RECOVERY);
-		self.at = at;
-		let read = self.js(JsEntry::Expression, stop);
-		self.options = options;
-		let said = says(self, read);
-		self.at = back;
-		self.ast().comments.truncate(comments);
-		self.ast().truncate(mark);
-		said
-	}
-
-	/// The error of the expression at `at`, which Svelte reads where the walker reads something
-	/// of its own; `otherwise` when it is one after all.
-	#[cold]
-	pub(super) fn expression_error(&mut self, at: u32, otherwise: Box<SyntaxError>) -> Box<SyntaxError> {
-		self.probe(at, "}", |_, read| read.err()).unwrap_or(otherwise)
-	}
-
 	/// The JavaScript at the cursor, read by the parser into the same tree; the
 	/// cursor moves past it.
 	pub(super) fn js(&mut self, entry: JsEntry, stop: &str) -> Result<List> {
