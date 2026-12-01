@@ -641,14 +641,13 @@ impl<'a> Walker<'a> {
 		))
 	}
 
-	/// The pattern after a word of a block's, which whitespace parts from it.
-	fn pattern_after_word(&mut self, stop: &str) -> Result<NodeId> {
-		match self.pattern(stop) {
-			Err(_) if !self.src[..self.at as usize].ends_with(is_space) => {
-				self.fail(self.at, self.at, Code::ExpectedWhitespace, &[])
-			}
-			read => read,
+	/// The pattern at the cursor, after a word of a block's that ended at `word`: whitespace
+	/// parts the two.
+	fn pattern_after(&mut self, word: u32, stop: &str) -> Result<NodeId> {
+		if self.at == word {
+			self.report_at(word, word, Code::ExpectedWhitespace, &[])?;
 		}
+		self.pattern(stop)
 	}
 
 	/// What stands at the cursor where a block's head or a branch should end: where a pattern
@@ -776,8 +775,9 @@ impl<'a> Walker<'a> {
 				if self.word("as") {
 					self.space();
 					self.at += 2;
+					let word = self.at;
 					self.space();
-					let context = self.pattern_after_word(", ( }")?;
+					let context = self.pattern_after(word, ", ( }")?;
 					open.set(CONTEXT, Slot::Node(context));
 				}
 				self.space();
@@ -820,10 +820,10 @@ impl<'a> Walker<'a> {
 				if slot != NONE {
 					self.space();
 					self.at += if slot == VALUE { 4 } else { 5 };
+					let word = self.at;
 					self.space();
 					if self.char().is_some_and(|c| is_id_start(c) || c == '[' || c == '{') {
-						self.space();
-						let pattern = self.pattern_after_word("}")?;
+						let pattern = self.pattern_after(word, "}")?;
 						open.set(slot, Slot::Node(pattern));
 					}
 				}
@@ -913,10 +913,10 @@ impl<'a> Walker<'a> {
 			self.space();
 			read = Some(self.expression_of("}")?);
 		} else if slot != NONE {
+			let word = self.at;
 			self.space();
 			if self.char().is_some_and(|c| is_id_start(c) || c == '[' || c == '{') {
-				self.space();
-				read = Some(self.pattern_after_word("}")?);
+				read = Some(self.pattern_after(word, "}")?);
 			}
 		}
 		self.space();
