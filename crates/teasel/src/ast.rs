@@ -1710,6 +1710,8 @@ crate::layout::record! {
 }
 
 impl Extras {
+	pub const HELD: &[u32] = &crate::layout::held::<{ crate::layout::holding(Self::FIELDS) }>(Self::FIELDS);
+
 	pub(crate) fn set(&self) -> impl Iterator<Item = &'static Field> {
 		let base = self as *const Extras as *const u8;
 		Extras::FIELDS.iter().filter(move |field| unsafe {

@@ -135,7 +135,6 @@ macro_rules! record {
 					ty: <$t as $crate::layout::Described>::TY,
 				}
 			),* ];
-			pub const HELD: &[u32] = &$crate::layout::held::<{ $crate::layout::holding(Self::FIELDS) }>(Self::FIELDS);
 		}
 
 		impl $crate::layout::Described for $S {
