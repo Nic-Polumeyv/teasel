@@ -81,7 +81,6 @@ export const CODES = [
 	['invalid_assignment_target', 'Assigning to rvalue'],
 	['invalid_binding_target', 'Binding rvalue'],
 	['binding_member_expression', 'Binding member expression'],
-	['binding_parenthesized', 'Binding parenthesized expression'],
 	['optional_chain_assignment', 'Optional chaining cannot appear in left-hand side'],
 	['optional_chain_in_new', 'Optional chaining cannot appear in the callee of new expressions'],
 	['optional_chain_in_tagged_template', 'Optional chaining cannot appear in the tag of tagged template expressions'],

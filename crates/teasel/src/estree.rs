@@ -223,7 +223,10 @@ impl<'a> Writer<'a> {
 		self.key("error");
 		self.json.object();
 		self.key("code");
-		self.json.text(error.code.sentence().map_or(error.code.name(), |_| "js_parse_error"));
+		match error.code.sentence() {
+			Some(_) => self.json.text("js_parse_error"),
+			None => self.json.text(&error.code.name()),
+		}
 		self.key("args");
 		self.json.list();
 		match error.code.sentence() {

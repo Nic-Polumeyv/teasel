@@ -16,29 +16,23 @@ macro_rules! codes {
 		impl Code {
 			pub const ALL: &[Code] = &[$(Code::$name,)*];
 
-			const TOLD: &[(&str, Option<&str>)] = &[$((
-				{
-					const NAME: [u8; snake(stringify!($name), &mut [])] = {
-						let mut name = [0; snake(stringify!($name), &mut [])];
-						snake(stringify!($name), &mut name);
-						name
-					};
-					match std::str::from_utf8(&NAME) {
-						Ok(name) => name,
-						Err(_) => unreachable!(),
-					}
-				},
-				codes!(@sentence $($sentence)?),
-			),)*];
+			const SENTENCES: &[Option<&str>] = &[$(codes!(@sentence $($sentence)?),)*];
 
 			/// The variant in snake case, which for one of Svelte's codes is Svelte's name for it.
-			pub fn name(self) -> &'static str {
-				Self::TOLD[self as usize].0
+			pub fn name(self) -> String {
+				let mut out = String::new();
+				for c in format!("{self:?}").chars() {
+					if c.is_ascii_uppercase() && !out.is_empty() {
+						out.push('_');
+					}
+					out.push(c.to_ascii_lowercase());
+				}
+				out
 			}
 
 			/// What `js_parse_error` says for a JavaScript code; none for one of Svelte's.
 			pub fn sentence(self) -> Option<&'static str> {
-				Self::TOLD[self as usize].1
+				Self::SENTENCES[self as usize]
 			}
 
 			pub(crate) fn is_limit(self) -> bool {
@@ -48,25 +42,6 @@ macro_rules! codes {
 	};
 	(@sentence) => { None };
 	(@sentence $sentence:literal) => { Some($sentence) };
-}
-
-// writes what `out` has room for, and says how long the whole is
-const fn snake(camel: &str, out: &mut [u8]) -> usize {
-	let (camel, mut len, mut i) = (camel.as_bytes(), 0, 0);
-	while i < camel.len() {
-		if camel[i].is_ascii_uppercase() && i > 0 {
-			if len < out.len() {
-				out[len] = b'_';
-			}
-			len += 1;
-		}
-		if len < out.len() {
-			out[len] = camel[i].to_ascii_lowercase();
-		}
-		len += 1;
-		i += 1;
-	}
-	len
 }
 
 codes! {
@@ -220,8 +195,6 @@ codes! {
 	InvalidBindingTarget = "Binding rvalue",
 	/// A member expression where a binding is needed.
 	BindingMemberExpression = "Binding member expression",
-	/// A parenthesized expression where a binding is needed.
-	BindingParenthesized = "Binding parenthesized expression",
 	/// An optional chain assigned to.
 	OptionalChainAssignment = "Optional chaining cannot appear in left-hand side",
 	/// An optional chain as the callee of `new`.
@@ -557,7 +530,7 @@ impl SyntaxError {
 	/// The code's name, then each argument in quotes: `expected '}'`.
 	#[cfg(test)]
 	pub(crate) fn describe(&self, strings: &crate::interner::Interner) -> String {
-		let mut out = self.code.name().to_string();
+		let mut out = self.code.name();
 		for &arg in self.args.iter().flatten() {
 			out.push_str(" '");
 			out.push_str(strings.get(arg));
