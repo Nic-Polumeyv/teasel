@@ -26,16 +26,16 @@ codes! {
 	UnexpectedToken,
 	/// A token other than the one the grammar needs next; `args` names what was needed.
 	Expected,
-	/// A tag, block or bracket never closed; `args` names it.
-	Unclosed,
-	/// A closing tag, block or bracket with nothing open; `args` names it.
-	UnexpectedClose,
-	/// A tag name Svelte cannot take, one under its reserved `svelte:` say; `args` names it.
-	InvalidName,
-	/// A thing that may appear once appears again; `args` names it.
-	Duplicate,
-	/// A construct in a place the grammar does not allow it; `args` names it.
-	Placement,
+	/// A token of a component other than the one needed next; `args` holds the token needed.
+	ExpectedToken,
+	/// Something other than an identifier where a component needs one.
+	ExpectedIdentifier,
+	/// Something other than an identifier or a destructuring pattern where a block declares a name.
+	ExpectedPattern,
+	/// No whitespace after a word of a block or tag that needs it.
+	ExpectedWhitespace,
+	/// A reserved word where a component declares or reads a name; `args` holds the word.
+	UnexpectedReservedWord,
 	/// The text ended while a token was still needed; `pos` is the end of what was parsed.
 	UnexpectedEof,
 	/// A character no token starts with; `args` holds it.
@@ -392,6 +392,81 @@ codes! {
 	RegexpRangeOrder,
 	/// A class in a regular expression whose contents its flags do not allow.
 	InvalidRegexpClass,
+	/// An attribute, a `class:`, a `style:` or a bound name an element already has.
+	AttributeDuplicate,
+	/// An attribute shorthand with no name in its braces.
+	AttributeEmptyShorthand,
+	/// A branch its block already has; `args` holds the branch.
+	BlockDuplicateClause,
+	/// A branch where no block that takes one is the innermost thing open.
+	BlockInvalidContinuationPlacement,
+	/// `{:elseif}` for `{:else if}`.
+	BlockInvalidElseif,
+	/// A block where only an expression can stand; `args` holds the block's word and the place.
+	BlockInvalidPlacement,
+	/// A block, a component or one of Svelte's own elements the text ends inside.
+	BlockUnclosed,
+	/// A block's close with no block to close.
+	BlockUnexpectedClose,
+	/// A `{@const}` that declares more than one name.
+	ConstTagInvalidExpression,
+	/// A declaration in a stylesheet with no value.
+	CssEmptyDeclaration,
+	/// Something other than an identifier where a stylesheet needs one.
+	CssExpectedIdentifier,
+	/// A combinator with no selector after it.
+	CssSelectorInvalid,
+	/// An argument of `{@debug}` that is not an identifier.
+	DebugTagInvalidArguments,
+	/// A declaration tag that is neither a `let` nor a `const` declaration.
+	DeclarationTagInvalidType,
+	/// A directive whose value is not one expression in braces.
+	DirectiveInvalidValue,
+	/// A directive with no name after its colon; `args` holds the attribute as written.
+	DirectiveMissingName,
+	/// A closing tag for an element that is not open; `args` holds its name.
+	ElementInvalidClosingTag,
+	/// A closing tag for an element another tag's open had already closed; `args` holds its name
+	/// and the tag that closed it.
+	ElementInvalidClosingTagAutoclosed,
+	/// An element the text ends inside; `args` holds its name.
+	ElementUnclosed,
+	/// Nothing after an attribute's `=`.
+	ExpectedAttributeValue,
+	/// Something other than a block's word after `{#`.
+	ExpectedBlockType,
+	/// Something other than a tag's word after `{@`.
+	ExpectedTag,
+	/// A `{@render}` of something other than a call.
+	RenderTagInvalidExpression,
+	/// A second instance script, or a second module script.
+	ScriptDuplicate,
+	/// A script attribute that takes no value given one; `args` holds its name.
+	ScriptInvalidAttributeValue,
+	/// A script's `context` that is not `"module"`.
+	ScriptInvalidContext,
+	/// A script attribute Svelte keeps for itself; `args` holds its name.
+	ScriptReservedAttribute,
+	/// A second style element at the root.
+	StyleDuplicate,
+	/// A `svelte:component` whose `this` is not an expression.
+	SvelteComponentInvalidThis,
+	/// A `svelte:component` without `this`.
+	SvelteComponentMissingThis,
+	/// A `svelte:element` without `this`, or with one that has no value.
+	SvelteElementMissingThis,
+	/// One of Svelte's own root elements a second time; `args` holds its name.
+	SvelteMetaDuplicate,
+	/// One of Svelte's own root elements inside an element or a block; `args` holds its name.
+	SvelteMetaInvalidPlacement,
+	/// A `svelte:` name Svelte does not have; `args` holds the names it has, as a sentence lists them.
+	SvelteMetaInvalidTag,
+	/// A tag name that is neither an element's nor a component's.
+	TagInvalidName,
+	/// A tag where only an expression can stand; `args` holds the tag's word and the place.
+	TagInvalidPlacement,
+	/// A closing tag for an element that has none.
+	VoidElementInvalidContent,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

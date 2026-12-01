@@ -2,7 +2,7 @@
 
 use super::{Frame, Walker};
 use crate::ast::{List, NodeId, NodeKind, VariableKind};
-use crate::error::Code;
+use crate::error::{Code, SyntaxError};
 use crate::parser::scan::is_space;
 use crate::parser::unicode::{is_id_continue, is_id_start};
 use crate::parser::{Entry as JsEntry, Result};
@@ -41,24 +41,6 @@ impl Construct {
 	pub(super) fn in_content(self) -> bool {
 		!matches!(self, Construct::Attach | Construct::Spread)
 	}
-
-	/// The marker and its end word, as messages name the open.
-	pub(super) fn display(self) -> &'static str {
-		match self {
-			Construct::If => "{#if}",
-			Construct::Each => "{#each}",
-			Construct::Await => "{#await}",
-			Construct::Key => "{#key}",
-			Construct::Snippet => "{#snippet}",
-			Construct::Html => "{@html}",
-			Construct::Debug => "{@debug}",
-			Construct::Const => "{@const}",
-			Construct::Render => "{@render}",
-			Construct::Attach => "{@attach}",
-			Construct::Spread => "{...}",
-			Construct::Declaration | Construct::Expression => "{}",
-		}
-	}
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -68,56 +50,48 @@ pub(super) enum Which {
 	Close,
 }
 
-/// A marker after its `{`: its parts, whether whitespace must follow it, and what messages call it.
+/// A marker after its `{`: its parts, and whether whitespace must follow it.
 struct Piece {
 	construct: Construct,
 	which: Which,
 	parts: &'static [&'static str],
 	space: bool,
-	display: &'static str,
 }
 
-const fn piece(
-	construct: Construct,
-	which: Which,
-	parts: &'static [&'static str],
-	space: bool,
-	display: &'static str,
-) -> Piece {
+const fn piece(construct: Construct, which: Which, parts: &'static [&'static str], space: bool) -> Piece {
 	Piece {
 		construct,
 		which,
 		parts,
 		space,
-		display,
 	}
 }
 
 /// Every marker of more than its `{`, in the order they are tried.
 static PIECES: [Piece; 20] = [
-	piece(Construct::If, Which::Open, &["#if"], true, "{#if}"),
-	piece(Construct::If, Which::Branch(0), &[":else", "if"], true, "{:else if}"),
-	piece(Construct::If, Which::Branch(1), &[":else"], false, "{:else}"),
-	piece(Construct::If, Which::Close, &["/if"], false, "{/if}"),
-	piece(Construct::Each, Which::Open, &["#each"], true, "{#each}"),
-	piece(Construct::Each, Which::Branch(0), &[":else"], false, "{:else}"),
-	piece(Construct::Each, Which::Close, &["/each"], false, "{/each}"),
-	piece(Construct::Await, Which::Open, &["#await"], true, "{#await}"),
-	piece(Construct::Await, Which::Branch(0), &[":then"], false, "{:then}"),
-	piece(Construct::Await, Which::Branch(1), &[":catch"], false, "{:catch}"),
-	piece(Construct::Await, Which::Close, &["/await"], false, "{/await}"),
-	piece(Construct::Key, Which::Open, &["#key"], true, "{#key}"),
-	piece(Construct::Key, Which::Close, &["/key"], false, "{/key}"),
-	piece(Construct::Snippet, Which::Open, &["#snippet"], true, "{#snippet}"),
-	piece(Construct::Snippet, Which::Close, &["/snippet"], false, "{/snippet}"),
-	piece(Construct::Html, Which::Open, &["@html"], true, "{@html}"),
-	piece(Construct::Debug, Which::Open, &["@debug"], false, "{@debug}"),
-	piece(Construct::Const, Which::Open, &["@const"], true, "{@const}"),
-	piece(Construct::Render, Which::Open, &["@render"], true, "{@render}"),
-	piece(Construct::Attach, Which::Open, &["@attach"], true, "{@attach}"),
+	piece(Construct::If, Which::Open, &["#if"], true),
+	piece(Construct::If, Which::Branch(0), &[":else", "if"], true),
+	piece(Construct::If, Which::Branch(1), &[":else"], false),
+	piece(Construct::If, Which::Close, &["/if"], false),
+	piece(Construct::Each, Which::Open, &["#each"], true),
+	piece(Construct::Each, Which::Branch(0), &[":else"], false),
+	piece(Construct::Each, Which::Close, &["/each"], false),
+	piece(Construct::Await, Which::Open, &["#await"], true),
+	piece(Construct::Await, Which::Branch(0), &[":then"], false),
+	piece(Construct::Await, Which::Branch(1), &[":catch"], false),
+	piece(Construct::Await, Which::Close, &["/await"], false),
+	piece(Construct::Key, Which::Open, &["#key"], true),
+	piece(Construct::Key, Which::Close, &["/key"], false),
+	piece(Construct::Snippet, Which::Open, &["#snippet"], true),
+	piece(Construct::Snippet, Which::Close, &["/snippet"], false),
+	piece(Construct::Html, Which::Open, &["@html"], true),
+	piece(Construct::Debug, Which::Open, &["@debug"], false),
+	piece(Construct::Const, Which::Open, &["@const"], true),
+	piece(Construct::Render, Which::Open, &["@render"], true),
+	piece(Construct::Attach, Which::Open, &["@attach"], true),
 ];
 
-static SPREAD: Piece = piece(Construct::Spread, Which::Open, &["..."], false, "{...}");
+static SPREAD: Piece = piece(Construct::Spread, Which::Open, &["..."], false);
 
 /// The pieces whose second part starts with `byte`, in written order.
 fn pieces_after(byte: u8) -> impl Iterator<Item = &'static Piece> {
@@ -178,13 +152,14 @@ impl Block {
 		}
 	}
 
-	fn close(self) -> &'static str {
+	/// The word that opens it and closes it.
+	fn word(self) -> &'static str {
 		match self {
-			Block::If => "{/if}",
-			Block::Each => "{/each}",
-			Block::Await => "{/await}",
-			Block::Key => "{/key}",
-			Block::Snippet => "{/snippet}",
+			Block::If => "if",
+			Block::Each => "each",
+			Block::Await => "await",
+			Block::Key => "key",
+			Block::Snippet => "snippet",
 		}
 	}
 }
@@ -250,7 +225,7 @@ impl<'a> Walker<'a> {
 				self.space();
 				Ok(())
 			}
-			_ => self.fail(self.at, self.at, Code::Expected, Some("whitespace")),
+			_ => self.fail(self.at, self.at, Code::ExpectedWhitespace, &[]),
 		}
 	}
 
@@ -418,16 +393,11 @@ impl<'a> Walker<'a> {
 		if let Some((construct, word)) = misplaced {
 			self.at = whole;
 			self.keyword = word;
-			self.tag(construct, start)?;
-			let at = self.at;
-			return self.fail(
-				start,
-				at,
-				Code::Placement,
-				Some(&format!("{} in content", construct.display())),
-			);
+			// read all the same: under recovery what it holds is in the answer
+			let _ = self.tag(construct, start);
+			return Err(self.marker_error(start));
 		}
-		self.fail(start, start + 1, Code::UnexpectedToken, None)
+		self.fail(start, start + 1, Code::UnexpectedToken, &[])
 	}
 
 	/// Whether the open form of `construct` can start at `at`: a declaration starts with its keyword.
@@ -445,82 +415,111 @@ impl<'a> Walker<'a> {
 		claims
 	}
 
-	/// A marker stopped further than every whole one: the pieces that read that far say what was
-	/// expected there, or what does not stand there.
+	/// A marker stopped further than every whole one: under recovery, reading goes on past its
+	/// `}` when a piece that may stand here read that far, or a close did.
 	#[cold]
 	fn stopped(&mut self, start: u32, reached: u32) -> Result<()> {
 		let inner = self.innermost_block();
-		let mut names: Vec<&'static str> = Vec::new();
-		let (mut close, mut branch) = (false, false);
+		let (mut stands, mut close, mut branch) = (false, false, false);
 		let end = start as usize + 1;
 		let after = self.trivia(end);
 		for piece in PIECES.iter().chain(std::iter::once(&SPREAD)) {
 			if self.marker_after(end, after, piece) != Err(reached) {
 				continue;
 			}
-			let allowed = match piece.which {
-				Which::Open => piece.construct.in_content(),
+			match piece.which {
+				Which::Open => stands |= piece.construct.in_content(),
 				Which::Branch(_) => {
 					branch = true;
-					inner.is_some() && piece.construct.block() == inner
+					stands |= inner.is_some() && piece.construct.block() == inner;
 				}
-				Which::Close => {
-					close = true;
-					false
-				}
-			};
-			if allowed && !names.contains(&piece.display) {
-				names.push(piece.display);
+				Which::Close => close = true,
 			}
 		}
-		if !names.is_empty() {
-			self.report_at(reached, reached, Code::Expected, Some(&names.join(" or ")))?;
-			self.skip_to("}");
-			return Ok(());
-		}
-		if close {
-			let src = self.src;
-			let word = src[..reached as usize].trim_end_matches(is_id_continue).len() as u32;
-			match inner {
-				Some(block) => self.report_at(word, word, Code::Expected, Some(block.close()))?,
-				None => {
-					let rest = &src[word as usize..];
-					let name = &rest[..rest.find(|c: char| !is_id_continue(c)).unwrap_or(rest.len())];
-					self.report_at(start, start + 1, Code::UnexpectedClose, Some(name))?;
-				}
-			}
-			self.skip_to("}");
-			return Ok(());
-		}
-		if branch {
+		if !stands && !close && branch {
 			return self.misplaced_branch(start);
 		}
-		self.fail(start, start + 1, Code::Placement, Some("A block or tag in content"))
+		let error = self.marker_error(start);
+		if !stands && !close {
+			return Err(error);
+		}
+		self.report(error)?;
+		self.skip_to("}");
+		Ok(())
 	}
 
 	/// A branch where its block is not the one open.
 	fn misplaced_branch(&mut self, start: u32) -> Result<()> {
-		match self.innermost_block() {
-			None => {
-				self.report_at(start, start + 1, Code::Placement, Some("A branch outside its block"))?;
-				self.skip_to("}");
-				Ok(())
-			}
-			Some(block @ (Block::Key | Block::Snippet)) => self.fail(
-				start,
-				start + 1,
-				Code::Placement,
-				Some(&format!("A branch in {}", block.construct().display())),
-			),
-			Some(block) => {
-				let names = match block {
-					Block::If => "{:else if} or {:else}",
-					Block::Each => "{:else}",
-					_ => "{:then} or {:catch}",
-				};
-				self.fail(start, start + 1, Code::Expected, Some(names))
-			}
+		let error = self.marker_error(start);
+		if self.innermost_block().is_some() {
+			return Err(error);
 		}
+		self.report(error)?;
+		self.skip_to("}");
+		Ok(())
+	}
+
+	/// Whether the innermost block has read the branch whose body is `body`.
+	fn branched(&self, body: usize) -> bool {
+		let listed = matches!(self.frames.last(), Some(Frame::Block(Open { elseif: true, .. })));
+		match self.frames.get(self.frames.len() - 1 - listed as usize) {
+			Some(Frame::Block(open)) => open.body == body || open.slots[body].is_some(),
+			_ => false,
+		}
+	}
+
+	/// What Svelte says of the `{` at `start`, which starts no marker that reads whole where it
+	/// stands: it goes by the sign after the `{`, then by the innermost block, a word at a time.
+	#[cold]
+	fn marker_error(&mut self, start: u32) -> Box<SyntaxError> {
+		let src = self.src;
+		let sign = self.trivia(start as usize + 1);
+		let rest = src.get(sign + 1..).unwrap_or("");
+		// where reading stands once `word` and the whitespace after it are read
+		let past = |word: &str| {
+			let tail = &rest[word.len()..];
+			(src.len() - tail.trim_start_matches(is_space).len()) as u32
+		};
+		let inner = self.innermost_block();
+		let (sign, after) = (sign as u32, sign as u32 + 1);
+		let (code, at, args): (Code, u32, &[&str]) = match src.as_bytes().get(sign as usize) {
+			Some(b'#') => (Code::ExpectedBlockType, after, &[]),
+			Some(b':') => match inner {
+				Some(Block::If) if !rest.starts_with("else") => (Code::ExpectedToken, sign, &["{:else} or {:else if}"]),
+				Some(Block::If) if rest[4..].starts_with("if") => (Code::BlockInvalidElseif, sign, &[]),
+				Some(Block::Each) if !rest.starts_with("else") => (Code::ExpectedToken, sign, &["{:else}"]),
+				Some(block @ (Block::If | Block::Each)) => {
+					if self.branched(if block == Block::If { ALTERNATE } else { FALLBACK }) {
+						(Code::BlockDuplicateClause, sign, &["{:else}"])
+					} else {
+						(Code::ExpectedToken, past("else"), &["}"])
+					}
+				}
+				Some(Block::Await) => match [("then", THEN), ("catch", CATCH)]
+					.into_iter()
+					.find(|(word, _)| rest.starts_with(word))
+				{
+					None => (Code::ExpectedToken, sign, &["{:then ...} or {:catch ...}"]),
+					Some(("then", body)) if self.branched(body) => (Code::BlockDuplicateClause, sign, &["{:then}"]),
+					Some((_, body)) if self.branched(body) => (Code::BlockDuplicateClause, sign, &["{:catch}"]),
+					Some((word, _)) => (Code::ExpectedWhitespace, after + word.len() as u32, &[]),
+				},
+				_ => (Code::BlockInvalidContinuationPlacement, sign, &[]),
+			},
+			Some(b'/') => match inner {
+				Some(block) if rest.starts_with(block.word()) => (Code::ExpectedToken, past(block.word()), &["}"]),
+				Some(block) => (Code::ExpectedToken, after, &[block.word()]),
+				None => (Code::BlockUnexpectedClose, sign, &[]),
+			},
+			// `{@debug}` alone takes no whitespace, and Svelte reads `{@debugx}` as a debug of `x`
+			Some(b'@') if rest.starts_with("debug") => (Code::ExpectedWhitespace, after + 5, &[]),
+			Some(b'@') => (Code::ExpectedTag, after, &[]),
+			_ => {
+				let otherwise = self.error(start, start + 1, Code::UnexpectedToken, &[]);
+				return self.expression_error(start + 1, otherwise);
+			}
+		};
+		self.error(at, at, code, args)
 	}
 
 	// ── tags
@@ -532,28 +531,10 @@ impl<'a> Walker<'a> {
 		}
 		self.space();
 		let kind = match construct {
-			Construct::Debug => {
-				let mut ids = self.nodes.take();
-				loop {
-					self.space();
-					if self.at >= self.len() || self.matches("}") {
-						break;
-					}
-					ids.push(self.identifier()?);
-					self.space();
-					if !self.eat(",") {
-						break;
-					}
-					self.space();
-					if self.at >= self.len() || self.matches("}") {
-						let at = self.at;
-						return self.fail(at, at, Code::Expected, Some("an identifier"));
-					}
-				}
-				let identifiers = self.list(&ids);
-				self.nodes.give(ids);
-				NodeKind::DebugTag { identifiers }
-			}
+			Construct::Debug => match self.debugged() {
+				Ok(identifiers) => NodeKind::DebugTag { identifiers },
+				Err(error) => return Err(self.debug_error(error)),
+			},
 			Construct::Const => NodeKind::ConstTag {
 				declaration: self.constant()?,
 			},
@@ -569,9 +550,64 @@ impl<'a> Walker<'a> {
 			}
 		};
 		self.space();
-		self.expect("}")?;
+		if let Err(error) = self.expect("}") {
+			return Err(match construct {
+				Construct::Debug => self.debug_error(error),
+				_ => error,
+			});
+		}
 		let end = self.at;
 		Ok(self.ast().add(kind, start, end))
+	}
+
+	/// The identifiers of a `{@debug}`, between commas.
+	fn debugged(&mut self) -> Result<List> {
+		let mut ids = self.nodes.take();
+		loop {
+			self.space();
+			if self.at >= self.len() || self.matches("}") {
+				break;
+			}
+			ids.push(self.identifier()?);
+			self.space();
+			if !self.eat(",") {
+				break;
+			}
+			self.space();
+			if self.at >= self.len() || self.matches("}") {
+				let at = self.at;
+				return self.fail(at, at, Code::ExpectedIdentifier, &[]);
+			}
+		}
+		let identifiers = self.list(&ids);
+		self.nodes.give(ids);
+		Ok(identifiers)
+	}
+
+	/// What Svelte says of a `{@debug}` that does not read as identifiers: it reads an
+	/// expression there, and refuses the first part of it that is not an identifier.
+	#[cold]
+	fn debug_error(&mut self, error: Box<SyntaxError>) -> Box<SyntaxError> {
+		let from = self.keyword + "debug".len() as u32;
+		let said = self.probe(from, "}", |walker, read| {
+			let tree = walker.tree();
+			let root = walker.first(read?);
+			let parts = match tree.node(root).kind {
+				NodeKind::SequenceExpression { expressions } => tree.list(expressions).to_vec(),
+				_ => vec![Some(root)],
+			};
+			let stray = parts
+				.into_iter()
+				.flatten()
+				.map(|part| tree.node(part))
+				.find(|part| !matches!(part.kind, NodeKind::Identifier { .. }));
+			Ok(stray.map(|part| part.start))
+		});
+		match said {
+			Err(error) => error,
+			Ok(Some(at)) => self.error(at, at, Code::DebugTagInvalidArguments, &[]),
+			Ok(None) => error,
+		}
 	}
 
 	/// `pattern = expression` of a `{@const}`, as the declaration it spells without its keyword.
@@ -588,12 +624,7 @@ impl<'a> Walker<'a> {
 		if matches!(init_node.kind, NodeKind::SequenceExpression { .. })
 			&& !self.src[init_at as usize..init_node.start as usize].contains('(')
 		{
-			return self.fail(
-				init_node.start,
-				init_node.end,
-				Code::Expected,
-				Some("a single declaration"),
-			);
+			return self.fail(init_node.start, init_node.end, Code::ConstTagInvalidExpression, &[]);
 		}
 		self.space();
 		let end = self.at;
@@ -614,18 +645,59 @@ impl<'a> Walker<'a> {
 		))
 	}
 
+	/// The pattern after a word of a block's, which whitespace parts from it.
+	fn pattern_after_word(&mut self, stop: &str) -> Result<NodeId> {
+		match self.pattern(stop) {
+			Err(_) if !self.src[..self.at as usize].ends_with(is_space) => {
+				self.fail(self.at, self.at, Code::ExpectedWhitespace, &[])
+			}
+			read => read,
+		}
+	}
+
+	/// What stands at the cursor where a block's head or a branch should end: where a pattern
+	/// could have been read and was not, Svelte expects one; `pending`, the head of an
+	/// `{#await}` read no `then` or `catch`, which Svelte takes a word that starts with one for.
+	#[cold]
+	fn branch_end_error(&mut self, pattern: bool, pending: bool) -> Box<SyntaxError> {
+		let at = self.at;
+		if pattern {
+			return self.error(at, at, Code::ExpectedPattern, &[]);
+		}
+		if pending && let Some(word) = ["then", "catch"].into_iter().find(|word| self.matches(word)) {
+			let at = at + word.len() as u32;
+			return self.error(at, at, Code::ExpectedWhitespace, &[]);
+		}
+		self.error(at, at, Code::ExpectedToken, &["}"])
+	}
+
+	/// What Svelte says of a snippet's parameters that do not read: it wants their parentheses
+	/// before it reads what is in them.
+	#[cold]
+	fn parameters_error(&mut self, error: Box<SyntaxError>) -> Box<SyntaxError> {
+		let (at, len) = (self.at, self.len());
+		if self.byte() != Some(b'(') {
+			return self.error(at, at, Code::ExpectedToken, &["("]);
+		}
+		let mut depth = 0;
+		for byte in self.rest().bytes() {
+			match byte {
+				b'(' => depth += 1,
+				b')' if depth == 1 => return error,
+				b')' => depth -= 1,
+				_ => {}
+			}
+		}
+		self.error(len, len, Code::ExpectedToken, &[")"])
+	}
+
 	/// A declaration after its `{`: a `let` or `const` declaration, or, when `type` reads as an
 	/// expression, nothing, for the expression tag.
 	fn declaration_tag(&mut self, start: u32) -> Result<bool> {
 		self.space();
 		if let Some(word) = ["var", "interface", "enum"].into_iter().find(|w| self.word(w)) {
 			let at = self.at;
-			return self.fail(
-				at,
-				at + word.len() as u32,
-				Code::Placement,
-				Some("A declaration of that kind"),
-			);
+			return self.fail(at, at + word.len() as u32, Code::DeclarationTagInvalidType, &[]);
 		}
 		let at = self.at;
 		let comments = self.tree().comments.len();
@@ -654,12 +726,7 @@ impl<'a> Walker<'a> {
 			}
 			_ => {
 				let node = *self.tree().node(statement);
-				self.fail(
-					node.start,
-					node.end,
-					Code::Placement,
-					Some("A declaration of that kind"),
-				)
+				self.fail(node.start, node.end, Code::DeclarationTagInvalidType, &[])
 			}
 		}
 	}
@@ -711,7 +778,7 @@ impl<'a> Walker<'a> {
 					self.space();
 					self.at += 2;
 					self.space();
-					let context = self.pattern(", ( }")?;
+					let context = self.pattern_after_word(", ( }")?;
 					open.set(CONTEXT, Slot::Node(context));
 				}
 				self.space();
@@ -732,7 +799,7 @@ impl<'a> Walker<'a> {
 					self.space();
 					if !self.matches(")") {
 						let at = self.at;
-						return self.fail(at, at, Code::Expected, Some(")"));
+						return self.fail(at, at, Code::ExpectedToken, &[")"]);
 					}
 					self.at += 1;
 				}
@@ -757,12 +824,15 @@ impl<'a> Walker<'a> {
 					self.space();
 					if self.char().is_some_and(|c| is_id_start(c) || c == '[' || c == '{') {
 						self.space();
-						let pattern = self.pattern("}")?;
+						let pattern = self.pattern_after_word("}")?;
 						open.set(slot, Slot::Node(pattern));
 					}
 				}
 				self.space();
-				self.expect("}")?;
+				if !self.eat("}") {
+					let error = self.branch_end_error(slot != NONE && open.slots[slot].is_none(), slot == NONE);
+					self.report(error)?;
+				}
 				first
 			}
 			Block::Key => {
@@ -789,7 +859,10 @@ impl<'a> Walker<'a> {
 					);
 				}
 				self.space();
-				let parameters = self.js(JsEntry::Params, "}")?;
+				let parameters = match self.js(JsEntry::Params, "}") {
+					Ok(parameters) => parameters,
+					Err(error) => return Err(self.parameters_error(error)),
+				};
 				open.set(PARAMETERS, Slot::Nodes(parameters));
 				self.space();
 				self.expect("}")?;
@@ -828,7 +901,7 @@ impl<'a> Walker<'a> {
 			frame.body == body || frame.slots[body].is_some()
 		};
 		if duplicate {
-			return self.fail(start, start + 1, Code::Duplicate, Some(piece.display));
+			return Err(self.marker_error(start));
 		}
 		// the head is read, and a node too deep refused, before anything closes: a branch that
 		// cannot open leaves what follows it in the body still open
@@ -844,11 +917,14 @@ impl<'a> Walker<'a> {
 			self.space();
 			if self.char().is_some_and(|c| is_id_start(c) || c == '[' || c == '{') {
 				self.space();
-				read = Some(self.pattern("}")?);
+				read = Some(self.pattern_after_word("}")?);
 			}
 		}
 		self.space();
-		self.expect("}")?;
+		if !self.eat("}") {
+			let error = self.branch_end_error(slot != NONE && read.is_none(), false);
+			self.report(error)?;
+		}
 		if elseif && !listed {
 			self.within_depth(start)?;
 		}
@@ -906,20 +982,23 @@ impl<'a> Walker<'a> {
 	}
 
 	fn close_block(&mut self, block: Block, start: u32, word: u32) -> Result<()> {
-		self.space();
-		self.expect("}")?;
-		let end = self.at;
 		let ours = |frame: &Frame| matches!(frame, Frame::Block(open) if open.block == block);
-		if !self.recovering() || !self.frames.iter().any(ours) {
-			match self.frames.last() {
-				Some(frame) if ours(frame) => {}
+		let closes = self.frames.last().is_some_and(ours) || (self.recovering() && self.frames.iter().any(ours));
+		// what does not close is refused before its `}` is asked for, which recovery still reads
+		if closes || self.recovering() {
+			self.space();
+			self.expect("}")?;
+		}
+		let end = self.at;
+		if !closes {
+			return match self.frames.last() {
 				// the block that is open wanted its own close here
 				Some(Frame::Block(open)) => {
-					let wanted = open.block.close();
-					return self.report_at(word, word, Code::Expected, Some(wanted));
+					let wanted = open.block.word();
+					self.report_at(word, word, Code::ExpectedToken, &[wanted])
 				}
-				_ => return self.report_at(start, start + 1, Code::UnexpectedClose, Some(block.close())),
-			}
+				_ => self.report_at(word - 1, word - 1, Code::BlockUnexpectedClose, &[]),
+			};
 		}
 		while !self.frames.last().is_some_and(ours) {
 			self.pop_unclosed(start)?;

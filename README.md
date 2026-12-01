@@ -114,12 +114,14 @@ A syntax error throws a `SyntaxError` with a `code` to branch on, `args` naming 
 try {
 	parse('<div>{#if a}</div>');
 } catch (e) {
-	e.code;    // 'unexpected_close'
+	e.code;    // 'element_invalid_closing_tag'
 	e.args;    // ['div']
 	e.pos;     // 12
-	e.message; // "unexpected_close 'div'"
+	e.message; // "element_invalid_closing_tag 'div'"
 }
 ```
+
+An error in a component's markup or its styles has the code Svelte's compiler gives it, `args` in the order Svelte's message takes them, and `pos` and `end` as Svelte reports them. An error in its JavaScript has a code of this parser's own.
 
 With `errorRecovery` the parse does not throw: the answer lists the errors and the tree holds what could be read. Something missing is an `Identifier` named `''` of no width where it was expected, so every node keeps the fields of its type. Every code is in the type `Code`; `unexpected_eof` means the text ended while more was expected.
 

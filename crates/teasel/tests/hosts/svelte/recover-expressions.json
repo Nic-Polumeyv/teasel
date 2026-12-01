@@ -172,14 +172,12 @@
 			"column": 16
 		},
 		{
-			"code": 1,
-			"args": [
-				"an identifier"
-			],
-			"pos": 19,
-			"end": 19,
+			"code": 186,
+			"args": [],
+			"pos": 18,
+			"end": 18,
 			"line": 1,
-			"column": 19
+			"column": 18
 		},
 		{
 			"code": 0,
@@ -190,7 +188,7 @@
 			"column": 8
 		},
 		{
-			"code": 1,
+			"code": 2,
 			"args": [
 				"="
 			],
@@ -208,7 +206,7 @@
 			"column": 8
 		},
 		{
-			"code": 1,
+			"code": 2,
 			"args": [
 				">"
 			],

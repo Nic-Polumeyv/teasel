@@ -2,12 +2,10 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 1,
-			"args": [
-				"an identifier"
-			],
+			"code": 0,
+			"args": [],
 			"pos": 34,
-			"end": 34,
+			"end": 35,
 			"line": 2,
 			"column": 10
 		}

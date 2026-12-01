@@ -2,12 +2,10 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 6,
-			"args": [
-				"A closing tag of a void element"
-			],
+			"code": 221,
+			"args": [],
 			"pos": 5,
-			"end": 6,
+			"end": 5,
 			"line": 1,
 			"column": 5
 		}

@@ -136,13 +136,13 @@ export interface Kept extends Span {
  * `expected '}'`.
  */
 export interface Recovered {
-	/** What went wrong, for a caller to branch on; what each code means is at Error codes. */
+	/** What went wrong, for a caller to branch on; what each code means is at Error codes. In a component's markup and styles it is the code Svelte's compiler has for the error. */
 	code: Code;
-	/** What the error is about, a name or a token, when the code takes any. */
+	/** What the error is about, a name or a token, when the code takes any; for one of Svelte's codes, what its message takes, in that order. */
 	args: readonly string[];
-	/** The start of the token the parser could not accept; for `unexpected_eof`, the end of what was parsed. */
+	/** The start of the token the parser could not accept; for `unexpected_eof`, the end of what was parsed; for one of Svelte's codes, the start Svelte reports. */
 	pos: number;
-	/** The end of that token, or `pos` when the cause is elsewhere, an earlier declaration say. */
+	/** The end of that token, or `pos` when the cause is elsewhere, an earlier declaration say; for one of Svelte's codes, the end Svelte reports. */
 	end: number;
 	/** 1-based line and 0-based column of `pos`; a thrown `nesting_depth` for a tree too deep for the stack has neither. */
 	line: number;
@@ -179,11 +179,11 @@ export interface Parsed<T> {
 export const CODES = [
 	'unexpected_token',
 	'expected',
-	'unclosed',
-	'unexpected_close',
-	'invalid_name',
-	'duplicate',
-	'placement',
+	'expected_token',
+	'expected_identifier',
+	'expected_pattern',
+	'expected_whitespace',
+	'unexpected_reserved_word',
 	'unexpected_eof',
 	'unexpected_character',
 	'unexpected_keyword',
@@ -362,6 +362,43 @@ export const CODES = [
 	'invalid_regexp_property',
 	'regexp_range_order',
 	'invalid_regexp_class',
+	'attribute_duplicate',
+	'attribute_empty_shorthand',
+	'block_duplicate_clause',
+	'block_invalid_continuation_placement',
+	'block_invalid_elseif',
+	'block_invalid_placement',
+	'block_unclosed',
+	'block_unexpected_close',
+	'const_tag_invalid_expression',
+	'css_empty_declaration',
+	'css_expected_identifier',
+	'css_selector_invalid',
+	'debug_tag_invalid_arguments',
+	'declaration_tag_invalid_type',
+	'directive_invalid_value',
+	'directive_missing_name',
+	'element_invalid_closing_tag',
+	'element_invalid_closing_tag_autoclosed',
+	'element_unclosed',
+	'expected_attribute_value',
+	'expected_block_type',
+	'expected_tag',
+	'render_tag_invalid_expression',
+	'script_duplicate',
+	'script_invalid_attribute_value',
+	'script_invalid_context',
+	'script_reserved_attribute',
+	'style_duplicate',
+	'svelte_component_invalid_this',
+	'svelte_component_missing_this',
+	'svelte_element_missing_this',
+	'svelte_meta_duplicate',
+	'svelte_meta_invalid_placement',
+	'svelte_meta_invalid_tag',
+	'tag_invalid_name',
+	'tag_invalid_placement',
+	'void_element_invalid_content',
 ] as const;
 
 /** What a parse error names in `code`; what each means is at Error codes. */

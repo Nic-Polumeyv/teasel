@@ -2,7 +2,7 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 2,
+			"code": 203,
 			"args": [
 				"div"
 			],

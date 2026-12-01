@@ -2,10 +2,8 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 1,
-			"args": [
-				"a valid CSS identifier"
-			],
+			"code": 195,
+			"args": [],
 			"pos": 17,
 			"end": 17,
 			"line": 2,

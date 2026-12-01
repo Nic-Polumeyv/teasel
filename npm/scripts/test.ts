@@ -62,7 +62,7 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 	assert.equal(text('{#await p.then(f) then r}{/await}', last('{#await p.then(f) then r}{/await}').expression), 'p.then(f)');
 	// after `.` a word is a property name
 	assert.deepEqual(each(`${TS}{#each x. then as y}{/each}`), ['x. then', 'y']);
-	assert.throws(() => read('{#each obj. as item}{/each}'), (e: Any) => e.code === 'expected' && e.pos === 15);
+	assert.throws(() => read('{#each obj. as item}{/each}'), (e: Any) => e.code === 'expected_token' && e.args[0] === '}' && e.pos === 15);
 
 	const loose = { errorRecovery: true };
 	const recovered = read('{obj.}', loose);
@@ -254,9 +254,9 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 	assert.equal(sheet.node.end, 35);
 	assert.deepEqual(sheet.node.children.map((rule: Any) => rule.type), ['Rule']);
 	assert.deepEqual(JSON.parse(JSON.stringify(sheet.node.comments)), [{ type: 'CSSComment', value: ' top ', start: 0, end: 9 }]);
-	assert.throws(() => css('div { color: }'), (e: Any) => e.code === 'expected' && e.pos === 6);
+	assert.throws(() => css('div { color: }'), (e: Any) => e.code === 'css_empty_declaration' && e.pos === 6 && e.end === 12);
 	const half = css('a { b: c } div { color: } p { q: r }', { errorRecovery: true });
-	assert.deepEqual(half.errors.map((e: Any) => [e.code, e.pos]), [['expected', 17]]);
+	assert.deepEqual(half.errors.map((e: Any) => [e.code, e.pos]), [['css_empty_declaration', 17]]);
 	assert.deepEqual(half.node.children.map((rule: Any) => rule.end), [10]);
 	assert.equal(program('"﻿a"; "bc"; zz').body[2].expression.name, 'zz');
 	assert.throws(() => read(42 as Any), TypeError);
@@ -408,10 +408,10 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 	assert.equal(scopeOf(root.fragment).parent, scopeOf(root.instance.content));
 	assert.equal(scopeOf(root.instance.content).parent, scopeOf(root));
 	assert.equal(scopeOf(each.fallback).parent, scopeOf(root.fragment));
-	assert.throws(() => read('<div>'), { code: 'unclosed', pos: 0 });
+	assert.throws(() => read('<div>'), { code: 'element_unclosed', args: ['div'], pos: 0, end: 1 });
 	// under recovery the tree is what could be read, the errors listed with it
 	const loose = read('<div>{#if }<Comp foo={bar}\n</div>', { errorRecovery: true });
-	assert.deepEqual(loose.errors.map((e: Any) => e.code), ['unclosed', 'unexpected_token', 'expected']);
+	assert.deepEqual(loose.errors.map((e: Any) => e.code), ['block_unclosed', 'unexpected_token', 'expected_token']);
 	const div = loose.node.fragment.nodes[0];
 	assert.equal(div.end, 33);
 	const block = div.fragment.nodes[0];
@@ -497,7 +497,7 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 }
 
 // a tag under `svelte:` needs a rule of its own; under any other prefix it reads as any other
-assert.throws(() => read('<svelte:foo></svelte:foo>'), (e: Any) => e.code === 'invalid_name' && e.pos === 1);
+assert.throws(() => read('<svelte:foo></svelte:foo>'), (e: Any) => e.code === 'svelte_meta_invalid_tag' && e.pos === 1 && e.end === 11);
 assert.equal(read('<svelte:head></svelte:head>').node.fragment.nodes[0].type, 'SvelteHead');
 assert.equal(read('<x:foo></x:foo>').node.fragment.nodes[0].type, 'RegularElement');
 
@@ -523,7 +523,7 @@ assert.equal(read('<x:foo></x:foo>').node.fragment.nodes[0].type, 'RegularElemen
 	}
 	// tried: 501 rules deep in each sheet, a tree the decoder without code generation holds only once V8 has optimized it
 	const sheets = `<style>${'a {'.repeat(1000)}</style><style>a {}</style>`;
-	assert.deepEqual(read(sheets, { errorRecovery: true }).errors.map((e: Any) => e.code), ['expected', 'unexpected_close']);
+	assert.deepEqual(read(sheets, { errorRecovery: true }).errors.map((e: Any) => e.code), ['css_expected_identifier', 'element_invalid_closing_tag']);
 }
 
 // a component parses after the engine started over
