@@ -56,6 +56,7 @@ pub(crate) fn valid_name(name: &str) -> bool {
 	}
 	if let Some((prefix, rest)) = name.split_once(':') {
 		return prefix.chars().all(|c| c.is_ascii_alphanumeric())
+			&& rest.len() > 1
 			&& rest.starts_with(|c: char| c.is_ascii_alphabetic())
 			&& rest.ends_with(|c: char| c.is_ascii_alphanumeric())
 			&& rest.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');

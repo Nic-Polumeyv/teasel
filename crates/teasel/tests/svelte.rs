@@ -313,6 +313,7 @@ fn a_component_error_is_sveltes() {
 			11,
 		),
 		("<yes[no]/>", Code::TagInvalidName, "", 1, 8),
+		("<a:b/>", Code::TagInvalidName, "", 1, 4),
 		(r#"<div a="{@html x}">"#, Code::TagInvalidPlacement, r#""html","in attribute value""#, 8, 8),
 		("<script>", Code::UnexpectedEof, "", 8, 8),
 		("<div {if}>", Code::UnexpectedReservedWord, r#""if""#, 6, 6),
