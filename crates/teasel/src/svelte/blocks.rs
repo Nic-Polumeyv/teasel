@@ -575,6 +575,31 @@ impl<'a> Walker<'a> {
 		if !self.src[..self.at as usize].ends_with(is_space) {
 			self.report_at(self.at, self.at, Code::ExpectedWhitespace, &[])?;
 		}
+		// names between commas are read here: the parser takes about 900 instructions more a tag
+		let (from, mark) = (self.at, self.tree().mark());
+		let mut ids = self.nodes.take();
+		let named = loop {
+			let at = self.at;
+			match self.identifier() {
+				Ok(id) if self.at > at => ids.push(id),
+				_ => break false,
+			}
+			self.space();
+			if self.matches("}") {
+				break true;
+			}
+			if !self.eat(",") {
+				break false;
+			}
+			self.space();
+		};
+		let names = self.list(&ids);
+		self.nodes.give(ids);
+		if named {
+			return Ok(names);
+		}
+		self.at = from;
+		self.ast().truncate(mark);
 		let expression = self.expression_of("}")?;
 		let identifiers = match self.tree().node(expression).kind {
 			NodeKind::SequenceExpression { expressions } => expressions,
