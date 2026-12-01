@@ -1,5 +1,5 @@
 import type { Comment, Node, Program } from 'estree';
-import { decode, PARENT, REFERENCE, SCOPE } from './decode.ts';
+import { decode, failed, PARENT, REFERENCE, SCOPE } from './decode.ts';
 import { CODES } from './codes.ts';
 import type { Failed, Parsed, Reference, Scope } from './types.ts';
 import { flags, MODULE, OFFERED, OFFERED_CSS, type CssOptions, type Options } from './options.ts';
@@ -43,8 +43,7 @@ function read<T>(text: string, word: number, language: number): Parsed<T> | Fail
 	} catch (thrown) {
 		// a tree deeper than the caller's stack has room for overflowed the decoder
 		if (!(thrown instanceof RangeError)) throw thrown;
-		const [, sentence] = CODES.find(([code]) => code === 'nesting_depth') as readonly [string, string];
-		return { node: null, error: { code: 'js_parse_error', args: [sentence], pos: 0, end: 0 } };
+		return failed(CODES.find(([code]) => code === 'nesting_depth')!, [], 0, 0) as Failed;
 	}
 }
 

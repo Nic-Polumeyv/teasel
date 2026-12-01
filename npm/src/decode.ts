@@ -1109,9 +1109,12 @@ function failure(C: Compiled, tree: Tree, words: Uint32Array, lens: number, at: 
 	const ids = [words[e + 3], words[e + 4]].filter((id) => id !== NONE);
 	const told = strings(C, tree, words, lens, at, ids);
 	const args = ids.map((id) => told[id]);
-	const [code, sentence] = CODES[words[e]];
-	const pos = words[e + 1];
-	if (sentence === undefined) return { node: null, error: { code, args, pos, end: words[e + 2] } };
+	return failed(CODES[words[e]], args, words[e + 1], words[e + 2]);
+}
+
+/** The answer of a parse that failed with `code`: one of Svelte's as it stands, a JavaScript one as `js_parse_error` at `pos`, its arguments in its sentence. */
+export function failed([code, sentence]: (typeof CODES)[number], args: readonly string[], pos: number, end: number): Decoded {
+	if (sentence === undefined) return { node: null, error: { code, args, pos, end } };
 	let n = 0;
 	return { node: null, error: { code: 'js_parse_error', args: [sentence.replace(/\{\}/g, () => args[n++])], pos, end: pos } };
 }
