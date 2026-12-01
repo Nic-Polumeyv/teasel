@@ -132,23 +132,22 @@ export interface Kept extends Span {
 }
 
 /**
- * A syntax error, as `errors` lists it, in the form Svelte's compiler raises it: the code names
- * one of its errors and `args` are what that error's message takes. A parse that cannot answer
- * throws the first as a `SyntaxError` with these fields, its `message` the code then each
- * argument in quotes, `expected_token '}'`.
+ * A parse that cannot answer: no node, and its error in the form Svelte's compiler raises it. A
+ * parse throws the error as a `SyntaxError` with the fields of `error`, its `message` the code
+ * then each argument in quotes, `expected_token '}'`.
  */
-export interface Recovered {
-	/** Which of Svelte's errors it is; `js_parse_error` for every error in JavaScript or TypeScript, and for a tree past the parser's limits. */
-	code: Code;
-	/** What the error's message takes, in the order it takes them; for `js_parse_error`, the sentence that says what is wrong. */
-	args: readonly string[];
-	/** Where Svelte reports the error from; for `js_parse_error`, the start of the token the parser could not accept. */
-	pos: number;
-	/** Where Svelte reports the error to; for `js_parse_error`, `pos`. */
-	end: number;
-	/** 1-based line and 0-based column of `pos`; a thrown error for a tree too deep for the stack has neither. */
-	line: number;
-	column: number;
+export interface Failed {
+	node: null;
+	error: {
+		/** Which of Svelte's errors it is; `js_parse_error` for every error in JavaScript or TypeScript, and for a tree past the parser's limits. */
+		code: Code;
+		/** What the error's message takes, in the order it takes them; for `js_parse_error`, the sentence that says what is wrong. */
+		args: readonly string[];
+		/** Where Svelte reports the error from; for `js_parse_error`, the start of the token the parser could not accept. */
+		pos: number;
+		/** Where Svelte reports the error to; for `js_parse_error`, `pos`. */
+		end: number;
+	};
 }
 
 /** What a parse returns: the node, and what the options add; a key is there exactly when its option is on. */
@@ -167,8 +166,6 @@ export interface Parsed<T> {
 	comments?: Comment[];
 	/** What erasure left in place; with `typescript: 'erase'`. */
 	typescript?: Kept[];
-	/** The errors recovered from, in source order; with `errorRecovery`. */
-	errors?: Recovered[];
 	/** With `scopes`. */
 	scopes?: Scope[];
 	bindings?: Binding[];

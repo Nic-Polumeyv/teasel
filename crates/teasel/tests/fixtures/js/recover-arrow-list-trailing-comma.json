@@ -153,38 +153,6 @@
 		"sourceType": "module"
 	},
 	"comments": [],
-	"errors": [
-		{
-			"code": "js_parse_error",
-			"args": [
-				"Unexpected token"
-			],
-			"pos": 8,
-			"end": 8,
-			"line": 1,
-			"column": 8
-		},
-		{
-			"code": "js_parse_error",
-			"args": [
-				"Unexpected token"
-			],
-			"pos": 22,
-			"end": 22,
-			"line": 2,
-			"column": 11
-		},
-		{
-			"code": "js_parse_error",
-			"args": [
-				"Unexpected token"
-			],
-			"pos": 38,
-			"end": 38,
-			"line": 3,
-			"column": 13
-		}
-	],
 	"scopes": [
 		{
 			"kind": "module",

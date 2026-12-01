@@ -439,22 +439,20 @@ impl<'a> Walker<'a> {
 		if !stands && !close && branch {
 			return self.misplaced_branch(start);
 		}
-		let error = self.marker_error(start);
 		if !stands && !close {
-			return Err(error);
+			return Err(self.marker_error(start));
 		}
-		self.report(error)?;
+		self.report(|walker| walker.marker_error(start))?;
 		self.skip_to("}");
 		Ok(())
 	}
 
 	/// A branch where its block is not the one open.
 	fn misplaced_branch(&mut self, start: u32) -> Result<()> {
-		let error = self.marker_error(start);
 		if self.innermost_block().is_some() {
-			return Err(error);
+			return Err(self.marker_error(start));
 		}
-		self.report(error)?;
+		self.report(|walker| walker.marker_error(start))?;
 		self.skip_to("}");
 		Ok(())
 	}
@@ -846,8 +844,8 @@ impl<'a> Walker<'a> {
 				}
 				self.space();
 				if !self.eat("}") {
-					let error = self.branch_end_error(slot != NONE && open.slots[slot].is_none(), slot == NONE);
-					self.report(error)?;
+					let pattern = slot != NONE && open.slots[slot].is_none();
+					self.report(|walker| walker.branch_end_error(pattern, slot == NONE))?;
 				}
 				first
 			}
@@ -938,8 +936,8 @@ impl<'a> Walker<'a> {
 		}
 		self.space();
 		if !self.eat("}") {
-			let error = self.branch_end_error(slot != NONE && read.is_none(), false);
-			self.report(error)?;
+			let pattern = slot != NONE && read.is_none();
+			self.report(|walker| walker.branch_end_error(pattern, false))?;
 		}
 		if elseif && !listed {
 			self.within_depth(start)?;

@@ -1,15 +1,11 @@
 {
 	"node": null,
-	"errors": [
-		{
-			"code": "js_parse_error",
-			"args": [
-				"Invalid use of 'super'"
-			],
-			"pos": 40,
-			"end": 40,
-			"line": 1,
-			"column": 40
-		}
-	]
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"Invalid use of 'super'"
+		],
+		"pos": 40,
+		"end": 40
+	}
 }

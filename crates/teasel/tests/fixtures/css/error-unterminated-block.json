@@ -1,13 +1,9 @@
 {
 	"node": null,
-	"errors": [
-		{
-			"code": "unexpected_eof",
-			"args": [],
-			"pos": 4,
-			"end": 4,
-			"line": 2,
-			"column": 0
-		}
-	]
+	"error": {
+		"code": "unexpected_eof",
+		"args": [],
+		"pos": 4,
+		"end": 4
+	}
 }

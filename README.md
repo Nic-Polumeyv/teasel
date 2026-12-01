@@ -67,7 +67,7 @@ Each of the three returns an object, the answer. It always has `node`, the tree.
 
 - `comments`: `comments` lists every comment in source order, and the same objects go in `leadingComments`, `trailingComments` and `innerComments` on the nodes. A component's `Root` lists its scripts' comments whatever the option.
 - `scopes`: `scopes`, `bindings` and `references`, and for a component `roots`. See below.
-- `errorRecovery`: `errors`, and a tree instead of a throw. See below.
+- `errorRecovery`: a tree instead of a throw. See below.
 - `typescript: true` reads TypeScript, in the TS-ESTree shape. `typescript: 'erase'` reads it and removes the types in the same pass, and adds `typescript`, the list of what could not be removed because it does something at runtime: enums, namespaces with values, parameter properties, `export =`, `import =`, decorators and accessor fields.
 - `parenthesized` puts `parenthesized: true` on every node written in parentheses.
 
@@ -108,7 +108,7 @@ What the markup declares, an `{#each}` context or a snippet's parameters, is a b
 
 ## Errors
 
-A syntax error throws a `SyntaxError` with a `code` to branch on, `args` naming what it is about, `pos` and `end` saying where, and `line` and `column`. Its `message` is the code and its arguments:
+A syntax error throws a `SyntaxError` with a `code` to branch on, `args` naming what it is about, and `pos` and `end` saying where. Its `message` is the code and its arguments:
 
 ```js
 try {
@@ -123,7 +123,7 @@ try {
 
 An error has the code Svelte's compiler gives it, `args` in the order that error's message takes them, and `pos` and `end` as Svelte reports them, so `e[code]({ start: pos, end }, ...args)` over Svelte's errors raises it. Every error in JavaScript or TypeScript is `js_parse_error`, its one argument the sentence that says what is wrong, and `end` is `pos`.
 
-With `errorRecovery` the parse does not throw: the answer lists the errors and the tree holds what could be read. Something missing is an `Identifier` named `''` of no width where it was expected, so every node keeps the fields of its type. Every code is in the type `Code`.
+With `errorRecovery` the parse reads on past an error: the tree holds what could be read, and nothing lists what was passed over. Something missing is an `Identifier` named `''` of no width where it was expected, so every node keeps the fields of its type. Every code is in the type `Code`.
 
 ## Rust and the command line
 

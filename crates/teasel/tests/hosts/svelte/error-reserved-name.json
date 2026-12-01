@@ -1,15 +1,11 @@
 {
 	"node": null,
-	"errors": [
-		{
-			"code": "unexpected_reserved_word",
-			"args": [
-				"class"
-			],
-			"pos": 49,
-			"end": 49,
-			"line": 2,
-			"column": 19
-		}
-	]
+	"error": {
+		"code": "unexpected_reserved_word",
+		"args": [
+			"class"
+		],
+		"pos": 49,
+		"end": 49
+	}
 }

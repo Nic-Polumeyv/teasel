@@ -1,14 +1,14 @@
 import type { Comment, Node, Program } from 'estree';
 import { decode, PARENT, REFERENCE, SCOPE } from './decode.ts';
 import { CODES } from './codes.ts';
-import type { Parsed, Recovered, Reference, Scope } from './types.ts';
+import type { Failed, Parsed, Reference, Scope } from './types.ts';
 import { flags, MODULE, OFFERED, OFFERED_CSS, type CssOptions, type Options } from './options.ts';
 import { engine } from '#engine';
 import { svelte as own } from './children.ts';
 import type { Root, StyleSheet, SvelteNode } from './svelte.ts';
 
 export type { CssOptions, Options } from './options.ts';
-export type { Arguments, Binding, Code, Comment, Declared, JsRoot, Kept, Parsed, Recovered, Reference, Scope, Span } from './types.ts';
+export type { Arguments, Binding, Code, Comment, Declared, Failed, JsRoot, Kept, Parsed, Reference, Scope, Span } from './types.ts';
 export type * as AST from './svelte.ts';
 
 // what the decoder hangs on a node, under keys JSON and enumeration skip
@@ -38,11 +38,11 @@ const JAVASCRIPT = 0, CSS = 1, SVELTE = 2;
 function read<T>(text: string, word: number, language: number): Parsed<T> {
 	if (typeof text !== 'string') throw new TypeError('a parse takes a string');
 	const words = engine.parse(text, word, language);
-	let error: Omit<Recovered, 'line' | 'column'>;
+	let error: Failed['error'];
 	try {
-		const parsed = decode(words, text, engine) as Parsed<T>;
-		if (parsed.node !== null) return parsed;
-		error = parsed.errors![0];
+		const parsed = decode(words, text, engine) as Parsed<T> | Failed;
+		if (parsed.node !== null) return parsed as Parsed<T>;
+		error = (parsed as Failed).error;
 	} catch (thrown) {
 		// a tree deeper than the caller's stack has room for overflowed the decoder
 		if (!(thrown instanceof RangeError)) throw thrown;

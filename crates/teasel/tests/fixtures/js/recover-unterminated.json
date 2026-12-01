@@ -80,28 +80,6 @@
 		"sourceType": "module"
 	},
 	"comments": [],
-	"errors": [
-		{
-			"code": "js_parse_error",
-			"args": [
-				"Unterminated string constant"
-			],
-			"pos": 10,
-			"end": 10,
-			"line": 1,
-			"column": 10
-		},
-		{
-			"code": "js_parse_error",
-			"args": [
-				"Unterminated template"
-			],
-			"pos": 36,
-			"end": 36,
-			"line": 2,
-			"column": 11
-		}
-	],
 	"scopes": [
 		{
 			"kind": "module",

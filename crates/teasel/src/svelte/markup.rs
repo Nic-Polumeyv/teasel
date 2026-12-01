@@ -871,8 +871,7 @@ impl<'a> Walker<'a> {
 			)
 		};
 		if self.recovering() && !opens(self) {
-			let error = unopened(self);
-			return self.report(error);
+			return Ok(());
 		}
 		loop {
 			match self.frames.last() {
@@ -884,8 +883,7 @@ impl<'a> Walker<'a> {
 						return Ok(());
 					}
 					if *ty != ElementType::RegularElement {
-						let error = unopened(self);
-						self.report(error)?;
+						self.report(unopened)?;
 					}
 					// the browser closes it here
 					self.close_top(start);
@@ -1144,8 +1142,7 @@ impl<'a> Walker<'a> {
 				let expression = self.first(roots);
 				self.space();
 				if !self.eat("}") {
-					let error = self.cut_short(done, Code::ExpectedToken);
-					self.report(error)?;
+					self.report(|walker| walker.cut_short(done, Code::ExpectedToken))?;
 				}
 				let end = self.at;
 				let tag = self.ast().add(NodeKind::ExpressionTag { expression }, start, end);

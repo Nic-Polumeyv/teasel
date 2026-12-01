@@ -1,15 +1,11 @@
 {
 	"node": null,
-	"errors": [
-		{
-			"code": "js_parse_error",
-			"args": [
-				"Export 'a' is not defined"
-			],
-			"pos": 9,
-			"end": 9,
-			"line": 1,
-			"column": 9
-		}
-	]
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"Export 'a' is not defined"
+		],
+		"pos": 9,
+		"end": 9
+	}
 }

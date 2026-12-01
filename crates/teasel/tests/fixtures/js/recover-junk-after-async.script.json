@@ -52,18 +52,6 @@
 		"sourceType": "script"
 	},
 	"comments": [],
-	"errors": [
-		{
-			"code": "js_parse_error",
-			"args": [
-				"Unexpected character '@'"
-			],
-			"pos": 6,
-			"end": 6,
-			"line": 1,
-			"column": 6
-		}
-	],
 	"scopes": [
 		{
 			"kind": "script",

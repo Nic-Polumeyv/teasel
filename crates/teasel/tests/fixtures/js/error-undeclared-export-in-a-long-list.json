@@ -1,15 +1,11 @@
 {
 	"node": null,
-	"errors": [
-		{
-			"code": "js_parse_error",
-			"args": [
-				"Export 'a5' is not defined"
-			],
-			"pos": 349,
-			"end": 349,
-			"line": 1,
-			"column": 349
-		}
-	]
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"Export 'a5' is not defined"
+		],
+		"pos": 349,
+		"end": 349
+	}
 }

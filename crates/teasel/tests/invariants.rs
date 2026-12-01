@@ -50,10 +50,7 @@ fn recovery_changes_nothing_that_parses() {
 	for (path, source, module) in parsing(&root) {
 		let flags = Options::COMMENTS | Options::SCOPES;
 		let strict = read(&source, Entry::Program, 0, module, flags);
-		let mut recovered = read(&source, Entry::Program, 0, module, Options::ERROR_RECOVERY | flags);
-		if let Some(at) = recovered.find(",\"errors\":[]") {
-			recovered.replace_range(at..at + ",\"errors\":[]".len(), "");
-		}
+		let recovered = read(&source, Entry::Program, 0, module, Options::ERROR_RECOVERY | flags);
 		if strict != recovered {
 			differ.push(path);
 		}

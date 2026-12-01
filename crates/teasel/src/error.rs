@@ -522,7 +522,7 @@ codes! {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SyntaxError {
 	pub code: Code,
-	/// What the code is about, as strings of the parse that recorded the error: a name, a token.
+	/// What the code is about, as strings of the parse that met the error: a name, a token.
 	pub args: [Option<StrId>; 2],
 	/// Byte offset of the error, and of the end of the offending token when there is one.
 	pub pos: u32,

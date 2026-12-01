@@ -199,7 +199,6 @@ pub(super) struct TokSnap {
 	lex_error: Option<LexError>,
 	escaped_keyword: Option<(u32, u32)>,
 	pub(super) brackets: super::entry::Brackets,
-	lexed: usize,
 }
 
 /// What a statement's read adds to the parser's state, as it stood before it.
@@ -366,10 +365,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		let comments = self.lexer.comments.len();
 		let escaped = self.lexer.escaped_keyword;
 		let had = self.lexer.error.is_some();
-		// under recovery what does not lex is skipped, and recorded when it is read, not here
-		let lexed = self.lexer.soft_len();
 		let mut token = self.lexer.next(false);
-		self.lexer.forget_errors(lexed);
 		if self.in_type {
 			token = self.split_angle(token);
 		}
@@ -437,7 +433,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			lex_error: self.lexer.error,
 			escaped_keyword: self.lexer.escaped_keyword,
 			brackets: self.brackets(),
-			lexed: self.lexer.soft_len(),
 		}
 	}
 
@@ -450,7 +445,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		self.tok = s.tok;
 		self.prev_end = s.prev_end;
 		self.set_brackets(s.brackets);
-		self.lexer.forget_errors(s.lexed);
 	}
 
 	pub(super) fn snapshot(&mut self) -> Snap {

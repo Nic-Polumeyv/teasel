@@ -76,9 +76,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			if let Some(pos) = last.remove(&name)
 				&& !self.declares_export(name)
 			{
-				let error = SyntaxError::new(pos, Code::UndefinedExport).arg(name);
-				let error = self.ended(error);
-				if !self.softly(error) {
+				if !self.softly(|p| p.ended(SyntaxError::new(pos, Code::UndefinedExport).arg(name))) {
 					return;
 				}
 			}
@@ -292,9 +290,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	#[inline(never)]
 	pub(super) fn back(&mut self, t: Token, prev_end: u32, comments: usize) {
 		self.untrack();
-		if self.recover {
-			self.lexer.forget_after(t.end);
-		}
 		self.lexer.rewind(t.end as usize);
 		self.lexer.comments.truncate(comments);
 		self.tok = t;
@@ -661,8 +656,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 
 	fn using_statement(&mut self, start: u32, kind: VariableKind, place: u8) -> NodeId {
 		if place == CASE || (place == TOP && !self.module && !(TS && self.exports_in_script())) {
-			let error = self.error_arg(start, Code::UsingOutsideBlock, kind.as_str());
-			if !self.softly(error) {
+			if !self.softly(|p| p.error_arg(start, Code::UsingOutsideBlock, kind.as_str())) {
 				return NodeId::at(0);
 			}
 		}
@@ -1048,8 +1042,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		let node = *self.ast.node(left);
 		if let NodeKind::VariableDeclaration { declarations, kind } = node.kind {
 			if is_in && kind.is_using() {
-				let error = self.error_arg(node.start, Code::UsingInForIn, kind.as_str());
-				if !self.softly(error) {
+				if !self.softly(|p| p.error_arg(node.start, Code::UsingInForIn, kind.as_str())) {
 					return NodeId::at(0);
 				}
 			}
@@ -1103,8 +1096,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	/// The declarators after the keyword at the cursor.
 	fn var(&mut self, start: u32, kind: VariableKind, in_for: bool) -> NodeId {
 		if TS && kind.is_using() && self.in_ambient() {
-			let error = self.error_arg(start, Code::UsingInAmbient, kind.as_str());
-			if !self.softly(error) {
+			if !self.softly(|p| p.error_arg(start, Code::UsingInAmbient, kind.as_str())) {
 				return NodeId::at(0);
 			}
 		}
@@ -1126,8 +1118,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			}
 			let named = matches!(self.ast.node(id).kind, NodeKind::Identifier { .. });
 			if kind.is_using() && !named {
-				let error = self.error_arg(at, Code::UsingPattern, kind.as_str());
-				if !self.softly(error) {
+				if !self.softly(|p| p.error_arg(at, Code::UsingPattern, kind.as_str())) {
 					return NodeId::at(0);
 				}
 			}
@@ -1159,8 +1150,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				let in_or_of = self.tok.kind == Kind::In || self.is_word(b"of");
 				let missing_allowed = TS && self.in_ambient();
 				if kind.is_using() && !(in_for && in_or_of) && !missing_allowed {
-					let error = self.error_arg(self.prev_end, Code::UsingWithoutInitializer, kind.as_str());
-					if !self.softly(error) {
+					if !self.softly(|p| p.error_arg(p.prev_end, Code::UsingWithoutInitializer, kind.as_str())) {
 						return NodeId::at(0);
 					}
 				} else if kind == VariableKind::Const && !in_or_of && !missing_allowed {
@@ -1168,8 +1158,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 						return NodeId::at(0);
 					}
 				} else if !named && !(in_for && in_or_of) && !missing_allowed {
-					let error = self.error_at(self.prev_end, Code::PatternWithoutInitializer);
-					if !self.softly(error) {
+					if !self.softly(|p| p.error_at(p.prev_end, Code::PatternWithoutInitializer)) {
 						return NodeId::at(0);
 					}
 				}

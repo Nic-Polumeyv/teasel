@@ -3,6 +3,7 @@
 use crate::Options;
 use crate::ast::{Ast, Extras, List, NodeId, NodeKind};
 use crate::engine;
+use crate::error::SyntaxError;
 use crate::interner::StrId;
 use crate::json::Json;
 use crate::layout::{Ty, tag};
@@ -18,8 +19,8 @@ pub fn parse(source: &str, entry: Entry, offset: u32, options: Options) -> Strin
 		"offset {offset} is not a character boundary"
 	);
 	let positions = Positions::new(source);
-	engine::read(source, options, entry, offset, |ast, roots, options, _| {
-		Writer::new(ast, source, &positions, options).answer(entry, roots)
+	engine::read(source, options, entry, offset, |ast, parsed, options, _| {
+		Writer::new(ast, source, &positions, options).answer(entry, parsed)
 	})
 }
 
@@ -56,20 +57,26 @@ impl<'a> Writer<'a> {
 		}
 	}
 
-	/// An answer as JSON: the roots as `node`, one node or the patterns of a parameter list, null
-	/// when the parse failed, then what the options add.
-	pub(crate) fn answer(mut self, entry: Entry, roots: Option<List>) -> String {
+	/// An answer as JSON: the roots as `node`, one node or the patterns of a parameter list, then
+	/// what the options add; a parse that failed has `node` null and its `error`.
+	pub(crate) fn answer(mut self, entry: Entry, parsed: Result<List, SyntaxError>) -> String {
 		self.markup = matches!(entry, Entry::Svelte | Entry::StyleSheet);
 		self.json.object();
-		match roots {
-			None => {
+		match parsed {
+			Err(error) => {
 				self.key("node");
 				self.json.null();
+				self.error(&error);
 			}
-			Some(roots) if entry == Entry::Params => self.list("node", roots),
-			Some(roots) => self.field("node", self.ast.list(roots)[0].unwrap()),
+			Ok(roots) => {
+				if entry == Entry::Params {
+					self.list("node", roots);
+				} else {
+					self.field("node", self.ast.list(roots)[0].unwrap());
+				}
+				self.trailers();
+			}
 		}
-		self.trailers(roots.is_none());
 		self.json.end();
 		self.json.finish()
 	}
@@ -209,61 +216,45 @@ impl<'a> Writer<'a> {
 		self.json.end();
 	}
 
-	/// The errors as the package answers them: one of Svelte's with its code, arguments and range,
+	/// The error as the package answers it: one of Svelte's with its code, arguments and range,
 	/// one of JavaScript's as `js_parse_error` at `pos` with its sentence, the arguments in it.
-	fn errors(&mut self) {
-		let places = self.positions.of_errors(self.source, &self.ast.errors);
-		self.key("errors");
+	fn error(&mut self, error: &SyntaxError) {
+		let span = self.positions.span(&mut Cursor::default(), error.pos, error.end);
+		self.key("error");
+		self.json.object();
+		self.key("code");
+		self.json.text(error.code.sentence().map_or(error.code.name(), |_| "js_parse_error"));
+		self.key("args");
 		self.json.list();
-		for (error, [pos, end, line, column]) in self.ast.errors.iter().zip(places) {
-			self.json.object();
-			self.key("code");
-			self.json.text(error.code.sentence().map_or(error.code.name(), |_| "js_parse_error"));
-			self.key("args");
-			self.json.list();
-			match error.code.sentence() {
-				Some(sentence) => {
-					let mut args = error.args.iter().flatten();
-					self.json.begin_text();
-					for (i, part) in sentence.split("{}").enumerate() {
-						if i > 0
-							&& let Some(&arg) = args.next()
-						{
-							self.json.part(self.ast.str(arg), self.ast.strings.marks_of(arg));
-						}
-						self.json.part(part, &[]);
+		match error.code.sentence() {
+			Some(sentence) => {
+				let mut args = error.args.iter().flatten();
+				self.json.begin_text();
+				for (i, part) in sentence.split("{}").enumerate() {
+					if i > 0
+						&& let Some(&arg) = args.next()
+					{
+						self.json.part(self.ast.str(arg), self.ast.strings.marks_of(arg));
 					}
-					self.json.end_text();
+					self.json.part(part, &[]);
 				}
-				None => error.args.iter().flatten().for_each(|&arg| self.str_of(arg)),
+				self.json.end_text();
 			}
-			self.json.end();
-			self.key("pos");
-			self.json.int(pos);
-			self.key("end");
-			self.json.int(if error.code.sentence().is_some() { pos } else { end });
-			self.key("line");
-			self.json.int(line);
-			self.key("column");
-			self.json.int(column);
-			self.json.end();
+			None => error.args.iter().flatten().for_each(|&arg| self.str_of(arg)),
 		}
+		self.json.end();
+		self.key("pos");
+		self.json.int(span.start);
+		self.key("end");
+		self.json.int(if error.code.sentence().is_some() { span.start } else { span.end });
 		self.json.end();
 	}
 
-	/// What the options add after a root: every comment, the errors recovered from, what erasure
-	/// kept, the scopes; a failed parse lists its error alone.
-	/// A failed parse has its one error and nothing else listed.
-	fn trailers(&mut self, failed: bool) {
-		if failed {
-			return self.errors();
-		}
+	/// What the options add after a root: every comment, what erasure kept, the scopes.
+	fn trailers(&mut self) {
 		if self.options.has(Options::COMMENTS) {
 			self.key("comments");
 			self.comment_list(0..self.ast.comments.len() as u32);
-		}
-		if self.options.has(Options::ERROR_RECOVERY) {
-			self.errors();
 		}
 		if self.options.has(Options::ERASE) {
 			self.all_kept();

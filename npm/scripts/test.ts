@@ -69,23 +69,27 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 	const member = recovered.node.fragment.nodes[0].expression;
 	assert.equal(member.type, 'MemberExpression');
 	assert.deepEqual(JSON.parse(JSON.stringify(member.property)), { type: 'Identifier', start: 5, end: 5, name: '' });
-	assert.deepEqual(recovered.errors, [{ code: 'js_parse_error', args: ['Unexpected token'], pos: 5, end: 5, line: 1, column: 5 }]);
+	assert.equal('errors' in recovered, false);
 	const call = read('{f(a, }', loose).node.fragment.nodes[0].expression;
 	assert.equal(text('{f(a, }', call), 'f(a, ');
 	const declaration = read('{let }', { errorRecovery: true }).node.fragment.nodes[0].declaration;
 	assert.equal(declaration.type, 'VariableDeclaration');
 	assert.deepEqual(JSON.parse(JSON.stringify(declaration.declarations[0].id)), { type: 'Identifier', start: 5, end: 5, name: '' });
 	const broken = parse('x = "abc\ny = ', { errorRecovery: true });
-	assert.deepEqual(broken.errors.map((e: Any) => [e.args[0], e.pos, e.line]), [['Unterminated string constant', 4, 1], ['Unexpected end of input', 13, 2]]);
-	assert.deepEqual(parse('x', loose).errors, []);
-	assert.equal('errors' in parse('x'), false);
-	const sentences = (source: string, options: Options) => parse(source, { ...options, errorRecovery: true }).errors.map((e: Any) => (assert.equal(e.code, 'js_parse_error'), assert.equal(e.end, e.pos), e.args[0]));
-	assert.deepEqual(sentences('let a; let a; /a{2,1}/u; eval = 1;', {}), [
-		"Identifier 'a' has already been declared",
-		'Invalid regular expression: Numbers out of order in quantifier',
-		'Binding or assigning to eval in strict mode',
-	]);
-	assert.deepEqual(sentences('class C { static public x }', { typescript: true }), ["'public' modifier must precede 'static' modifier", 'Unexpected token']);
+	assert.deepEqual(broken.node.body.map((statement: Any) => [statement.type, statement.end]), [['ExpressionStatement', 8], ['ExpressionStatement', 13]]);
+	const sentence = (source: string, options: Options) => {
+		try {
+			parse(source, options);
+		} catch (e: Any) {
+			assert.equal(e.code, 'js_parse_error');
+			assert.equal(e.end, e.pos);
+			return e.args[0];
+		}
+	};
+	assert.equal(sentence('let a; let a;', {}), "Identifier 'a' has already been declared");
+	assert.equal(sentence('/a{2,1}/u;', {}), 'Invalid regular expression: Numbers out of order in quantifier');
+	assert.equal(sentence('eval = 1;', {}), 'Binding or assigning to eval in strict mode');
+	assert.equal(sentence('class C { static public x }', { typescript: true }), "'public' modifier must precede 'static' modifier");
 	const scoped = parse('let = f(a, b)', { errorRecovery: true, scopes: true });
 	assert.equal(scoped.bindings.length, 0);
 	assert.equal(referenceOf(scoped.node.body[0].declarations[0].id), undefined);
@@ -105,7 +109,7 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 	assert.equal('parenthesized' in tag('{(a) => a}', marked), false);
 	assert.equal('parenthesized' in tag('{(a, b)}'), false);
 
-	assert.throws(() => parse('x = ;'), (e: Any) => e.code === 'js_parse_error' && e.pos === 4 && e.end === 4 && e.column === 4 && e.message === "js_parse_error 'Unexpected token'" && e.args.length === 1 && Object.getPrototypeOf(e) === SyntaxError.prototype);
+	assert.throws(() => parse('x = ;'), (e: Any) => e.code === 'js_parse_error' && e.pos === 4 && e.end === 4 && e.message === "js_parse_error 'Unexpected token'" && e.args.length === 1 && Object.getPrototypeOf(e) === SyntaxError.prototype);
 	assert.throws(() => parse('x = '), (e: Any) => e.code === 'js_parse_error' && e.args[0] === 'Unexpected end of input' && e.pos === 4 && e.end === 4);
 	assert.throws(() => parse('/a'), (e: Any) => e.code === 'js_parse_error' && e.args[0] === 'Unterminated regular expression' && e.pos === 1);
 	assert.throws(() => parse('x', { ranges: true } as Any), TypeError);
@@ -256,7 +260,6 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 	assert.deepEqual(JSON.parse(JSON.stringify(sheet.node.comments)), [{ type: 'CSSComment', value: ' top ', start: 0, end: 9 }]);
 	assert.throws(() => css('div { color: }'), (e: Any) => e.code === 'css_empty_declaration' && e.pos === 6 && e.end === 12);
 	const half = css('a { b: c } div { color: } p { q: r }', { errorRecovery: true });
-	assert.deepEqual(half.errors.map((e: Any) => [e.code, e.pos]), [['css_empty_declaration', 17]]);
 	assert.deepEqual(half.node.children.map((rule: Any) => rule.end), [10]);
 	assert.equal(program('"﻿a"; "bc"; zz').body[2].expression.name, 'zz');
 	assert.throws(() => read(42 as Any), TypeError);
@@ -409,9 +412,8 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 	assert.equal(scopeOf(root.instance.content).parent, scopeOf(root));
 	assert.equal(scopeOf(each.fallback).parent, scopeOf(root.fragment));
 	assert.throws(() => read('<div>'), { code: 'element_unclosed', args: ['div'], pos: 0, end: 1 });
-	// under recovery the tree is what could be read, the errors listed with it
+	// under recovery the tree is what could be read
 	const loose = read('<div>{#if }<Comp foo={bar}\n</div>', { errorRecovery: true });
-	assert.deepEqual(loose.errors.map((e: Any) => e.code), ['block_unclosed', 'js_parse_error', 'expected_token']);
 	const div = loose.node.fragment.nodes[0];
 	assert.equal(div.end, 33);
 	const block = div.fragment.nodes[0];
@@ -486,11 +488,8 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 		assert.ok(offsets.length > 8);
 		for (const at of [...offsets, ...offsets.reverse(), ...Array.from({ length: text.length + 1 }, (_, i) => (i * 7) % (text.length + 1))]) assert.deepEqual(answer.locate(at), scan(text, at), `${text} at ${at}`);
 	}
-	const recovered = js('x = "a\u2028\r\ny = \r(\n', { errorRecovery: true });
-	assert.ok(recovered.errors.length > 1);
-	for (const error of recovered.errors) assert.deepEqual(recovered.locate(error.pos), { line: error.line, column: error.column });
 	const thrown = '\r\n\u2028\r = ;';
-	assert.throws(() => js(thrown), (e: Any) => e.line === 4 && JSON.stringify({ line: e.line, column: e.column }) === JSON.stringify(scan(thrown, e.pos)));
+	assert.throws(() => js(thrown), (e: Any) => scan(thrown, e.pos).line === 4);
 	assert.deepEqual(read('{a}\n\n{b}').locate(6), { line: 3, column: 1 });
 	const answer = read('a\nb');
 	for (const offset of [-1, 4, 1.5, NaN, '1' as Any]) assert.throws(() => answer.locate(offset), RangeError);
@@ -530,8 +529,13 @@ assert.equal(read('<x:foo></x:foo>').node.fragment.nodes[0].type, 'RegularElemen
 	}
 	// tried: 501 rules deep in each sheet, a tree the decoder without code generation holds only once V8 has optimized it
 	const sheets = `<style>${'a {'.repeat(1000)}</style><style>a {}</style>`;
-	assert.deepEqual(read(sheets, { errorRecovery: true }).errors.map((e: Any) => e.code), ['css_expected_identifier', 'element_invalid_closing_tag']);
+	const deep_sheets = read(sheets, { errorRecovery: true }).node;
+	assert.deepEqual([deep_sheets.css?.type, deep_sheets.fragment.nodes.length], ['StyleSheet', 0]);
 }
+
+// a parse that fails after its tree's buffers moved: the next answer reads them where they are now
+assert.throws(() => m.parseModule(`x = [${'1, '.repeat(200_000)}]; y = ;`), { code: 'js_parse_error' });
+assert.equal((m.parseModule('8').node.body[0] as Any).expression.value, 8);
 
 // a component parses after the engine started over
 if (name !== 'native') {

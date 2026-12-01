@@ -136,50 +136,6 @@
 		}
 	},
 	"comments": [],
-	"errors": [
-		{
-			"code": "block_unclosed",
-			"args": [],
-			"pos": 5,
-			"end": 6,
-			"line": 1,
-			"column": 5
-		},
-		{
-			"code": "block_unclosed",
-			"args": [],
-			"pos": 26,
-			"end": 27,
-			"line": 2,
-			"column": 7
-		},
-		{
-			"code": "block_invalid_continuation_placement",
-			"args": [],
-			"pos": 48,
-			"end": 48,
-			"line": 3,
-			"column": 1
-		},
-		{
-			"code": "block_unexpected_close",
-			"args": [],
-			"pos": 56,
-			"end": 56,
-			"line": 4,
-			"column": 1
-		},
-		{
-			"code": "js_parse_error",
-			"args": [
-				"Unexpected token"
-			],
-			"pos": 70,
-			"end": 70,
-			"line": 5,
-			"column": 7
-		}
-	],
 	"scopes": [
 		{
 			"kind": "module",

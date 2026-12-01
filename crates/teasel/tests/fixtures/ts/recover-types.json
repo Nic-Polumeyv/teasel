@@ -227,48 +227,6 @@
 		"sourceType": "module"
 	},
 	"comments": [],
-	"errors": [
-		{
-			"code": "js_parse_error",
-			"args": [
-				"Unexpected token"
-			],
-			"pos": 7,
-			"end": 7,
-			"line": 1,
-			"column": 7
-		},
-		{
-			"code": "js_parse_error",
-			"args": [
-				"Unexpected token"
-			],
-			"pos": 26,
-			"end": 26,
-			"line": 2,
-			"column": 14
-		},
-		{
-			"code": "js_parse_error",
-			"args": [
-				"Unexpected token"
-			],
-			"pos": 40,
-			"end": 40,
-			"line": 3,
-			"column": 9
-		},
-		{
-			"code": "js_parse_error",
-			"args": [
-				"Unexpected token"
-			],
-			"pos": 59,
-			"end": 59,
-			"line": 4,
-			"column": 17
-		}
-	],
 	"scopes": [
 		{
 			"kind": "module",

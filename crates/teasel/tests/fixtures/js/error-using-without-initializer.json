@@ -1,15 +1,11 @@
 {
 	"node": null,
-	"errors": [
-		{
-			"code": "js_parse_error",
-			"args": [
-				"Missing initializer in using declaration"
-			],
-			"pos": 9,
-			"end": 9,
-			"line": 1,
-			"column": 9
-		}
-	]
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"Missing initializer in using declaration"
+		],
+		"pos": 9,
+		"end": 9
+	}
 }

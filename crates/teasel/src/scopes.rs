@@ -260,9 +260,9 @@ pub struct Scopes {
 	/// assigned by: `Binding::declaration` and `Reference::write_expr` from the node's side.
 	pub declared_by: ByNode,
 	pub writes_of: ByNode,
-	/// A name declared twice in one of the scopes a component's markup opens, which are lexical like
-	/// a block's.
-	pub errors: Vec<SyntaxError>,
+	/// The first name declared twice in one of the scopes a component's markup opens, which are
+	/// lexical like a block's.
+	pub error: Option<SyntaxError>,
 	scratch: Scratch,
 }
 
@@ -358,7 +358,7 @@ impl Scopes {
 		self.of_identifier.reset(nodes);
 		self.declared_by.clear();
 		self.writes_of.clear();
-		self.errors.clear();
+		self.error = None;
 		self.scratch.owned.clear();
 	}
 
@@ -942,8 +942,8 @@ impl<'a> Binder<'a> {
 			if opened_by_markup && !kind.is_var() && !self.out.bindings[existing as usize].kind.is_var() {
 				let n = *self.ast.node(node);
 				self.out
-					.errors
-					.push(SyntaxError::new(n.start, Code::Redeclaration).arg(name).to(n.end));
+					.error
+					.get_or_insert_with(|| SyntaxError::new(n.start, Code::Redeclaration).arg(name).to(n.end));
 			}
 			self.declared(node, existing, kind, false);
 			return;
