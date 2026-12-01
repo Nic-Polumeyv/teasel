@@ -21,6 +21,13 @@ type Any = any;
 // a component, JavaScript and CSS, each by its own function
 const read: (text: string, options?: Any) => Any = m.parse;
 const js: (text: string, options?: Any) => Any = m.parseModule;
+// a parse that could not answer returned its error, which is what `says`
+const refused = (answer: Any, says: object | ((error: Any) => boolean)) => {
+	assert.deepEqual([Object.keys(answer), Object.keys(answer.error)], [['node', 'error'], ['code', 'args', 'pos', 'end']]);
+	assert.equal(answer.node, null);
+	if (typeof says === 'function') assert.ok(says(answer.error), JSON.stringify(answer.error));
+	else assert.partialDeepStrictEqual(answer.error, says);
+};
 const css: (text: string, options?: Any) => Any = m.parseCss;
 const tables = await import('../src/children.ts');
 const { scopeOf, referenceOf, parentOf }: Record<'scopeOf' | 'referenceOf' | 'parentOf', (node: Any) => Any> = m;
@@ -62,7 +69,7 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 	assert.equal(text('{#await p.then(f) then r}{/await}', last('{#await p.then(f) then r}{/await}').expression), 'p.then(f)');
 	// after `.` a word is a property name
 	assert.deepEqual(each(`${TS}{#each x. then as y}{/each}`), ['x. then', 'y']);
-	assert.throws(() => read('{#each obj. as item}{/each}'), (e: Any) => e.code === 'expected_token' && e.args[0] === '}' && e.pos === 15);
+	refused(read('{#each obj. as item}{/each}'), (e: Any) => e.code === 'expected_token' && e.args[0] === '}' && e.pos === 15);
 
 	const loose = { errorRecovery: true };
 	const recovered = read('{obj.}', loose);
@@ -78,13 +85,9 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 	const broken = parse('x = "abc\ny = ', { errorRecovery: true });
 	assert.deepEqual(broken.node.body.map((statement: Any) => [statement.type, statement.end]), [['ExpressionStatement', 8], ['ExpressionStatement', 13]]);
 	const sentence = (source: string, options: Options) => {
-		try {
-			parse(source, options);
-		} catch (e: Any) {
-			assert.equal(e.code, 'js_parse_error');
-			assert.equal(e.end, e.pos);
-			return e.args[0];
-		}
+		const { error } = parse(source, options);
+		assert.deepEqual([error.code, error.end], ['js_parse_error', error.pos]);
+		return error.args[0];
 	};
 	assert.equal(sentence('let a; let a;', {}), "Identifier 'a' has already been declared");
 	assert.equal(sentence('/a{2,1}/u;', {}), 'Invalid regular expression: Numbers out of order in quantifier');
@@ -99,7 +102,7 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 	const snippet = (source: string): Any => last(source);
 	assert.equal(snippet(`${TS}{#snippet foo<T extends () => void>(x: T)}{/snippet}`).typeParams, 'T extends () => void');
 	assert.equal(snippet(`${TS}{#snippet foo<T = '>'>()}{/snippet}`).typeParams, "T = '>'");
-	assert.throws(() => read('{#snippet foo<T>()}{/snippet}'), (e: Any) => e.code === 'js_parse_error' && e.args[0] === 'TypeScript syntax in JavaScript');
+	refused(read('{#snippet foo<T>()}{/snippet}'), (e: Any) => e.code === 'js_parse_error' && e.args[0] === 'TypeScript syntax in JavaScript');
 	assert.equal(snippet('{#snippet s(a, b = 1)}{/snippet}').parameters.length, 2);
 	const marked = { parenthesized: true };
 	const tag = (source: string, options?: Options): Any => read(source, options).node.fragment.nodes[0].expression;
@@ -109,15 +112,15 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 	assert.equal('parenthesized' in tag('{(a) => a}', marked), false);
 	assert.equal('parenthesized' in tag('{(a, b)}'), false);
 
-	assert.throws(() => parse('x = ;'), (e: Any) => e.code === 'js_parse_error' && e.pos === 4 && e.end === 4 && e.message === "js_parse_error 'Unexpected token'" && e.args.length === 1 && Object.getPrototypeOf(e) === SyntaxError.prototype);
-	assert.throws(() => parse('x = '), (e: Any) => e.code === 'js_parse_error' && e.args[0] === 'Unexpected end of input' && e.pos === 4 && e.end === 4);
-	assert.throws(() => parse('/a'), (e: Any) => e.code === 'js_parse_error' && e.args[0] === 'Unterminated regular expression' && e.pos === 1);
+	refused(parse('x = ;'), (e: Any) => e.code === 'js_parse_error' && e.pos === 4 && e.end === 4 && e.args.length === 1);
+	refused(parse('x = '), (e: Any) => e.code === 'js_parse_error' && e.args[0] === 'Unexpected end of input' && e.pos === 4 && e.end === 4);
+	refused(parse('/a'), (e: Any) => e.code === 'js_parse_error' && e.args[0] === 'Unterminated regular expression' && e.pos === 1);
 	assert.throws(() => parse('x', { ranges: true } as Any), TypeError);
 	assert.throws(() => parse('x', { ecmaVersion: 2020 } as Any), TypeError);
 	assert.throws(() => parse('x', { preserveParens: true } as Any), TypeError);
-	assert.throws(() => parse('return'), SyntaxError);
-	assert.throws(() => parse('super.x'), SyntaxError);
-	assert.throws(() => parse('export { x }'), SyntaxError);
+	assert.equal(parse('return').node, null);
+	assert.equal(parse('super.x').node, null);
+	assert.equal(parse('export { x }').node, null);
 	// a text is always a module, and the engine's other dials are not the package's to offer
 	for (const option of ['sourceType', 'allowReturnOutsideFunction', 'allowAwaitOutsideFunction', 'allowSuperOutsideMethod', 'allowUndeclaredExports']) {
 		assert.throws(() => parse('x', { [option]: true } as Any), TypeError);
@@ -258,7 +261,7 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 	assert.equal(sheet.node.end, 35);
 	assert.deepEqual(sheet.node.children.map((rule: Any) => rule.type), ['Rule']);
 	assert.deepEqual(JSON.parse(JSON.stringify(sheet.node.comments)), [{ type: 'CSSComment', value: ' top ', start: 0, end: 9 }]);
-	assert.throws(() => css('div { color: }'), (e: Any) => e.code === 'css_empty_declaration' && e.pos === 6 && e.end === 12);
+	refused(css('div { color: }'), (e: Any) => e.code === 'css_empty_declaration' && e.pos === 6 && e.end === 12);
 	const half = css('a { b: c } div { color: } p { q: r }', { errorRecovery: true });
 	assert.deepEqual(half.node.children.map((rule: Any) => rule.end), [10]);
 	assert.equal(program('"﻿a"; "bc"; zz').body[2].expression.name, 'zz');
@@ -356,10 +359,9 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 		}
 		return !bracket && !escaped && pattern !== '' && pattern[0] !== '*' && pattern[0] !== '/';
 	};
-	const valid = (read: () => unknown) => {
+	const valid = (read: () => Any) => {
 		try {
-			read();
-			return true;
+			return read().node !== null;
 		} catch (e) {
 			if (!(e instanceof SyntaxError)) throw e;
 			return false;
@@ -411,7 +413,7 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 	assert.equal(scopeOf(root.fragment).parent, scopeOf(root.instance.content));
 	assert.equal(scopeOf(root.instance.content).parent, scopeOf(root));
 	assert.equal(scopeOf(each.fallback).parent, scopeOf(root.fragment));
-	assert.throws(() => read('<div>'), { code: 'element_unclosed', args: ['div'], pos: 0, end: 1 });
+	refused(read('<div>'), { code: 'element_unclosed', args: ['div'], pos: 0, end: 1 });
 	// under recovery the tree is what could be read
 	const loose = read('<div>{#if }<Comp foo={bar}\n</div>', { errorRecovery: true });
 	const div = loose.node.fragment.nodes[0];
@@ -428,7 +430,7 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 		assert.equal(read(text, { errorRecovery: true, comments: true, scopes: true }).node.type, 'Root', `${name} ${text}`);
 	}
 	// JavaScript that fails on its first token
-	assert.throws(() => read('<a on:x={)}/>'), (e: Any) => e instanceof SyntaxError && (e as Any).code === 'js_parse_error' && (e as Any).pos === 9, `${name}`);
+	refused(read('<a on:x={)}/>'), (e: Any) => e.code === 'js_parse_error' && e.pos === 9);
 }
 // every node's parent is the node it sits in, objects without a type passed through, and a listed
 // comment's the node it is attached to; a list born at its size has no holes
@@ -489,7 +491,7 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 		for (const at of [...offsets, ...offsets.reverse(), ...Array.from({ length: text.length + 1 }, (_, i) => (i * 7) % (text.length + 1))]) assert.deepEqual(answer.locate(at), scan(text, at), `${text} at ${at}`);
 	}
 	const thrown = '\r\n\u2028\r = ;';
-	assert.throws(() => js(thrown), (e: Any) => scan(thrown, e.pos).line === 4);
+	refused(js(thrown), (e: Any) => scan(thrown, e.pos).line === 4);
 	assert.deepEqual(read('{a}\n\n{b}').locate(6), { line: 3, column: 1 });
 	const answer = read('a\nb');
 	for (const offset of [-1, 4, 1.5, NaN, '1' as Any]) assert.throws(() => answer.locate(offset), RangeError);
@@ -503,7 +505,7 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 	for (const [code, sentence] of CODES) if (sentence === undefined) assert.equal(typeof catalog[code], 'function', code);
 	assert.equal(typeof catalog.js_parse_error, 'function');
 }
-assert.throws(() => read('<svelte:foo></svelte:foo>'), (e: Any) => e.code === 'svelte_meta_invalid_tag' && e.pos === 1 && e.end === 11);
+refused(read('<svelte:foo></svelte:foo>'), (e: Any) => e.code === 'svelte_meta_invalid_tag' && e.pos === 1 && e.end === 11);
 assert.equal(read('<svelte:head></svelte:head>').node.fragment.nodes[0].type, 'SvelteHead');
 assert.equal(read('<x:foo></x:foo>').node.fragment.nodes[0].type, 'RegularElement');
 
@@ -513,18 +515,18 @@ assert.equal(read('<x:foo></x:foo>').node.fragment.nodes[0].type, 'RegularElemen
 	assert.deepEqual(values("'\\ud83d'; '\\ude00x\\u{dbff}'; '\\ufffd'; '\\ud83d\\ude00'; `a\\ud83d${b}\\udc00`;"), ['\ud83d', '\ude00x\udbff', '�', '😀', 'a\ud83d|\udc00']);
 	assert.deepEqual(values("'\\ud83d'; '\\ufffd'; 'é\\udc00'; '\\ud83d';"), ['\ud83d', '�', 'é\udc00', '\ud83d']);
 	assert.deepEqual(values("'\\ud800😀\\ud800é\\udc00 \\udc00'; 'a\\ud800';"), ['\ud800😀\ud800é\udc00 \udc00', 'a\ud800']);
-	assert.throws(() => js("export { x as '\\ud800' };"), { code: 'js_parse_error', args: ['An export name cannot include a lone surrogate'], pos: 14 });
-	assert.throws(() => js("import { '\\udc00' as y } from 'm';"), { code: 'js_parse_error', args: ['An export name cannot include a lone surrogate'], pos: 9 });
+	refused(js("export { x as '\\ud800' };"), { code: 'js_parse_error', args: ['An export name cannot include a lone surrogate'], pos: 14 });
+	refused(js("import { '\\udc00' as y } from 'm';"), { code: 'js_parse_error', args: ['An export name cannot include a lone surrogate'], pos: 9 });
 }
 
 // a tree too deep for a walk is a parse error on every backend, and the engine reads the next source
 {
 	const deep = { code: 'js_parse_error', args: ['Maximum nesting depth exceeded'] };
 	for (const scopes of [false, true]) {
-		assert.throws(() => js('a' + '.b'.repeat(9_999), { scopes }), deep);
-		assert.throws(() => js('new '.repeat(9_999) + 'x', { scopes }), deep);
-		assert.throws(() => js('type A = ' + 'B<'.repeat(999) + 'C' + '>'.repeat(999), { scopes, typescript: true }), deep);
-		assert.throws(() => read('<a>'.repeat(40_000) + '</a>'.repeat(40_000), { scopes }), deep);
+		refused(js('a' + '.b'.repeat(9_999), { scopes }), deep);
+		refused(js('new '.repeat(9_999) + 'x', { scopes }), deep);
+		refused(js('type A = ' + 'B<'.repeat(999) + 'C' + '>'.repeat(999), { scopes, typescript: true }), deep);
+		refused(read('<a>'.repeat(40_000) + '</a>'.repeat(40_000), { scopes }), deep);
 		assert.equal(js('x', { scopes }).node.body.length, 1);
 	}
 	// tried: 501 rules deep in each sheet, a tree the decoder without code generation holds only once V8 has optimized it
@@ -534,8 +536,8 @@ assert.equal(read('<x:foo></x:foo>').node.fragment.nodes[0].type, 'RegularElemen
 }
 
 // a parse that fails after its tree's buffers moved: the next answer reads them where they are now
-assert.throws(() => m.parseModule(`x = [${'1, '.repeat(200_000)}]; y = ;`), { code: 'js_parse_error' });
-assert.equal((m.parseModule('8').node.body[0] as Any).expression.value, 8);
+refused(m.parseModule(`x = [${'1, '.repeat(200_000)}]; y = ;`), { code: 'js_parse_error' });
+assert.equal(js('8').node.body[0].expression.value, 8);
 
 // a component parses after the engine started over
 if (name !== 'native') {
@@ -571,8 +573,8 @@ if (name !== 'native') {
 // the tests read the source; the published build must answer the same once its specifiers are rewritten
 {
 	const built = await import('../dist/index.js');
-	assert.equal(built.parseModule('let x = 1').node.body.length, 1, `${name} dist`);
-	assert.equal((built.parse('<p>{x}</p>').node.fragment.nodes[0] as Any).name, 'p', `${name} dist`);
+	assert.equal(built.parseModule('let x = 1').node!.body.length, 1, `${name} dist`);
+	assert.equal((built.parse('<p>{x}</p>').node!.fragment.nodes[0] as Any).name, 'p', `${name} dist`);
 }
 
 // src/children.ts is written from the engine's layout by scripts/children.ts: the two must agree
@@ -622,33 +624,13 @@ if (name !== 'native') {
 		seen.clear();
 		listed.clear();
 	};
-	const parses = (text: string, options: Options) => {
-		try {
-			return js(text, options).node;
-		} catch (e) {
-			if (e instanceof SyntaxError) return null;
-			throw e;
-		}
-	};
-	for (const text of files('fixtures/js/', '.js')) observe(parses(text, { comments: true, errorRecovery: true }));
+	for (const text of files('fixtures/js/', '.js')) observe(js(text, { comments: true, errorRecovery: true }).node);
 	check(tables.children, 'js fixtures');
-	for (const text of files('fixtures/ts/', '.ts')) observe(parses(text, { typescript: true, comments: true, errorRecovery: true }));
+	for (const text of files('fixtures/ts/', '.ts')) observe(js(text, { typescript: true, comments: true, errorRecovery: true }).node);
 	check(tables.children, 'ts fixtures');
-	for (const text of files('hosts/svelte/', '.svelte')) {
-		try {
-			observe(read(text, { comments: true, scopes: true, errorRecovery: true }).node);
-		} catch (e) {
-			if (!(e instanceof SyntaxError)) throw e;
-		}
-	}
+	for (const text of files('hosts/svelte/', '.svelte')) observe(read(text, { comments: true, scopes: true, errorRecovery: true }).node);
 	// a stylesheet read on its own is walked by the same table
-	for (const text of files('fixtures/css/', '.css')) {
-		try {
-			observe(css(text).node);
-		} catch (e) {
-			if (!(e instanceof SyntaxError)) throw e;
-		}
-	}
+	for (const text of files('fixtures/css/', '.css')) observe(css(text).node);
 	check(m.children, 'svelte and css fixtures', true);
 	assert.ok('Rule' in m.children && 'Identifier' in m.children && 'EachBlock' in m.children);
 	assert.ok(!('Host' in tables.children) && !('EachBlock' in tables.children));
@@ -678,13 +660,7 @@ if (name !== 'native') {
 			}
 			for (const key in value) walk(value[key]);
 		};
-		for (const text of sources(dir)) {
-			try {
-				walk(js(text, options).node);
-			} catch (e) {
-				if (!(e instanceof SyntaxError)) throw e;
-			}
-		}
+		for (const text of sources(dir)) walk(js(text, options).node);
 	}
 }
 
@@ -728,16 +704,19 @@ function types(text: string) {
 
 	// a component, a module and a stylesheet, each by its function
 	const doc = m.parse(text, {});
-	expect<Equal<typeof doc.node, AST.Root>>();
+	expect<Equal<typeof doc.node, AST.Root | null>>();
 	const program = m.parseModule(text);
-	expect<Equal<typeof program.node, Program>>();
-	doc.node.fragment.nodes[0]?.type satisfies AST.FragmentNode['type'] | undefined;
+	expect<Equal<typeof program.node, Program | null>>();
 	const sheet = m.parseCss(text);
+	// a parse that could not answer is told by its node, and has its error
+	if (doc.node === null) return expect<Equal<keyof typeof doc.error, 'code' | 'args' | 'pos' | 'end'>>();
+	if (program.node === null || sheet.node === null) return;
+	doc.node.fragment.nodes[0]?.type satisfies AST.FragmentNode['type'] | undefined;
 	expect<Equal<typeof sheet.node.type, 'StyleSheet'>>();
 	// @ts-expect-error a stylesheet read on its own has no element around it
 	sheet.node.attributes;
 	// the accessors take an attached comment and a component's nodes, and a script's program has a component's node for a parent
-	m.parentOf(m.parseModule(text).node.body[0].leadingComments![0]);
+	m.parentOf(program.node.body[0].leadingComments![0]);
 	m.scopeOf(doc.node);
 	m.parentOf(doc.node.instance!.content)?.type === 'Script';
 	// @ts-expect-error a component is always a module

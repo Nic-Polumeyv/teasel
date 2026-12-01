@@ -132,9 +132,9 @@ export interface Kept extends Span {
 }
 
 /**
- * A parse that cannot answer: no node, and its error in the form Svelte's compiler raises it. A
- * parse throws the error as a `SyntaxError` with the fields of `error`, its `message` the code
- * then each argument in quotes, `expected_token '}'`.
+ * What a parse that cannot answer returns: no node, and its error in the form Svelte's compiler
+ * raises it, so `e[error.code]({ start: error.pos, end: error.end }, ...error.args)` over
+ * Svelte's errors does.
  */
 export interface Failed {
 	node: null;
@@ -150,7 +150,7 @@ export interface Failed {
 	};
 }
 
-/** What a parse returns: the node, and what the options add; a key is there exactly when its option is on. */
+/** What a parse that can answer returns: the node, and what the options add; a key is there exactly when its option is on. */
 export interface Parsed<T> {
 	node: T;
 	/**

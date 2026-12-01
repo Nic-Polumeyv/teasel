@@ -35,21 +35,17 @@ export { extras } from './children.ts';
 // the engine's numbers for what it reads
 const JAVASCRIPT = 0, CSS = 1, SVELTE = 2;
 
-function read<T>(text: string, word: number, language: number): Parsed<T> {
+function read<T>(text: string, word: number, language: number): Parsed<T> | Failed {
 	if (typeof text !== 'string') throw new TypeError('a parse takes a string');
 	const words = engine.parse(text, word, language);
-	let error: Failed['error'];
 	try {
-		const parsed = decode(words, text, engine) as Parsed<T> | Failed;
-		if (parsed.node !== null) return parsed as Parsed<T>;
-		error = (parsed as Failed).error;
+		return decode(words, text, engine) as Parsed<T> | Failed;
 	} catch (thrown) {
 		// a tree deeper than the caller's stack has room for overflowed the decoder
 		if (!(thrown instanceof RangeError)) throw thrown;
 		const [, sentence] = CODES.find(([code]) => code === 'nesting_depth') as readonly [string, string];
-		error = { code: 'js_parse_error', args: [sentence], pos: 0, end: 0 };
+		return { node: null, error: { code: 'js_parse_error', args: [sentence], pos: 0, end: 0 } };
 	}
-	throw Object.assign(new SyntaxError(error.args.reduce((text: string, arg) => `${text} '${arg}'`, error.code)), error);
 }
 
 /**
@@ -59,16 +55,16 @@ function read<T>(text: string, word: number, language: number): Parsed<T> {
  * U+FFFD, the way `TextEncoder` encodes it, so string values, template cooked and raw text and
  * regex patterns carry U+FFFD there while spans and `locate` are right.
  */
-export function parse(text: string, options?: Options): Parsed<Root> {
+export function parse(text: string, options?: Options): Parsed<Root> | Failed {
 	return read(text, flags(options, OFFERED), SVELTE);
 }
 
 /** JavaScript or TypeScript, the whole of `text` as a module: its `Program`. */
-export function parseModule(text: string, options?: Options): Parsed<Program> {
+export function parseModule(text: string, options?: Options): Parsed<Program> | Failed {
 	return read(text, flags(options, OFFERED) | MODULE, JAVASCRIPT);
 }
 
 /** CSS, the whole of `text` as a stylesheet: a `StyleSheet` of rules and at-rules with its comments listed, without the attributes and `content` a style element's has. */
-export function parseCss(text: string, options?: CssOptions): Parsed<Omit<StyleSheet, 'attributes' | 'content'>> {
+export function parseCss(text: string, options?: CssOptions): Parsed<Omit<StyleSheet, 'attributes' | 'content'>> | Failed {
 	return read(text, flags(options, OFFERED_CSS), CSS);
 }
