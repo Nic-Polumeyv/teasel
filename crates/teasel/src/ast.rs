@@ -433,7 +433,7 @@ impl Ast {
 }
 
 /// The names of the buffers `Ast::views` visits, in its order, which the decoder reads them by;
-/// only a TypeScript tree has the last two.
+/// a JavaScript tree has the first `JS_VIEWS` of them.
 pub const VIEWS: [&str; 31] = [
 	"nodes",
 	"lists",
@@ -467,6 +467,8 @@ pub const VIEWS: [&str; 31] = [
 	"extras_slots",
 	"extras",
 ];
+
+pub const JS_VIEWS: usize = VIEWS.len() - 2;
 
 impl Ast {
 	/// Appends the children of `id` in source order.

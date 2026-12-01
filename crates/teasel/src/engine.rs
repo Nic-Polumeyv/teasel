@@ -36,7 +36,7 @@ const LAYOUT_LEN: usize = layout(&mut []);
 /// Writes the layout into `out` as far as it has room, and says how long it is.
 const fn layout(out: &mut [u8]) -> usize {
 	use crate::ast::node_layout::VARIANTS;
-	use crate::ast::{Extras, Node, RECORDS, VIEWS};
+	use crate::ast::{Extras, JS_VIEWS, Node, RECORDS, VIEWS};
 	use crate::recipe::{ADDS, EXTRAS_ERASED, KINDS, ROWS};
 	let mut w = Text {
 		out,
@@ -87,7 +87,7 @@ const fn layout(out: &mut [u8]) -> usize {
 	w.key("views");
 	w.open(b'{');
 	w.key("js");
-	w.texts(VIEWS.split_at(VIEWS.len() - 2).0);
+	w.texts(VIEWS.split_at(JS_VIEWS).0);
 	w.key("ts");
 	w.texts(&VIEWS);
 	w.close(b'}');
@@ -397,7 +397,7 @@ pub fn tree(f: &mut dyn FnMut(Option<&mut dyn Raw>)) -> Option<bool> {
 			count += 1;
 			f(buffer)
 		});
-		debug_assert_eq!(count, crate::ast::VIEWS.len() - if typescript { 0 } else { 2 });
+		debug_assert_eq!(count, if typescript { crate::ast::VIEWS.len() } else { crate::ast::JS_VIEWS });
 		Some(typescript)
 	})
 }
