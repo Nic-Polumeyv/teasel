@@ -294,6 +294,7 @@ fn a_component_error_is_sveltes() {
 		("{#if x}{:then}{/if}", Code::ExpectedToken, r#""{:else} or {:else if}""#, 8, 8),
 		("<div a={b />", Code::ExpectedToken, r#""}""#, 11, 11),
 		("{#if}", Code::ExpectedWhitespace, "", 4, 4),
+		("{@render x.y}", Code::RenderTagInvalidExpression, "", 9, 12),
 		("<script></script><script></script>", Code::ScriptDuplicate, "", 17, 17),
 		("<script module=x></script>", Code::ScriptInvalidAttributeValue, r#""module""#, 8, 16),
 		("<script context></script>", Code::ScriptInvalidContext, "", 8, 15),

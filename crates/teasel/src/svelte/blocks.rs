@@ -542,7 +542,20 @@ impl<'a> Walker<'a> {
 				let expression = self.expression_of("}")?;
 				match construct {
 					Construct::Html => NodeKind::HtmlTag { expression },
-					Construct::Render => NodeKind::RenderTag { expression },
+					Construct::Render => {
+						let called = match self.tree().node(expression).kind {
+							NodeKind::CallExpression { .. } => true,
+							NodeKind::ChainExpression { expression } => {
+								matches!(self.tree().node(expression).kind, NodeKind::CallExpression { .. })
+							}
+							_ => false,
+						};
+						if !called {
+							let node = *self.tree().node(expression);
+							self.report_at(node.start, node.end, Code::RenderTagInvalidExpression, &[])?;
+						}
+						NodeKind::RenderTag { expression }
+					}
 					Construct::Attach => NodeKind::AttachTag { expression },
 					Construct::Spread => NodeKind::SpreadAttribute { expression },
 					_ => NodeKind::ExpressionTag { expression },
