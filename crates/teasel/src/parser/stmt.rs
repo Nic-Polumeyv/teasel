@@ -897,8 +897,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			let NodeKind::VariableDeclaration { declarations, .. } = self.ast.node(init).kind else {
 				unreachable!()
 			};
-			let of = self.is_word(b"of");
-			if (self.tok.kind == Kind::In || of) && declarations.len == 1 {
+			if (self.tok.kind == Kind::In || self.is_word(b"of")) && declarations.len == 1 {
 				let is_await = if self.tok.kind == Kind::In {
 					if let Some(pos) = await_at {
 						return self.raise(pos, Code::UnexpectedToken);
