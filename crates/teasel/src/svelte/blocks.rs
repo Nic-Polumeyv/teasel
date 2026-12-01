@@ -197,21 +197,6 @@ impl Open {
 }
 
 impl<'a> Walker<'a> {
-	/// How far the open of a construct other than `{expression}` reads at the `{` at `at`.
-	pub(super) fn opens_reach(&self, at: u32) -> u32 {
-		let end = at as usize + 1;
-		let after = self.trivia(end);
-		let mut reach = end as u32;
-		if let Some(&byte) = self.src.as_bytes().get(after) {
-			for piece in pieces_after(byte).filter(|piece| piece.which == Which::Open) {
-				reach = reach.max(match self.marker_after(end, after, piece) {
-					Ok((end, _)) | Err(end) => end,
-				});
-			}
-		}
-		reach
-	}
-
 	// ── markers
 
 	/// A word of Svelte's, followed by nothing that continues an identifier.
