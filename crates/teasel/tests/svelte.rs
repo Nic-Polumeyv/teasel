@@ -270,6 +270,7 @@ fn a_component_error_is_sveltes() {
 		("{#if x}{:elseif y}{/if}", Code::BlockInvalidElseif, "", 8, 8),
 		(r#"<div a="{#if x}">"#, Code::BlockInvalidPlacement, r#""if","in attribute value""#, 8, 8),
 		("{#if x}", Code::BlockUnclosed, "", 0, 1),
+		("{#if x}{:else if y}{:else}", Code::BlockUnclosed, "", 7, 8),
 		("<Comp>", Code::BlockUnclosed, "", 0, 1),
 		("{/if}", Code::BlockUnexpectedClose, "", 1, 1),
 		("{@const a = 1, b = 2}", Code::ConstTagInvalidExpression, "", 12, 20),

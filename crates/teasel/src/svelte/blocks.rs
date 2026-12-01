@@ -1,7 +1,7 @@
 //! What starts with `{`: the markers, the blocks with their branches and bodies, and the tags.
 
 use super::{Frame, Walker};
-use crate::ast::{List, NodeId, NodeKind, VariableKind};
+use crate::ast::{Ast, List, NodeId, NodeKind, VariableKind};
 use crate::error::{Code, SyntaxError};
 use crate::parser::scan::is_space;
 use crate::parser::unicode::{is_id_continue, is_id_start};
@@ -193,6 +193,17 @@ impl Open {
 
 	fn set(&mut self, slot: usize, value: Slot) {
 		self.slots[slot].get_or_insert(value);
+	}
+
+	/// Where Svelte finds the block unclosed: an if block past its `{:else if}` nodes at the last
+	/// of them, each being to Svelte an if block inside the one before.
+	pub(super) fn unclosed(&self, tree: &Ast) -> u32 {
+		match self.slots[BRANCHES] {
+			Some(Slot::Nodes(branches)) if self.block == Block::If && branches.len > 0 => {
+				tree.node(tree.nth(branches, branches.len - 1).unwrap()).start
+			}
+			_ => self.start,
+		}
 	}
 }
 

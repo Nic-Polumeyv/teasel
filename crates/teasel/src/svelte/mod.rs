@@ -366,7 +366,7 @@ impl<'a> Walker<'a> {
 				self.close_top(at);
 			}
 			Frame::Block(open) => {
-				let (start, elseif) = (open.start, open.elseif);
+				let (start, elseif) = (open.unclosed(self.tree()), open.elseif);
 				self.report_at(start, start + 1, Code::BlockUnclosed, &[])?;
 				self.pop_block(at);
 				if elseif {
