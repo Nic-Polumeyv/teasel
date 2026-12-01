@@ -1,8 +1,9 @@
+use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use teasel::Options;
 
 thread_local! {
-	static TEXT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+	static TEXT: RefCell<Cow<'static, str>> = const { RefCell::new(Cow::Borrowed("")) };
 	/// The count of the tree's buffers, then each one's address, room in bytes and element size; all zero before any parse.
 	static TREE: Cell<[u32; 148]> = const { Cell::new([0; 148]) };
 }
@@ -36,7 +37,7 @@ pub unsafe extern "C" fn parse(ptr: *mut u8, len: u32, capacity: u32, flags: u32
 	match parsed {
 		Ok(()) => 0,
 		Err(message) => {
-			text(&message);
+			TEXT.set(Cow::Owned(message));
 			1
 		}
 	}
@@ -60,14 +61,6 @@ pub extern "C" fn text_ptr() -> *const u8 {
 #[unsafe(no_mangle)]
 pub extern "C" fn text_len() -> u32 {
 	TEXT.with(|t| t.borrow().len() as u32)
-}
-
-fn text(json: &str) {
-	TEXT.with(|t| {
-		let mut t = t.borrow_mut();
-		t.clear();
-		t.extend_from_slice(json.as_bytes());
-	});
 }
 
 // the count of views, then each view's address, its room in bytes and its elements' size; zero before any parse
@@ -94,5 +87,5 @@ pub extern "C" fn tree() -> *const u32 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn layout() {
-	text(teasel::engine::layout_json());
+	TEXT.set(Cow::Borrowed(teasel::engine::layout_json()));
 }
