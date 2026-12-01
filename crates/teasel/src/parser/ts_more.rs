@@ -470,7 +470,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			return Some(node);
 		}
 		if (Kind::Gt as u8..=Kind::GtEq as u8).contains(&(self.tok.kind as u8))
-			|| self.tok.kind == Kind::LtLt
+			|| self.tok.kind == Kind::Lt
 			|| self.src.as_bytes().get(self.prev_end as usize) == Some(&b'=')
 			|| (self.tok.kind != Kind::ParenL && self.starts_expression() && !self.newline())
 		{
