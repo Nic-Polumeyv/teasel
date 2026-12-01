@@ -21,6 +21,8 @@ use crate::parser::{Options, Result};
 
 /// Parses a Svelte component: its tree with the JavaScript inside it, positions of the whole
 /// source. Returns the tree and its root.
+// inlined into `parser::parse_at`, a JavaScript parse ran 47 more instructions
+#[inline(never)]
 pub(crate) fn parse_component(src: &str, options: Options, reused: Option<Box<Ast>>) -> (Box<Ast>, Result<NodeId>) {
 	// a component's scripts are modules
 	let options = options.with(Options::MODULE);
@@ -32,6 +34,8 @@ pub(crate) fn parse_component(src: &str, options: Options, reused: Option<Box<As
 }
 
 /// The whole source as a CSS stylesheet; see `Walker::stylesheet`.
+// out of line as `parse_component` is
+#[inline(never)]
 pub(crate) fn parse_stylesheet(src: &str, options: Options, reused: Option<Box<Ast>>) -> (Box<Ast>, Result<NodeId>) {
 	let mut walker = Walker::new(src, src.len() as u32, options, reused);
 	let root = walker.stylesheet();
