@@ -195,6 +195,11 @@ impl Open {
 		self.slots[slot].get_or_insert(value);
 	}
 
+	/// Whether the block has read the branch whose body is `body`.
+	fn branched(&self, body: usize) -> bool {
+		self.body == body || self.slots[body].is_some()
+	}
+
 	/// Where Svelte finds the block unclosed: an if block past its `{:else if}` nodes at the last
 	/// of them, each being to Svelte an if block inside the one before.
 	pub(super) fn unclosed(&self, tree: &Ast) -> u32 {
@@ -453,12 +458,14 @@ impl<'a> Walker<'a> {
 		Ok(())
 	}
 
-	/// Whether the innermost block has read the branch whose body is `body`.
-	fn branched(&self, body: usize) -> bool {
+	/// The innermost block's frame, which stands under its `{:else if}` node when one is open,
+	/// and whether one is.
+	#[inline]
+	fn branching(&self) -> (Option<&Open>, bool) {
 		let listed = matches!(self.frames.last(), Some(Frame::Block(Open { elseif: true, .. })));
 		match self.frames.get(self.frames.len() - 1 - listed as usize) {
-			Some(Frame::Block(open)) => open.body == body || open.slots[body].is_some(),
-			_ => false,
+			Some(Frame::Block(open)) => (Some(open), listed),
+			_ => (None, listed),
 		}
 	}
 
@@ -475,6 +482,7 @@ impl<'a> Walker<'a> {
 			(src.len() - tail.trim_start_matches(is_space).len()) as u32
 		};
 		let inner = self.innermost_block();
+		let branched = |body: usize| self.branching().0.is_some_and(|open| open.branched(body));
 		let (sign, after) = (sign as u32, sign as u32 + 1);
 		let (code, at, args): (Code, u32, &[&str]) = match src.as_bytes().get(sign as usize) {
 			Some(b'#') => (Code::ExpectedBlockType, after, &[]),
@@ -483,7 +491,7 @@ impl<'a> Walker<'a> {
 				Some(Block::If) if rest[4..].starts_with("if") => (Code::BlockInvalidElseif, sign, &[]),
 				Some(Block::Each) if !rest.starts_with("else") => (Code::ExpectedToken, sign, &["{:else}"]),
 				Some(block @ (Block::If | Block::Each)) => {
-					if self.branched(if block == Block::If { ALTERNATE } else { FALLBACK }) {
+					if branched(if block == Block::If { ALTERNATE } else { FALLBACK }) {
 						(Code::BlockDuplicateClause, sign, &["{:else}"])
 					} else {
 						(Code::ExpectedToken, past("else"), &["}"])
@@ -494,8 +502,8 @@ impl<'a> Walker<'a> {
 					.find(|(word, _)| rest.starts_with(word))
 				{
 					None => (Code::ExpectedToken, sign, &["{:then ...} or {:catch ...}"]),
-					Some(("then", body)) if self.branched(body) => (Code::BlockDuplicateClause, sign, &["{:then}"]),
-					Some((_, body)) if self.branched(body) => (Code::BlockDuplicateClause, sign, &["{:catch}"]),
+					Some(("then", body)) if branched(body) => (Code::BlockDuplicateClause, sign, &["{:then}"]),
+					Some((_, body)) if branched(body) => (Code::BlockDuplicateClause, sign, &["{:catch}"]),
 					Some((word, _)) => (Code::ExpectedWhitespace, after + word.len() as u32, &[]),
 				},
 				_ => (Code::BlockInvalidContinuationPlacement, sign, &[]),
@@ -856,9 +864,7 @@ impl<'a> Walker<'a> {
 			.find(|piece| piece.construct == block.construct() && piece.which == Which::Branch(i))
 			.unwrap();
 		let elseif = block == Block::If && i == 0;
-		// the block's frame, under an `{:else if}` node when one is open
-		let listed = matches!(self.frames.last(), Some(Frame::Block(Open { elseif: true, .. })));
-		let Some(Frame::Block(frame)) = self.frames.get(self.frames.len() - 1 - listed as usize) else {
+		let (Some(frame), listed) = self.branching() else {
 			unreachable!()
 		};
 		let (slot, body) = match (block, i) {
@@ -869,11 +875,7 @@ impl<'a> Walker<'a> {
 			_ => (ERROR, CATCH),
 		};
 		// a branch read once adds a scope to its block's: `{:else if}` after `{:else}`
-		let duplicate = if elseif {
-			frame.bodies > 1
-		} else {
-			frame.body == body || frame.slots[body].is_some()
-		};
+		let duplicate = if elseif { frame.bodies > 1 } else { frame.branched(body) };
 		if duplicate {
 			return Err(self.marker_error(start));
 		}
