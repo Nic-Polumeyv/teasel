@@ -69,23 +69,23 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 	const member = recovered.node.fragment.nodes[0].expression;
 	assert.equal(member.type, 'MemberExpression');
 	assert.deepEqual(JSON.parse(JSON.stringify(member.property)), { type: 'Identifier', start: 5, end: 5, name: '' });
-	assert.deepEqual(recovered.errors, [{ code: 'unexpected_token', args: [], pos: 5, end: 6, line: 1, column: 5 }]);
+	assert.deepEqual(recovered.errors, [{ code: 'js_parse_error', args: ['Unexpected token'], pos: 5, end: 5, line: 1, column: 5 }]);
 	const call = read('{f(a, }', loose).node.fragment.nodes[0].expression;
 	assert.equal(text('{f(a, }', call), 'f(a, ');
 	const declaration = read('{let }', { errorRecovery: true }).node.fragment.nodes[0].declaration;
 	assert.equal(declaration.type, 'VariableDeclaration');
 	assert.deepEqual(JSON.parse(JSON.stringify(declaration.declarations[0].id)), { type: 'Identifier', start: 5, end: 5, name: '' });
 	const broken = parse('x = "abc\ny = ', { errorRecovery: true });
-	assert.deepEqual(broken.errors.map((e: Any) => [e.code, e.pos, e.line]), [['unterminated_string', 4, 1], ['unexpected_eof', 13, 2]]);
+	assert.deepEqual(broken.errors.map((e: Any) => [e.args[0], e.pos, e.line]), [['Unterminated string constant', 4, 1], ['Unexpected end of input', 13, 2]]);
 	assert.deepEqual(parse('x', loose).errors, []);
 	assert.equal('errors' in parse('x'), false);
-	const codes = (source: string, options: Options) => parse(source, { ...options, errorRecovery: true }).errors.map((e: Any) => [e.code, ...e.args]);
-	assert.deepEqual(codes('let a; let a; /a{2,1}/u; eval = 1;', {}), [
-		['redeclaration', 'a'],
-		['regexp_quantifier_order'],
-		['strict_binding', 'eval'],
+	const sentences = (source: string, options: Options) => parse(source, { ...options, errorRecovery: true }).errors.map((e: Any) => (assert.equal(e.code, 'js_parse_error'), assert.equal(e.end, e.pos), e.args[0]));
+	assert.deepEqual(sentences('let a; let a; /a{2,1}/u; eval = 1;', {}), [
+		"Identifier 'a' has already been declared",
+		'Invalid regular expression: Numbers out of order in quantifier',
+		'Binding or assigning to eval in strict mode',
 	]);
-	assert.deepEqual(codes('class C { static public x }', { typescript: true }), [['modifier_order', 'public', 'static'], ['unexpected_token']]);
+	assert.deepEqual(sentences('class C { static public x }', { typescript: true }), ["'public' modifier must precede 'static' modifier", 'Unexpected token']);
 	const scoped = parse('let = f(a, b)', { errorRecovery: true, scopes: true });
 	assert.equal(scoped.bindings.length, 0);
 	assert.equal(referenceOf(scoped.node.body[0].declarations[0].id), undefined);
@@ -95,7 +95,7 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 	const snippet = (source: string): Any => last(source);
 	assert.equal(snippet(`${TS}{#snippet foo<T extends () => void>(x: T)}{/snippet}`).typeParams, 'T extends () => void');
 	assert.equal(snippet(`${TS}{#snippet foo<T = '>'>()}{/snippet}`).typeParams, "T = '>'");
-	assert.throws(() => read('{#snippet foo<T>()}{/snippet}'), (e: Any) => e.code === 'not_typescript');
+	assert.throws(() => read('{#snippet foo<T>()}{/snippet}'), (e: Any) => e.code === 'js_parse_error' && e.args[0] === 'TypeScript syntax in JavaScript');
 	assert.equal(snippet('{#snippet s(a, b = 1)}{/snippet}').parameters.length, 2);
 	const marked = { parenthesized: true };
 	const tag = (source: string, options?: Options): Any => read(source, options).node.fragment.nodes[0].expression;
@@ -105,9 +105,9 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 	assert.equal('parenthesized' in tag('{(a) => a}', marked), false);
 	assert.equal('parenthesized' in tag('{(a, b)}'), false);
 
-	assert.throws(() => parse('x = ;'), (e: Any) => e.code === 'unexpected_token' && e.pos === 4 && e.end === 5 && e.column === 4 && e.message === 'unexpected_token' && e.args.length === 0 && Object.getPrototypeOf(e) === SyntaxError.prototype);
-	assert.throws(() => parse('x = '), (e: Any) => e.code === 'unexpected_eof' && e.pos === 4 && e.end === 4);
-	assert.throws(() => parse('/a'), (e: Any) => e.code === 'unterminated_regexp' && e.pos === 1);
+	assert.throws(() => parse('x = ;'), (e: Any) => e.code === 'js_parse_error' && e.pos === 4 && e.end === 4 && e.column === 4 && e.message === "js_parse_error 'Unexpected token'" && e.args.length === 1 && Object.getPrototypeOf(e) === SyntaxError.prototype);
+	assert.throws(() => parse('x = '), (e: Any) => e.code === 'js_parse_error' && e.args[0] === 'Unexpected end of input' && e.pos === 4 && e.end === 4);
+	assert.throws(() => parse('/a'), (e: Any) => e.code === 'js_parse_error' && e.args[0] === 'Unterminated regular expression' && e.pos === 1);
 	assert.throws(() => parse('x', { ranges: true } as Any), TypeError);
 	assert.throws(() => parse('x', { ecmaVersion: 2020 } as Any), TypeError);
 	assert.throws(() => parse('x', { preserveParens: true } as Any), TypeError);
@@ -411,7 +411,7 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 	assert.throws(() => read('<div>'), { code: 'element_unclosed', args: ['div'], pos: 0, end: 1 });
 	// under recovery the tree is what could be read, the errors listed with it
 	const loose = read('<div>{#if }<Comp foo={bar}\n</div>', { errorRecovery: true });
-	assert.deepEqual(loose.errors.map((e: Any) => e.code), ['block_unclosed', 'unexpected_token', 'expected_token']);
+	assert.deepEqual(loose.errors.map((e: Any) => e.code), ['block_unclosed', 'js_parse_error', 'expected_token']);
 	const div = loose.node.fragment.nodes[0];
 	assert.equal(div.end, 33);
 	const block = div.fragment.nodes[0];
@@ -426,7 +426,7 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 		assert.equal(read(text, { errorRecovery: true, comments: true, scopes: true }).node.type, 'Root', `${name} ${text}`);
 	}
 	// JavaScript that fails on its first token
-	assert.throws(() => read('<a on:x={)}/>'), (e: Any) => e instanceof SyntaxError && (e as Any).code === 'unexpected_token' && (e as Any).pos === 9, `${name}`);
+	assert.throws(() => read('<a on:x={)}/>'), (e: Any) => e instanceof SyntaxError && (e as Any).code === 'js_parse_error' && (e as Any).pos === 9, `${name}`);
 }
 // every node's parent is the node it sits in, objects without a type passed through, and a listed
 // comment's the node it is attached to; a list born at its size has no holes
@@ -497,6 +497,13 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 }
 
 // a tag under `svelte:` needs a rule of its own; under any other prefix it reads as any other
+// a caller raises an error as Svelte's own: every code the package names is one of its compiler's
+{
+	const { CODES } = await import('../src/types.ts');
+	const catalog = await import(new URL('src/compiler/errors.js', import.meta.resolve('svelte/package.json')).href);
+	for (const [code, sentence] of CODES) if (sentence === undefined) assert.equal(typeof catalog[code], 'function', code);
+	assert.equal(typeof catalog.js_parse_error, 'function');
+}
 assert.throws(() => read('<svelte:foo></svelte:foo>'), (e: Any) => e.code === 'svelte_meta_invalid_tag' && e.pos === 1 && e.end === 11);
 assert.equal(read('<svelte:head></svelte:head>').node.fragment.nodes[0].type, 'SvelteHead');
 assert.equal(read('<x:foo></x:foo>').node.fragment.nodes[0].type, 'RegularElement');
@@ -507,13 +514,13 @@ assert.equal(read('<x:foo></x:foo>').node.fragment.nodes[0].type, 'RegularElemen
 	assert.deepEqual(values("'\\ud83d'; '\\ude00x\\u{dbff}'; '\\ufffd'; '\\ud83d\\ude00'; `a\\ud83d${b}\\udc00`;"), ['\ud83d', '\ude00x\udbff', '�', '😀', 'a\ud83d|\udc00']);
 	assert.deepEqual(values("'\\ud83d'; '\\ufffd'; 'é\\udc00'; '\\ud83d';"), ['\ud83d', '�', 'é\udc00', '\ud83d']);
 	assert.deepEqual(values("'\\ud800😀\\ud800é\\udc00 \\udc00'; 'a\\ud800';"), ['\ud800😀\ud800é\udc00 \udc00', 'a\ud800']);
-	assert.throws(() => js("export { x as '\\ud800' };"), { code: 'lone_surrogate_in_module_name', pos: 14 });
-	assert.throws(() => js("import { '\\udc00' as y } from 'm';"), { code: 'lone_surrogate_in_module_name', pos: 9 });
+	assert.throws(() => js("export { x as '\\ud800' };"), { code: 'js_parse_error', args: ['An export name cannot include a lone surrogate'], pos: 14 });
+	assert.throws(() => js("import { '\\udc00' as y } from 'm';"), { code: 'js_parse_error', args: ['An export name cannot include a lone surrogate'], pos: 9 });
 }
 
 // a tree too deep for a walk is a parse error on every backend, and the engine reads the next source
 {
-	const deep = { code: 'nesting_depth' };
+	const deep = { code: 'js_parse_error', args: ['Maximum nesting depth exceeded'] };
 	for (const scopes of [false, true]) {
 		assert.throws(() => js('a' + '.b'.repeat(9_999), { scopes }), deep);
 		assert.throws(() => js('new '.repeat(9_999) + 'x', { scopes }), deep);

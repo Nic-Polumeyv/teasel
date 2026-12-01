@@ -108,7 +108,7 @@ What the markup declares, an `{#each}` context or a snippet's parameters, is a b
 
 ## Errors
 
-A syntax error throws a `SyntaxError` with a `code` to branch on, `args` naming what it is about, `pos` and `end` spanning the token, and `line` and `column`. Its `message` is the code and its arguments:
+A syntax error throws a `SyntaxError` with a `code` to branch on, `args` naming what it is about, `pos` and `end` saying where, and `line` and `column`. Its `message` is the code and its arguments:
 
 ```js
 try {
@@ -121,9 +121,9 @@ try {
 }
 ```
 
-An error in a component's markup or its styles has the code Svelte's compiler gives it, `args` in the order Svelte's message takes them, and `pos` and `end` as Svelte reports them. An error in its JavaScript has a code of this parser's own.
+An error has the code Svelte's compiler gives it, `args` in the order that error's message takes them, and `pos` and `end` as Svelte reports them, so `e[code]({ start: pos, end }, ...args)` over Svelte's errors raises it. Every error in JavaScript or TypeScript is `js_parse_error`, its one argument the sentence that says what is wrong, and `end` is `pos`.
 
-With `errorRecovery` the parse does not throw: the answer lists the errors and the tree holds what could be read. Something missing is an `Identifier` named `''` of no width where it was expected, so every node keeps the fields of its type. Every code is in the type `Code`; `unexpected_eof` means the text ended while more was expected.
+With `errorRecovery` the parse does not throw: the answer lists the errors and the tree holds what could be read. Something missing is an `Identifier` named `''` of no width where it was expected, so every node keeps the fields of its type. Every code is in the type `Code`.
 
 ## Rust and the command line
 

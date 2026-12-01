@@ -714,7 +714,10 @@ impl<'a> Walker<'a> {
 		}
 		let at = self.at;
 		let comments = self.tree().comments.len();
-		let statement = self.js(JsEntry::Statement, "}")?;
+		let statement = match self.js(JsEntry::Statement, "}") {
+			Err(error) if error.pos == self.len() => return self.fail(error.pos, error.pos, Code::UnexpectedEof, &[]),
+			read => read?,
+		};
 		let statement = self.first(statement);
 		let kind = self.tree().node(statement).kind;
 		match kind {

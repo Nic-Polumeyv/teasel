@@ -36,7 +36,7 @@ compiler-errors/samples/css-global-modifier/main.svelte 448f3552a908e7c5
 compiler-errors/samples/css-global-modifier-start-1/main.svelte cff569e7a68d23a5
 compiler-errors/samples/css-global-modifier-start-2/main.svelte 33d888971936b0d7
 compiler-errors/samples/css-nesting-selector-root/main.svelte 21af6a1e1b39ff7c
-compiler-errors/samples/declaration-tag-trailing-slash/main.svelte b08b51d33ccc4529
+compiler-errors/samples/declaration-tag-trailing-slash/main.svelte b1a716ece1c30129
 compiler-errors/samples/dollar-binding-declaration-legacy/main.svelte 5953af6ce99d25b6
 compiler-errors/samples/dollar-binding-declaration-runes/main.svelte f8401671cb32838e
 compiler-errors/samples/dollar-binding-declaration-runes-2/main.svelte 6768d68f301dee7a
@@ -100,7 +100,7 @@ compiler-errors/samples/runes-wrong-state-placement/main.svelte 27faea55eb60850e
 compiler-errors/samples/runes-wrong-state-raw-args/main.svelte c584cfc27655c089
 compiler-errors/samples/runes-wrong-state-snapshot-args/main.svelte 533a55627d7d7606
 compiler-errors/samples/script-unclosed/main.svelte 6983f82693868a5f
-compiler-errors/samples/script-unclosed-eof/main.svelte dcea0069d5e2e96c
+compiler-errors/samples/script-unclosed-eof/main.svelte 60f6564370b9ddae
 compiler-errors/samples/self-reference/main.svelte 45b2d53c5b767fbb
 compiler-errors/samples/slot-conflicting-with-render-tag/main.svelte d4f4a0c547673ce6
 compiler-errors/samples/snippet-children-conflict/main.svelte 079ff2e6b5606e94
@@ -124,13 +124,13 @@ compiler-errors/samples/unbalanced-curly-component/main.svelte d7398553b8f752cf
 compiler-errors/samples/unbalanced-curly-element/main.svelte 921c6e7a9bf9e17e
 compiler-errors/samples/unclosed-attribute-self-close-tag/main.svelte 7e65e13ed8519d84
 compiler-errors/samples/unexpected-end-of-input/main.svelte a5ef3d6b4b01b309
-compiler-errors/samples/unexpected-end-of-input-b/main.svelte 7b07771b9141eacd
-compiler-errors/samples/unexpected-end-of-input-c/main.svelte f483ca65d80c507f
+compiler-errors/samples/unexpected-end-of-input-b/main.svelte 8922f1154f5bab5d
+compiler-errors/samples/unexpected-end-of-input-c/main.svelte c63446a6bad55b31
 compiler-errors/samples/unexpected-end-of-input-d/main.svelte 4077bfd46fcf602d
 compiler-errors/samples/unmatched-closing-tag/main.svelte df7393310b56b3c6
 compiler-errors/samples/unmatched-closing-tag-autoclose/main.svelte e74154e43555a122
 compiler-errors/samples/unmatched-closing-tag-autoclose-2/main.svelte 68ad0b2e3a075b61
-compiler-errors/samples/void-closing/main.svelte 1e4ead67f13dffe0
+compiler-errors/samples/void-closing/main.svelte 6c453a2a72f46889
 compiler-errors/samples/window-children/main.svelte fdc4e48fff01b184
 compiler-errors/samples/window-duplicate/main.svelte 284528b7fc4d05f0
 compiler-errors/samples/window-inside-block/main.svelte 3077e83693bf79fe
@@ -583,8 +583,8 @@ migrate/samples/impossible-migrate-slot-change-name/input.svelte 88ed7f5394664d3
 migrate/samples/impossible-migrate-slot-change-name/output.svelte c33e9b296c07ce7e
 migrate/samples/impossible-migrate-slot-non-identifier/input.svelte 1ad77a428b421be7
 migrate/samples/impossible-migrate-slot-non-identifier/output.svelte 6ac99eb772dddd35
-migrate/samples/impossible-migrate-with-errors/input.svelte 22eb49143c744de9
-migrate/samples/impossible-migrate-with-errors/output.svelte 37238d4e087b9f7b
+migrate/samples/impossible-migrate-with-errors/input.svelte f0ab7057f77dd34b
+migrate/samples/impossible-migrate-with-errors/output.svelte cac3b0c691f95c19
 migrate/samples/is-not-where-has/input.svelte e133b71ce04defd2
 migrate/samples/is-not-where-has/output.svelte d18735173b156858
 migrate/samples/jsdoc-with-comments/input.svelte bee44ab1a63514a9
@@ -746,7 +746,7 @@ parser-legacy/samples/javascript-comments/input.svelte 1b92109fd473f217
 parser-legacy/samples/loose-invalid-block/input.svelte e6b1d0efdaff9bae
 parser-legacy/samples/loose-invalid-expression/input.svelte d958e34fe32fc7eb
 parser-legacy/samples/loose-unclosed-block/input.svelte cdab67ca214b3fa6
-parser-legacy/samples/loose-unclosed-open-tag/input.svelte 79e0d3bbb7bb2dd3
+parser-legacy/samples/loose-unclosed-open-tag/input.svelte cf0a3982114b39d9
 parser-legacy/samples/loose-unclosed-tag/input.svelte 33e2700e3a9a0199
 parser-legacy/samples/nbsp/input.svelte 4202957e1672a794
 parser-legacy/samples/no-error-if-before-closing/input.svelte bdee27dea7c1a220
@@ -789,7 +789,7 @@ parser-modern/samples/if-block-elseif/input.svelte f1dda3b5fea74193
 parser-modern/samples/loose-declaration-tag/input.svelte 0f26abecd6888622
 parser-modern/samples/loose-invalid-block/input.svelte e6b1d0efdaff9bae
 parser-modern/samples/loose-invalid-expression/input.svelte d958e34fe32fc7eb
-parser-modern/samples/loose-unclosed-open-tag/input.svelte 79e0d3bbb7bb2dd3
+parser-modern/samples/loose-unclosed-open-tag/input.svelte cf0a3982114b39d9
 parser-modern/samples/loose-unclosed-tag/input.svelte 33e2700e3a9a0199
 parser-modern/samples/loose-valid-each-as/input.svelte 73dcdfe75775e555
 parser-modern/samples/options/input.svelte 8566bd878f1f9b44
@@ -4899,7 +4899,7 @@ validator/samples/css-invalid-global-selector-5/input.svelte 6c4a0e8a59d00f7a
 validator/samples/css-invalid-global-selector-6/input.svelte 57b246311e16cb61
 validator/samples/css-invalid-global-selector-list/input.svelte 5c32e4011ec3711c
 validator/samples/css-invalid-type-selector-placement/input.svelte b47371ceda465005
-validator/samples/css-mismatched-quotes/input.svelte 31dd88e30de184bd
+validator/samples/css-mismatched-quotes/input.svelte 702bc811c10bfd83
 validator/samples/custom-element-props-identifier/input.svelte 8b388c8d4449ed8f
 validator/samples/custom-element-props-identifier-props-option/input.svelte 9c2830bab57eeb7f
 validator/samples/custom-element-props-identifier-rest/input.svelte a81a49de45ed271d

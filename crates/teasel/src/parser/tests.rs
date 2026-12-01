@@ -531,7 +531,7 @@ fn recovery() {
 		]
 	);
 	let (ast, _, _) = JS.recovered("f(`abc${x} ", 0, Entry::Program, module, "");
-	assert_eq!(codes(&ast), ["unterminated_template@10", "unexpected_eof@11"]);
+	assert_eq!(codes(&ast), ["unterminated_template@10", "unexpected_end@11"]);
 	let (ast, _, _) = JS.recovered("/* c", 0, Entry::Program, module, "");
 	assert_eq!(codes(&ast), ["unterminated_comment@0"]);
 	assert_eq!(ast.comments.len(), 1);
@@ -555,7 +555,7 @@ fn recovery() {
 			"unexpected_token@8",
 			"unexpected_token@14",
 			"unexpected_token@18",
-			"unexpected_eof@38"
+			"unexpected_end@38"
 		]
 	);
 	assert_eq!(script_body(&ast).len(), 4);
@@ -578,7 +578,7 @@ fn recovery() {
 	for src in ["namespace N {\n/", "interface I {\n/", "enum E {\n/"] {
 		TS.recovered(src, 0, Entry::Program, module, "");
 	}
-	assert_eq!(codes(&ast), ["unexpected_eof@26"]);
+	assert_eq!(codes(&ast), ["unexpected_end@26"]);
 	// a closer nothing opened is reported and skipped
 	let (ast, _, _) = JS.recovered("x; ) y", 0, Entry::Program, module, "");
 	assert_eq!(codes(&ast), ["unexpected_token@3"]);

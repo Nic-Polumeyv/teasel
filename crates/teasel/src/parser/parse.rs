@@ -423,7 +423,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	#[inline(never)]
 	pub(super) fn fail(&mut self) -> NodeId {
 		let code = if self.tok.kind == Kind::Eof && !self.stopped() {
-			Code::UnexpectedEof
+			Code::UnexpectedEnd
 		} else {
 			Code::UnexpectedToken
 		};

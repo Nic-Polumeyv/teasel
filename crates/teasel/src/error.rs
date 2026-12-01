@@ -3,7 +3,7 @@ use crate::interner::StrId;
 macro_rules! codes {
 	($($(#[$meta:meta])* $name:ident,)*) => {
 		/// What went wrong, as the byte the engine reports; what each means is on its variant, with
-		/// what its `args` hold. The JavaScript side names each in `Code`, in this order.
+		/// what its `args` hold. The JavaScript side names each in `CODES`, in this order.
 		#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 		#[non_exhaustive]
 		#[repr(u8)]
@@ -36,8 +36,8 @@ codes! {
 	ExpectedWhitespace,
 	/// A reserved word where a component declares or reads a name; `args` holds the word.
 	UnexpectedReservedWord,
-	/// The text ended while a token was still needed; `pos` is the end of what was parsed.
-	UnexpectedEof,
+	/// The text ended while JavaScript still needed a token; `pos` is the end of what was parsed.
+	UnexpectedEnd,
 	/// A character no token starts with; `args` holds it.
 	UnexpectedCharacter,
 	/// A keyword where a name or expression is needed; `args` names it.
@@ -465,6 +465,8 @@ codes! {
 	TagInvalidName,
 	/// A tag where only an expression can stand; `args` holds the tag's word and the place.
 	TagInvalidPlacement,
+	/// A component's text ended inside a tag, a comment, a block's opening or a stylesheet.
+	UnexpectedEof,
 	/// A closing tag for an element that has none.
 	VoidElementInvalidContent,
 }
@@ -541,11 +543,9 @@ mod tests {
 	#[test]
 	fn types_ts_names_every_code() {
 		let ts = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../npm/src/types.ts")).unwrap();
-		let list: String = Code::ALL.iter().map(|code| format!("\n\t'{}',", code.name())).collect();
-		let list = format!("export const CODES = [{list}\n] as const;\n");
-		assert!(
-			ts.contains(&list),
-			"npm/src/types.ts `CODES` disagrees with error.rs; it reads\n{list}"
-		);
+		let table = ts.split("export const CODES = [").nth(1).unwrap().split("] as const;").next().unwrap();
+		let named: Vec<&str> = table.lines().filter_map(|line| line.trim_start().strip_prefix("['")?.split('\'').next()).collect();
+		let codes: Vec<String> = Code::ALL.iter().map(|code| code.name()).collect();
+		assert_eq!(named, codes, "npm/src/types.ts `CODES` disagrees with error.rs");
 	}
 }

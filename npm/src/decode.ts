@@ -1124,7 +1124,14 @@ function errors(S: State, view: Uint32Array, count: number): Decoded[] {
 	for (let i = 0, at = 0; i < count; i++, at += E.words) {
 		const ids = args_of(E, view, at);
 		const args = ids.length === 0 ? NO_ARGS : ids.map((id) => S.strings[id]);
-		out[i] = { code: CODES[view[at + E.code]], args, pos: view[at + E.pos], end: view[at + E.end], line: view[at + E.line], column: view[at + E.column] };
+		const [code, sentence] = CODES[view[at + E.code]];
+		const pos = view[at + E.pos], line = view[at + E.line], column = view[at + E.column];
+		if (sentence === undefined) {
+			out[i] = { code, args, pos, end: view[at + E.end], line, column };
+		} else {
+			let n = 0;
+			out[i] = { code: 'js_parse_error', args: [sentence.replace(/\{\}/g, () => args[n++])], pos, end: pos, line, column };
+		}
 	}
 	return out;
 }
