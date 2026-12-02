@@ -414,18 +414,12 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		list
 	}
 
-	/// The token at the cursor is not what the grammar allows; at the end of the input that is
-	/// its own error. The error is recorded and the input ends: every caller reads `Eof` from
-	/// here and returns.
+	/// The token at the cursor is not what the grammar allows. The error is recorded and the
+	/// input ends: every caller reads `Eof` from here and returns.
 	#[cold]
 	#[inline(never)]
 	pub(super) fn fail(&mut self) -> NodeId {
-		let code = if self.tok.kind == Kind::Eof && !self.stopped() {
-			Code::UnexpectedEnd
-		} else {
-			Code::UnexpectedToken
-		};
-		self.raise(self.tok.start, code)
+		self.raise(self.tok.start, Code::UnexpectedToken)
 	}
 
 	/// Where an error at the token at the cursor ends: a template's is its backquote alone, a

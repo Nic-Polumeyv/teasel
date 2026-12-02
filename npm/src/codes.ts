@@ -13,7 +13,6 @@ export const CODES = [
 	['expected_pattern'],
 	['expected_whitespace'],
 	['unexpected_reserved_word'],
-	['unexpected_end', 'Unexpected end of input'],
 	['unexpected_character', 'Unexpected character \'{}\''],
 	['unexpected_keyword', 'Unexpected keyword \'{}\''],
 	['reserved_word', 'The keyword \'{}\' is reserved'],

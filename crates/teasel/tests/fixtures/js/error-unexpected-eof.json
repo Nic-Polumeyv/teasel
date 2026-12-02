@@ -3,7 +3,7 @@
 	"error": {
 		"code": "js_parse_error",
 		"args": [
-			"Unexpected end of input"
+			"Unexpected token"
 		],
 		"pos": 15,
 		"end": 15

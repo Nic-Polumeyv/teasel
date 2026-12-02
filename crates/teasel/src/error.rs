@@ -59,8 +59,6 @@ codes! {
 	ExpectedWhitespace,
 	/// A reserved word where a component declares or reads a name; `args` holds the word.
 	UnexpectedReservedWord,
-	/// The text ended while JavaScript still needed a token; `pos` is the end of what was parsed.
-	UnexpectedEnd = "Unexpected end of input",
 	/// A character no token starts with; `args` holds it.
 	UnexpectedCharacter = "Unexpected character '{}'",
 	/// A keyword where a name or expression is needed; `args` names it.
