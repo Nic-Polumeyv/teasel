@@ -3,7 +3,7 @@
 use crate::Options;
 use crate::ast::{Ast, Extras, List, NodeId, NodeKind};
 use crate::engine;
-use crate::error::SyntaxError;
+use crate::error::{Code, SyntaxError};
 use crate::interner::StrId;
 use crate::json::Json;
 use crate::layout::{Ty, tag};
@@ -11,6 +11,12 @@ use crate::parser::Entry;
 use crate::positions::{Cursor, Positions};
 use crate::recipe::{ADDS, EXTRAS_ERASED, ExtraSlot, KINDS, Op, ROWS, Slot};
 use crate::scopes::Role;
+
+/// How many levels the writer may recurse. The parser's loops nest a tree deeper than the parser
+/// recursed: chains of operators or subscripts, and chains inside parentheses.
+// past the 10,001 levels of the deepest tree the tests write, a chain of 9,999 links; at 592 bytes
+// a level (x86_64 release), 6.1 MB of the 8 MB a main thread has on Linux and macOS
+const MAX_WALK: u32 = 10_240;
 
 /// One entry at a byte offset, as JSON.
 pub fn parse(source: &str, entry: Entry, offset: u32, options: Options) -> String {
@@ -39,6 +45,9 @@ pub struct Writer<'a> {
 	kept: Vec<(&'static str, NodeId)>,
 	/// Nodes erasure skipped whose facts the next node written takes over.
 	adopted: Vec<NodeId>,
+	depth: u32,
+	/// The first subtree too deep to write; each is written as null.
+	deep: Option<SyntaxError>,
 }
 
 impl<'a> Writer<'a> {
@@ -54,6 +63,8 @@ impl<'a> Writer<'a> {
 			name_only: false,
 			kept: Vec::new(),
 			adopted: Vec::new(),
+			depth: 0,
+			deep: None,
 		}
 	}
 
@@ -62,20 +73,28 @@ impl<'a> Writer<'a> {
 	pub(crate) fn answer(mut self, entry: Entry, parsed: Result<List, SyntaxError>) -> String {
 		self.markup = matches!(entry, Entry::Svelte | Entry::StyleSheet);
 		self.json.object();
-		match parsed {
+		let written = parsed.and_then(|roots| {
+			if entry == Entry::Params {
+				self.list("node", roots);
+			} else {
+				self.field("node", self.ast.list(roots)[0].unwrap());
+			}
+			match self.deep.take() {
+				Some(deep) if !self.options.has(Options::ERROR_RECOVERY) => {
+					self.json = Json::default();
+					self.json.object();
+					Err(deep)
+				}
+				_ => Ok(()),
+			}
+		});
+		match written {
 			Err(error) => {
 				self.key("node");
 				self.json.null();
 				self.error(&error);
 			}
-			Ok(roots) => {
-				if entry == Entry::Params {
-					self.list("node", roots);
-				} else {
-					self.field("node", self.ast.list(roots)[0].unwrap());
-				}
-				self.trailers();
-			}
+			Ok(()) => self.trailers(),
 		}
 		self.json.end();
 		self.json.finish()
@@ -571,13 +590,22 @@ impl<'a> Writer<'a> {
 	}
 
 	pub(crate) fn node(&mut self, id: NodeId) {
+		if self.depth == MAX_WALK {
+			let node = self.ast.node(id);
+			if self.deep.is_none_or(|first| node.start < first.pos) {
+				self.deep = Some(SyntaxError::new(node.start, Code::NestingDepth).to(node.end));
+			}
+			self.adopted.clear();
+			return self.json.null();
+		}
+		self.depth += 1;
 		let kind = &self.ast.nodes[id.index() as usize].kind;
 		// erasing may put a child in the node's place, which closes itself
 		let base = kind as *const NodeKind as *const u8;
-		if !self.run(id, KINDS[tag(base)], base) {
-			return;
+		if self.run(id, KINDS[tag(base)], base) {
+			self.end();
 		}
-		self.end();
+		self.depth -= 1;
 	}
 
 	/// Writes the keys TypeScript adds to a node.

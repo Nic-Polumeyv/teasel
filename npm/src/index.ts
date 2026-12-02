@@ -37,11 +37,10 @@ const JAVASCRIPT = 0, CSS = 1, SVELTE = 2;
 
 function read<T>(text: string, word: number, language: number): Parsed<T> | Failed {
 	if (typeof text !== 'string') throw new TypeError('a parse takes a string');
-	const words = engine.parse(text, word, language);
 	try {
-		return decode(words, text, engine) as Parsed<T> | Failed;
+		return decode(engine.parse(text, word, language), text, engine) as Parsed<T> | Failed;
 	} catch (thrown) {
-		// a tree deeper than the caller's stack has room for overflowed the decoder
+		// a tree deeper than the caller's stack has room for overflowed the decoder, or the WebAssembly engine
 		if (!(thrown instanceof RangeError)) throw thrown;
 		return failed(CODES.find(([code]) => code === 'nesting_depth')!, [], 0, 0, text) as Failed;
 	}
