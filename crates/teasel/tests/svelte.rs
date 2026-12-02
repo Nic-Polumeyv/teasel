@@ -264,6 +264,14 @@ fn raw_text_ends_at_its_closing_tag() {
 fn a_component_error_is_sveltes() {
 	for (source, code, args, pos, end) in [
 		("<div a a>", Code::AttributeDuplicate, "", 7, 8),
+		("{#await p}{:then(a)}{/await}", Code::ExpectedWhitespace, "", 16, 16),
+		("{#await p then(a)}{/await}", Code::ExpectedWhitespace, "", 14, 14),
+		("{#each xs asitem}{/each}", Code::ExpectedWhitespace, "", 12, 12),
+		("{#await p}{:then }{/await}", Code::ExpectedPattern, "", 17, 17),
+		("{#await p then (a)}{/await}", Code::ExpectedPattern, "", 15, 15),
+		("{#snippet eval()}{/snippet}", Code::UnexpectedReservedWord, r#""eval""#, 10, 10),
+		("{#each a as b, eval}{/each}", Code::UnexpectedReservedWord, r#""eval""#, 15, 15),
+		("<div {arguments}></div>", Code::UnexpectedReservedWord, r#""arguments""#, 6, 6),
 		("<div {}>", Code::AttributeEmptyShorthand, "", 5, 5),
 		("{#if x}{:else}{:else}{/if}", Code::BlockDuplicateClause, r#""{:else}""#, 15, 15),
 		("{:else}", Code::BlockInvalidContinuationPlacement, "", 1, 1),

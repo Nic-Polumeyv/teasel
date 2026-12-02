@@ -658,14 +658,25 @@ impl<'a> Walker<'a> {
 		self.pattern(stop)
 	}
 
-	/// What stands at the cursor where a block's head or a branch should end: where a pattern
-	/// could have been read and was not, Svelte expects one; `pending`, the head of an
+	/// Whitespace after a word that takes a pattern, and then none: an error to Svelte, unless
+	/// `head`, the word is in an `{#await}` head and the head ends there.
+	#[cold]
+	#[inline(never)]
+	fn no_pattern(&mut self, head: bool) -> Result<()> {
+		if head && self.matches("}") {
+			return Ok(());
+		}
+		self.report_at(self.at, self.at, Code::ExpectedPattern, &[])
+	}
+
+	/// What stands at the cursor where a block's head or a branch should end: `pattern`, a word
+	/// that takes a pattern runs straight into something else; `pending`, the head of an
 	/// `{#await}` read no `then` or `catch`, which Svelte takes a word that starts with one for.
 	#[cold]
 	fn branch_end_error(&mut self, pattern: bool, pending: bool) -> Box<SyntaxError> {
 		let at = self.at;
 		if pattern {
-			return self.error(at, at, Code::ExpectedPattern, &[]);
+			return self.error(at, at, Code::ExpectedWhitespace, &[]);
 		}
 		if pending && let Some(word) = ["then", "catch"].into_iter().find(|word| self.matches(word)) {
 			let at = at + word.len() as u32;
@@ -780,8 +791,7 @@ impl<'a> Walker<'a> {
 				let expression = self.first(roots);
 				open.set(EXPRESSION, Slot::Node(expression));
 				self.space();
-				if self.word("as") {
-					self.space();
+				if self.matches("as") {
 					self.at += 2;
 					let word = self.at;
 					self.space();
@@ -833,6 +843,8 @@ impl<'a> Walker<'a> {
 					if self.char().is_some_and(|c| is_id_start(c) || c == '[' || c == '{') {
 						let pattern = self.pattern_after(word, "}")?;
 						open.set(slot, Slot::Node(pattern));
+					} else if self.at != word {
+						self.no_pattern(true)?;
 					}
 				}
 				self.space();
@@ -919,6 +931,8 @@ impl<'a> Walker<'a> {
 			self.space();
 			if self.char().is_some_and(|c| is_id_start(c) || c == '[' || c == '{') {
 				read = Some(self.pattern_after(word, "}")?);
+			} else if self.at != word {
+				self.no_pattern(false)?;
 			}
 		}
 		self.space();
