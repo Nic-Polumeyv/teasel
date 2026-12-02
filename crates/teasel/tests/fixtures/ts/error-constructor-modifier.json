@@ -2,9 +2,9 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 134,
+			"code": "js_parse_error",
 			"args": [
-				"static"
+				"'static' modifier cannot appear on a constructor declaration"
 			],
 			"pos": 10,
 			"end": 10,

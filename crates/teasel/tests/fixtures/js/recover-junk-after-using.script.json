@@ -51,9 +51,9 @@
 	"comments": [],
 	"errors": [
 		{
-			"code": 8,
+			"code": "js_parse_error",
 			"args": [
-				"@"
+				"Unexpected character '@'"
 			],
 			"pos": 6,
 			"end": 6,
@@ -61,10 +61,12 @@
 			"column": 6
 		},
 		{
-			"code": 0,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"Unexpected token"
+			],
 			"pos": 8,
-			"end": 9,
+			"end": 8,
 			"line": 1,
 			"column": 8
 		}

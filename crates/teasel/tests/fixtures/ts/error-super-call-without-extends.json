@@ -2,8 +2,10 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 85,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"super() call outside constructor of a subclass"
+			],
 			"pos": 26,
 			"end": 26,
 			"line": 1,

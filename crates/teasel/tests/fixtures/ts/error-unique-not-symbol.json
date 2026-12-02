@@ -2,12 +2,12 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 1,
+			"code": "js_parse_error",
 			"args": [
-				"symbol"
+				"Expected symbol"
 			],
 			"pos": 14,
-			"end": 20,
+			"end": 14,
 			"line": 1,
 			"column": 14
 		}

@@ -2,7 +2,7 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 207,
+			"code": "render_tag_invalid_expression",
 			"args": [],
 			"pos": 39,
 			"end": 40,

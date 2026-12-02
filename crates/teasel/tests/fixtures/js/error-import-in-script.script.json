@@ -2,10 +2,12 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 51,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"'import' and 'export' may appear only in a module"
+			],
 			"pos": 0,
-			"end": 6,
+			"end": 0,
 			"line": 1,
 			"column": 0
 		}

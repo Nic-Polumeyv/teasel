@@ -2,10 +2,12 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 135,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"An index signature must have a type annotation"
+			],
 			"pos": 21,
-			"end": 22,
+			"end": 21,
 			"line": 1,
 			"column": 21
 		}

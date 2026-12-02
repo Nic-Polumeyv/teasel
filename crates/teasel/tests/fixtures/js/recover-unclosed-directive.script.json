@@ -10,16 +10,20 @@
 	"comments": [],
 	"errors": [
 		{
-			"code": 16,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"Unterminated string constant"
+			],
 			"pos": 14,
 			"end": 14,
 			"line": 1,
 			"column": 14
 		},
 		{
-			"code": 7,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"Unexpected end of input"
+			],
 			"pos": 15,
 			"end": 15,
 			"line": 1,

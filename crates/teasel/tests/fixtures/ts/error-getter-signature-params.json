@@ -2,10 +2,12 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 96,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"getter should have no params"
+			],
 			"pos": 23,
-			"end": 24,
+			"end": 23,
 			"line": 1,
 			"column": 23
 		}

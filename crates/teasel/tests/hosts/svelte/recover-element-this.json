@@ -64,15 +64,17 @@
 	"comments": [],
 	"errors": [
 		{
-			"code": 0,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"Unexpected token"
+			],
 			"pos": 27,
-			"end": 28,
+			"end": 27,
 			"line": 1,
 			"column": 27
 		},
 		{
-			"code": 213,
+			"code": "svelte_component_invalid_this",
 			"args": [],
 			"pos": 51,
 			"end": 51,

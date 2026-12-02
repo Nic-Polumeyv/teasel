@@ -2,8 +2,10 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 138,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"A 'const' assertion can only be applied to references to enum members, or string, number, boolean, array, or object literals"
+			],
 			"pos": 8,
 			"end": 8,
 			"line": 1,

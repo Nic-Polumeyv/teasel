@@ -2,8 +2,10 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 17,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"Unterminated template"
+			],
 			"pos": 1,
 			"end": 1,
 			"line": 1,

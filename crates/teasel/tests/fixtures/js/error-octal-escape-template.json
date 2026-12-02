@@ -2,8 +2,10 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 30,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"Bad escape sequence in untagged template literal"
+			],
 			"pos": 1,
 			"end": 1,
 			"line": 1,

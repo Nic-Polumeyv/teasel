@@ -2,7 +2,7 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 221,
+			"code": "unexpected_eof",
 			"args": [],
 			"pos": 4,
 			"end": 4,

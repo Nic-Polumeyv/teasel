@@ -54,9 +54,9 @@
 	"comments": [],
 	"errors": [
 		{
-			"code": 8,
+			"code": "js_parse_error",
 			"args": [
-				"@"
+				"Unexpected character '@'"
 			],
 			"pos": 6,
 			"end": 6,

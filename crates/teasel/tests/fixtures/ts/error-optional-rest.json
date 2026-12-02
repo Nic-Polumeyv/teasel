@@ -2,8 +2,10 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 130,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"A rest parameter cannot be optional"
+			],
 			"pos": 11,
 			"end": 11,
 			"line": 1,

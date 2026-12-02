@@ -2,8 +2,10 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 168,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"Statements are not allowed in ambient contexts"
+			],
 			"pos": 22,
 			"end": 22,
 			"line": 1,

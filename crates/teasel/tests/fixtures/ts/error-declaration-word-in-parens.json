@@ -2,10 +2,12 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 0,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"Unexpected token"
+			],
 			"pos": 11,
-			"end": 16,
+			"end": 11,
 			"line": 1,
 			"column": 11
 		}

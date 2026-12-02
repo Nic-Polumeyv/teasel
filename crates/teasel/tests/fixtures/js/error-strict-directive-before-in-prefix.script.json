@@ -2,10 +2,12 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 34,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"'with' in strict mode"
+			],
 			"pos": 38,
-			"end": 42,
+			"end": 38,
 			"line": 4,
 			"column": 1
 		}

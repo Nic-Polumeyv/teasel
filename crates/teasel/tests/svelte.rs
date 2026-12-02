@@ -182,13 +182,13 @@ fn unfinished_input() {
 	let first = parse("<a on:x={)}/>", false);
 	assert!(first.contains("\"node\":null"), "{first}");
 	assert!(
-		first.contains(&format!("\"code\":{},", Code::UnexpectedToken as u32)),
+		first.contains(&format!(r#""code":"js_parse_error","args":["{}"]"#, Code::UnexpectedToken.sentence().unwrap())),
 		"{first}"
 	);
 	let elements = format!("{}x{}", "<a>".repeat(40_000), "</a>".repeat(40_000));
 	let blocks = format!("{}{}", "{#if a}".repeat(40_000), "{/if}".repeat(40_000));
 	for deep in [elements, blocks] {
-		assert!(parse(&deep, false).contains(&format!("\"code\":{},", Code::NestingDepth as u8)));
+		assert!(parse(&deep, false).contains(&format!(r#""args":["{}"]"#, Code::NestingDepth.sentence().unwrap())));
 	}
 }
 
@@ -197,8 +197,8 @@ fn unfinished_input() {
 #[test]
 fn raw_text_ends_at_its_closing_tag() {
 	let parse = |source: &str| svelte(source, Options::MODULE);
-	let unclosed = format!(r#""code":{},"args":["script"]"#, Code::ElementUnclosed as u8);
-	let unended = format!(r#""code":{},"args":["</script>"]"#, Code::ExpectedToken as u8);
+	let unclosed = format!(r#""code":"{}","args":["script"]"#, Code::ElementUnclosed.name());
+	let unended = format!(r#""code":"{}","args":["</script>"]"#, Code::ExpectedToken.name());
 	for pad in 0..9 {
 		let pad = " ".repeat(pad);
 		for body in [
@@ -324,8 +324,8 @@ fn a_component_error_is_sveltes() {
 		let answer = svelte(source, Options::MODULE);
 		assert!(
 			answer.contains(&format!(
-				r#""code":{},"args":[{args}],"pos":{pos},"end":{end},"#,
-				code as u8
+				r#""code":"{}","args":[{args}],"pos":{pos},"end":{end},"#,
+				code.name()
 			)),
 			"{source}: {answer}"
 		);
@@ -338,8 +338,8 @@ fn a_block_without_branches_takes_none() {
 	let answer = svelte("{#key items}x{:else}y{/key}", Options::MODULE);
 	assert!(
 		answer.contains(&format!(
-			r#""code":{},"args":[],"pos":14,"#,
-			Code::BlockInvalidContinuationPlacement as u8
+			r#""code":"{}","args":[],"pos":14,"#,
+			Code::BlockInvalidContinuationPlacement.name()
 		)),
 		"{answer}"
 	);
@@ -368,7 +368,7 @@ fn a_marker_read_halfway_is_another_word() {
 	] {
 		let answer = parse(text);
 		assert!(
-			answer.contains(&format!(r#""code":{},"args":[{args}]"#, code as u8)),
+			answer.contains(&format!(r#""code":"{}","args":[{args}]"#, code.name())),
 			"{text}: {answer}"
 		);
 	}
@@ -385,8 +385,8 @@ fn markers_stand_where_they_may() {
 	let answer = svelte("<textarea>{#if a}b{/if}</textarea>", Options::MODULE);
 	assert!(
 		answer.contains(&format!(
-			r#""code":{},"args":["if","inside <textarea>"]"#,
-			Code::BlockInvalidPlacement as u8
+			r#""code":"{}","args":["if","inside <textarea>"]"#,
+			Code::BlockInvalidPlacement.name()
 		)),
 		"{answer}"
 	);
@@ -405,7 +405,7 @@ fn a_reserved_prefix_needs_a_rule() {
 	);
 	let answer = parse("<svelte:foo></svelte:foo>");
 	assert!(
-		answer.contains(&format!(r#""code":{},"args":["svelte:head, "#, Code::SvelteMetaInvalidTag as u8)),
+		answer.contains(&format!(r#""code":"{}","args":["svelte:head, "#, Code::SvelteMetaInvalidTag.name())),
 		"{answer}"
 	);
 }
@@ -460,7 +460,7 @@ fn the_first_chunk_of_this_names_a_dynamic_element() {
 	let recovered = svelte(broken, Options::MODULE | Options::ERROR_RECOVERY);
 	assert!(
 		recovered.contains(r#""tag":{"type":"Literal","start":22,"end":23,"value":"h","raw":"h"}"#)
-			&& recovered.contains("\"errors\":[{\"code\":0,"),
+			&& recovered.contains(r#""errors":[{"code":"js_parse_error","args":["Unexpected token"],"pos":27,"#),
 		"{recovered}"
 	);
 	for source in [
@@ -491,7 +491,7 @@ fn an_unread_field_is_null_or_absent() {
 fn svelte_rules() {
 	let parse = |text: &str| svelte(text, Options::MODULE | Options::SCOPES);
 	let code =
-		|answer: &str, code: Code, args: &str| answer.contains(&format!(r#""code":{},"args":[{args}]"#, code as u8));
+		|answer: &str, code: Code, args: &str| answer.contains(&format!(r#""code":"{}","args":[{args}]"#, code.name()));
 	let answer = parse("<br><!DOCTYPE html><div></div>");
 	assert!(
 		!answer.contains("\"code\"") && answer.matches("\"type\":\"RegularElement\"").count() == 3,
@@ -559,8 +559,8 @@ fn a_repeating_branch_is_listed() {
 		let answer = parse(source, false);
 		assert!(
 			answer.contains(&format!(
-				r#""code":{},"args":["{{:else}}"]"#,
-				Code::BlockDuplicateClause as u8
+				r#""code":"{}","args":["{{:else}}"]"#,
+				Code::BlockDuplicateClause.name()
 			)),
 			"{answer}"
 		);
@@ -568,7 +568,7 @@ fn a_repeating_branch_is_listed() {
 	let answer = parse("{#if a}1{:else if b}2", true);
 	assert!(
 		answer
-			.matches(&format!(r#""code":{},"args":[]"#, Code::BlockUnclosed as u8))
+			.matches(&format!(r#""code":"{}","args":[]"#, Code::BlockUnclosed.name()))
 			.count() == 1
 			&& answer.contains(r#""branches":[{"type":"ElseIf","start":8,"end":21,"#),
 		"{answer}"
@@ -594,7 +594,7 @@ fn a_repeating_branch_is_listed() {
 	);
 	let answer = parse(&deep, true);
 	assert!(
-		answer.contains(&format!("\"code\":{}", Code::NestingDepth as u8)) && answer.contains("KEEP"),
+		answer.contains(&format!(r#""args":["{}"]"#, Code::NestingDepth.sentence().unwrap())) && answer.contains("KEEP"),
 		"{answer}"
 	);
 	// a chain's length is no depth

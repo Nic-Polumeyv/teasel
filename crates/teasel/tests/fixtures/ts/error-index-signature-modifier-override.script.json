@@ -2,9 +2,9 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 118,
+			"code": "js_parse_error",
 			"args": [
-				"override"
+				"Index signatures cannot have the 'override' modifier"
 			],
 			"pos": 20,
 			"end": 20,

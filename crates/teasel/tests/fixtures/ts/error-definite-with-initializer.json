@@ -2,8 +2,10 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 164,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"Declarations with initializers cannot also have definite assignment assertions"
+			],
 			"pos": 4,
 			"end": 4,
 			"line": 1,

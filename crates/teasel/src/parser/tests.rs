@@ -354,8 +354,8 @@ fn deep_trees() {
 		.stack_size(64 << 20)
 		.spawn(move || {
 			let answer = |bits: u32| crate::estree::parse(&source, Entry::Program, 0, Options(Options::MODULE | bits));
-			let code = Code::NestingDepth as u32;
-			let failed = format!(r#"{{"node":null,"errors":[{{"code":{code},"args":[],"pos":14,"end":69555,"line":2,"column":6}}]}}"#);
+			let sentence = Code::NestingDepth.sentence().unwrap();
+			let failed = format!(r#"{{"node":null,"errors":[{{"code":"js_parse_error","args":["{sentence}"],"pos":14,"end":14,"line":2,"column":6}}]}}"#);
 			for bits in [0, Options::COMMENTS, Options::SCOPES] {
 				assert_eq!(answer(bits), failed);
 			}

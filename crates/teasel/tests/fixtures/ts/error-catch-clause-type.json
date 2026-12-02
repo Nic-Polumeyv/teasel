@@ -2,8 +2,10 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 139,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"Catch clause variable type annotation must be 'any' or 'unknown' if specified"
+			],
 			"pos": 17,
 			"end": 17,
 			"line": 1,

@@ -2,8 +2,10 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 26,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"Numeric separator is not allowed at the last of digits"
+			],
 			"pos": 1,
 			"end": 1,
 			"line": 1,

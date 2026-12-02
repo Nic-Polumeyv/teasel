@@ -2,10 +2,12 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 49,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"An export name cannot include a lone surrogate"
+			],
 			"pos": 9,
-			"end": 17,
+			"end": 9,
 			"line": 1,
 			"column": 9
 		}

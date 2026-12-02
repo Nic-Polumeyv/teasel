@@ -2,10 +2,12 @@
 	"node": null,
 	"errors": [
 		{
-			"code": 147,
-			"args": [],
+			"code": "js_parse_error",
+			"args": [
+				"'interface' declarations must be followed by an identifier"
+			],
 			"pos": 10,
-			"end": 15,
+			"end": 10,
 			"line": 1,
 			"column": 10
 		}
