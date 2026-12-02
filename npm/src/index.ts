@@ -43,7 +43,7 @@ function read<T>(text: string, word: number, language: number): Parsed<T> | Fail
 	} catch (thrown) {
 		// a tree deeper than the caller's stack has room for overflowed the decoder
 		if (!(thrown instanceof RangeError)) throw thrown;
-		return failed(CODES.find(([code]) => code === 'nesting_depth')!, [], 0, 0) as Failed;
+		return failed(CODES.find(([code]) => code === 'nesting_depth')!, [], 0, 0, text) as Failed;
 	}
 }
 

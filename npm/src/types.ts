@@ -148,6 +148,8 @@ export interface Failed {
 		/** Where Svelte reports the error to; for `js_parse_error`, `pos`. */
 		end: number;
 	};
+	/** The line and column of `offset` in the text parsed, as on a parse that answers. */
+	locate(offset: number): Position;
 }
 
 /** What a parse that can answer returns: the node, and what the options add; a key is there exactly when its option is on. */

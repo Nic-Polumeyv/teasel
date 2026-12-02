@@ -116,6 +116,7 @@ answer.node;       // null
 answer.error.code; // 'element_invalid_closing_tag'
 answer.error.args; // ['div']
 answer.error.pos;  // 12
+answer.locate(12); // { line: 1, column: 12 }
 ```
 
 An error has the code Svelte's compiler gives it, `args` in the order that error's message takes them, and `pos` and `end` as Svelte reports them, so Svelte raises it in one line:

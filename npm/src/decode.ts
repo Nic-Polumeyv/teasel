@@ -1104,19 +1104,20 @@ function table(S: State, tree: Tree, words: Uint32Array, lens: number, rows: Row
 const NONE = 0xffff_ffff;
 
 // a parse that failed: its error after the words every answer has, the code, the span and the two arguments as strings of the tree
-function failure(C: Compiled, tree: Tree, words: Uint32Array, lens: number, at: At): Decoded {
+function failure(C: Compiled, tree: Tree, words: Uint32Array, lens: number, at: At, source: string): Decoded {
 	const e = lens + at.sits + 2;
 	const ids = [words[e + 3], words[e + 4]].filter((id) => id !== NONE);
 	const told = strings(C, tree, words, lens, at, ids);
 	const args = ids.map((id) => told[id]);
-	return failed(CODES[words[e]], args, words[e + 1], words[e + 2]);
+	return failed(CODES[words[e]], args, words[e + 1], words[e + 2], source);
 }
 
 /** The answer of a parse that failed with `code`: one of Svelte's as it stands, a JavaScript one as `js_parse_error` at `pos`, its arguments in its sentence. */
-export function failed([code, sentence]: (typeof CODES)[number], args: readonly string[], pos: number, end: number): Decoded {
-	if (sentence === undefined) return { node: null, error: { code, args, pos, end } };
+export function failed([code, sentence]: (typeof CODES)[number], args: readonly string[], pos: number, end: number, text: string): Decoded {
+	const answer: Decoded = new Answer(null, text);
 	let n = 0;
-	return { node: null, error: { code: 'js_parse_error', args: [sentence.replace(/\{\}/g, () => args[n++])], pos, end: pos } };
+	answer.error = sentence === undefined ? { code, args, pos, end } : { code: 'js_parse_error', args: [sentence.replace(/\{\}/g, () => args[n++])], pos, end: pos };
+	return answer;
 }
 
 // tried: the regex alone, 1.4x slower on Svelte's components; a charCodeAt scan, 1.9x there and 1.5x with CRLF; the engine's scan, the text encoded again, 2.4x there and 2.6x on CJK; a Uint32Array, 2.2x to fill and 1.15x to search
@@ -1183,7 +1184,7 @@ export function decode(words: Uint32Array, source: string, engine: Views): Decod
 	if ((what & FAILED) !== 0) {
 		// the addon sets moved views in the array it keeps, which the state would not see change
 		if (moved) G.state = undefined;
-		return failure(C, tree, words, lens, at);
+		return failure(C, tree, words, lens, at, source);
 	}
 	const erase = (what & ERASED) !== 0;
 	const spans = words[lens + at.spans] !== 0;

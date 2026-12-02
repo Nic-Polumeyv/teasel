@@ -491,7 +491,9 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 		for (const at of [...offsets, ...offsets.reverse(), ...Array.from({ length: text.length + 1 }, (_, i) => (i * 7) % (text.length + 1))]) assert.deepEqual(answer.locate(at), scan(text, at), `${text} at ${at}`);
 	}
 	const thrown = '\r\n\u2028\r = ;';
-	refused(js(thrown), (e: Any) => scan(thrown, e.pos).line === 4);
+	const failure = js(thrown);
+	refused(failure, (e: Any) => scan(thrown, e.pos).line === 4);
+	assert.deepEqual(failure.locate(failure.error.pos), scan(thrown, failure.error.pos));
 	assert.deepEqual(read('{a}\n\n{b}').locate(6), { line: 3, column: 1 });
 	const answer = read('a\nb');
 	for (const offset of [-1, 4, 1.5, NaN, '1' as Any]) assert.throws(() => answer.locate(offset), RangeError);
