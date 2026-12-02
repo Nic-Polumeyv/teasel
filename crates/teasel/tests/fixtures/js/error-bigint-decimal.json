@@ -1,15 +1,11 @@
 {
 	"node": null,
-	"errors": [
-		{
-			"code": "js_parse_error",
-			"args": [
-				"Identifier directly after number"
-			],
-			"pos": 3,
-			"end": 3,
-			"line": 1,
-			"column": 3
-		}
-	]
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"Identifier directly after number"
+		],
+		"pos": 3,
+		"end": 3
+	}
 }

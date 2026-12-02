@@ -83,28 +83,6 @@
 		"sourceType": "module"
 	},
 	"comments": [],
-	"errors": [
-		{
-			"code": "js_parse_error",
-			"args": [
-				"Export 'b' is not defined"
-			],
-			"pos": 17,
-			"end": 17,
-			"line": 1,
-			"column": 17
-		},
-		{
-			"code": "js_parse_error",
-			"args": [
-				"Export 'a' is not defined"
-			],
-			"pos": 31,
-			"end": 31,
-			"line": 2,
-			"column": 9
-		}
-	],
 	"scopes": [
 		{
 			"kind": "module",

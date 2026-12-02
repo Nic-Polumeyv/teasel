@@ -1,15 +1,11 @@
 {
 	"node": null,
-	"errors": [
-		{
-			"code": "js_parse_error",
-			"args": [
-				"Cannot use 'await' as identifier inside an async function"
-			],
-			"pos": 6,
-			"end": 6,
-			"line": 1,
-			"column": 6
-		}
-	]
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"Cannot use 'await' as identifier inside an async function"
+		],
+		"pos": 6,
+		"end": 6
+	}
 }

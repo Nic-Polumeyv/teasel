@@ -1,15 +1,11 @@
 {
 	"node": null,
-	"errors": [
-		{
-			"code": "js_parse_error",
-			"args": [
-				"Unexpected keyword 'this'"
-			],
-			"pos": 7,
-			"end": 7,
-			"line": 1,
-			"column": 7
-		}
-	]
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"Unexpected keyword 'this'"
+		],
+		"pos": 7,
+		"end": 7
+	}
 }

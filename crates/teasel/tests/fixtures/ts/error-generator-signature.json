@@ -1,15 +1,11 @@
 {
 	"node": null,
-	"errors": [
-		{
-			"code": "js_parse_error",
-			"args": [
-				"An overload signature cannot be declared as a generator"
-			],
-			"pos": 12,
-			"end": 12,
-			"line": 1,
-			"column": 12
-		}
-	]
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"An overload signature cannot be declared as a generator"
+		],
+		"pos": 12,
+		"end": 12
+	}
 }

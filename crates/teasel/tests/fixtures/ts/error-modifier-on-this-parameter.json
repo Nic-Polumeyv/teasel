@@ -1,15 +1,11 @@
 {
 	"node": null,
-	"errors": [
-		{
-			"code": "js_parse_error",
-			"args": [
-				"Neither decorators nor modifiers may be applied to 'this' parameters"
-			],
-			"pos": 19,
-			"end": 19,
-			"line": 1,
-			"column": 19
-		}
-	]
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"Neither decorators nor modifiers may be applied to 'this' parameters"
+		],
+		"pos": 19,
+		"end": 19
+	}
 }

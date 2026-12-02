@@ -8,28 +8,6 @@
 		"sourceType": "script"
 	},
 	"comments": [],
-	"errors": [
-		{
-			"code": "js_parse_error",
-			"args": [
-				"Unterminated string constant"
-			],
-			"pos": 14,
-			"end": 14,
-			"line": 1,
-			"column": 14
-		},
-		{
-			"code": "js_parse_error",
-			"args": [
-				"Unexpected end of input"
-			],
-			"pos": 15,
-			"end": 15,
-			"line": 1,
-			"column": 15
-		}
-	],
 	"scopes": [
 		{
 			"kind": "script",
