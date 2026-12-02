@@ -321,24 +321,14 @@ impl Values {
 pub(crate) fn number(text: &str) -> f64 {
 	let bytes = text.as_bytes();
 	if bytes.len() > 1 && bytes[0] == b'0' {
-		let radix = match bytes[1] {
-			b'x' | b'X' => 16,
-			b'o' | b'O' => 8,
-			b'b' | b'B' => 2,
-			_ => 0,
-		};
-		if radix != 0 {
-			let digit = |b: u8| (b as char).to_digit(radix).unwrap() as f64;
-			return bytes[2..]
-				.iter()
-				.filter(|&&b| b != b'_')
-				.fold(0.0, |total, &b| total * radix as f64 + digit(b));
+		match bytes[1] {
+			b'x' | b'X' => return binary::<4>(&bytes[2..]),
+			b'o' | b'O' => return binary::<3>(&bytes[2..]),
+			b'b' | b'B' => return binary::<1>(&bytes[2..]),
+			_ => {}
 		}
 		if bytes.iter().all(|b| (b'0'..=b'7').contains(b)) {
-			return match u128::from_str_radix(text, 8) {
-				Ok(v) => v as f64,
-				Err(_) => bytes.iter().fold(0.0, |acc, b| acc * 8.0 + (b - b'0') as f64),
-			};
+			return binary::<3>(bytes);
 		}
 	}
 	if text.contains('_') {
@@ -347,4 +337,46 @@ pub(crate) fn number(text: &str) -> f64 {
 	} else {
 		text.parse().unwrap()
 	}
+}
+
+/// What digits of `BITS` bits each are worth. As many bytes as 64 bits have room for, whatever
+/// their digits, are an integer, which becomes a float in one rounding.
+// tried: eight hex digits folded in one word, faster from eight digits on and slower below
+fn binary<const BITS: u32>(digits: &[u8]) -> f64 {
+	let (fit, more) = digits.split_at(digits.len().min((64 / BITS) as usize));
+	let mut leading = 0u64;
+	for &b in fit {
+		if b != b'_' {
+			leading = leading << BITS | digit::<BITS>(b);
+		}
+	}
+	if more.is_empty() { leading as f64 } else { rounded_once(leading, more, BITS) }
+}
+
+/// A number longer than that: `more` goes on filling `leading` while its top digit is free, and
+/// then only counts, with one more bit set when any of it is, so the float rounds as the whole
+/// number would.
+#[cold]
+#[inline(never)]
+fn rounded_once(mut leading: u64, more: &[u8], bits: u32) -> f64 {
+	let (mut after, mut rest) = (0i32, false);
+	for &b in more {
+		if b == b'_' {
+			continue;
+		}
+		if leading >> (64 - bits) == 0 {
+			leading = leading << bits | digit::<4>(b);
+		} else {
+			after = after.saturating_add(bits as i32);
+			rest |= b != b'0';
+		}
+	}
+	(leading | rest as u64) as f64 * 2f64.powi(after)
+}
+
+/// The value of a digit the lexer accepted: of a hex one its low four bits, and nine more for a letter.
+#[inline(always)]
+fn digit<const BITS: u32>(b: u8) -> u64 {
+	let b = b as u64;
+	if BITS == 4 { (b & 15) + (b >> 6) * 9 } else { b & 7 }
 }

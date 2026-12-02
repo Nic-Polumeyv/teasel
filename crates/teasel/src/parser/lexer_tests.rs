@@ -242,6 +242,11 @@ fn numbers() {
 	assert_eq!(number("0B101"), 5.0);
 	assert_eq!(number("1_000_000"), 1_000_000.0);
 	assert_eq!(number("0x1_f"), 31.0);
+	assert_eq!(number("0xaBcDeF0123456789"), 12379813738877118345.0);
+	assert_eq!(number("0xffff_ffff_ffff_ffff_f"), 295147905179352825856.0);
+	assert_eq!(number("0x0000000000000000000000001_0"), 16.0);
+	assert_eq!(number("0o1777777777777777777777"), 18446744073709551615.0);
+	assert_eq!(number("0b1111111111111111111111111111111111111111111111111111111111111111"), 18446744073709551615.0);
 	assert_eq!(kinds("10n 0xFFn 0n"), [BigInt, BigInt, BigInt]);
 	assert_eq!(kinds("0x1na"), [BigInt, Ident]);
 	assert_eq!(kinds("1\\u0061"), [Number, Ident]);
