@@ -321,24 +321,17 @@ impl Values {
 pub(crate) fn number(text: &str) -> f64 {
 	let bytes = text.as_bytes();
 	if bytes.len() > 1 && bytes[0] == b'0' {
-		let radix = match bytes[1] {
-			b'x' | b'X' => 16,
-			b'o' | b'O' => 8,
-			b'b' | b'B' => 2,
+		let bits = match bytes[1] {
+			b'x' | b'X' => 4,
+			b'o' | b'O' => 3,
+			b'b' | b'B' => 1,
 			_ => 0,
 		};
-		if radix != 0 {
-			let digit = |b: u8| (b as char).to_digit(radix).unwrap() as f64;
-			return bytes[2..]
-				.iter()
-				.filter(|&&b| b != b'_')
-				.fold(0.0, |total, &b| total * radix as f64 + digit(b));
+		if bits != 0 {
+			return binary(&bytes[2..], bits);
 		}
 		if bytes.iter().all(|b| (b'0'..=b'7').contains(b)) {
-			return match u128::from_str_radix(text, 8) {
-				Ok(v) => v as f64,
-				Err(_) => bytes.iter().fold(0.0, |acc, b| acc * 8.0 + (b - b'0') as f64),
-			};
+			return binary(bytes, 3);
 		}
 	}
 	if text.contains('_') {
@@ -347,4 +340,23 @@ pub(crate) fn number(text: &str) -> f64 {
 	} else {
 		text.parse().unwrap()
 	}
+}
+
+/// What digits of `bits` bits each are worth, rounded once: the leading 64 bits with one more set
+/// when any bit after them is, then scaled by how many came after.
+fn binary(digits: &[u8], bits: u32) -> f64 {
+	let (mut leading, mut after, mut rest) = (0u64, 0i32, false);
+	for &b in digits {
+		if b == b'_' {
+			continue;
+		}
+		let digit = (b as char).to_digit(16).unwrap() as u64;
+		if leading >> (64 - bits) == 0 {
+			leading = leading << bits | digit;
+		} else {
+			after = after.saturating_add(bits as i32);
+			rest |= digit != 0;
+		}
+	}
+	(leading | rest as u64) as f64 * 2f64.powi(after)
 }
