@@ -2,7 +2,7 @@
 	"node": {
 		"type": "Root",
 		"start": 0,
-		"end": 56,
+		"end": 68,
 		"scope": 0,
 		"css": null,
 		"js": [],
@@ -120,6 +120,28 @@
 							"name": "b"
 						}
 					]
+				},
+				{
+					"type": "Text",
+					"start": 55,
+					"end": 56,
+					"raw": "\n",
+					"data": "\n"
+				},
+				{
+					"type": "DebugTag",
+					"start": 56,
+					"end": 67,
+					"identifiers": [
+						{
+							"type": "Identifier",
+							"start": 64,
+							"end": 65,
+							"reference": 3,
+							"root": 4,
+							"name": "a"
+						}
+					]
 				}
 			]
 		}
@@ -176,6 +198,14 @@
 		{
 			"scope": 2,
 			"binding": 1,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 2,
+			"binding": 0,
 			"write": false,
 			"read": true,
 			"mutate": false,
@@ -241,6 +271,21 @@
 			"references": [
 				2,
 				3
+			]
+		},
+		{
+			"scope": 2,
+			"scopes": [
+				3,
+				3
+			],
+			"bindings": [
+				2,
+				2
+			],
+			"references": [
+				3,
+				4
 			]
 		}
 	]

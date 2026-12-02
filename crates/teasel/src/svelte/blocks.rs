@@ -571,10 +571,6 @@ impl<'a> Walker<'a> {
 		if self.matches("}") {
 			return Ok(self.list(&[]));
 		}
-		// Svelte asks for no whitespace here, and so reads `{@debug(x)}` as it reads `{@debugx}`
-		if !self.src[..self.at as usize].ends_with(is_space) {
-			self.report_at(self.at, self.at, Code::ExpectedWhitespace, &[])?;
-		}
 		let expression = self.expression_of("}")?;
 		let identifiers = match self.tree().node(expression).kind {
 			NodeKind::SequenceExpression { expressions } => expressions,

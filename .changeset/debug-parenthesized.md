@@ -2,4 +2,4 @@
 '@teasel/parser': patch
 ---
 
-`{@debug (a)}` parses, a parenthesized name being a name to Svelte
+`{@debug (a)}` and `{@debug(a)}` parse, a parenthesized name being a name to Svelte
