@@ -1,6 +1,6 @@
 use crate::handed::{Handed, Raw};
 use crate::interner::{Interner, StrId, Surrogate};
-use crate::layout::{Field, Ty, tag};
+use crate::layout::{Field, Ty, holds, tag};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(C)]
@@ -156,6 +156,10 @@ impl<T: Copy + 'static> Slots<T> {
 		&self.owners
 	}
 
+	pub fn records(&self) -> &[T] {
+		&self.list
+	}
+
 	pub fn is_empty(&self) -> bool {
 		self.list.is_empty()
 	}
@@ -169,14 +173,9 @@ impl<T: Copy + 'static> Slots<T> {
 		self.owners.truncate(len);
 	}
 
-	pub fn views(
-		&mut self,
-		name: &'static str,
-		records: &'static str,
-		out: &mut impl FnMut(&'static str, Option<&mut dyn Raw>),
-	) {
-		out(name, Some(&mut self.slots));
-		out(records, Some(&mut self.list));
+	pub fn views(&mut self, out: &mut impl FnMut(Option<&mut dyn Raw>)) {
+		out(Some(&mut self.slots));
+		out(Some(&mut self.list));
 	}
 }
 
@@ -275,6 +274,7 @@ pub struct Ast {
 	pub comment_rows: Handed<CommentRow>,
 	/// Comments attached to nodes by `comments::attach`, as indices into `comments`.
 	pub attached: Slots<Attached>,
+	pub(crate) attaching: crate::comments::Spare,
 	/// The items of lists erasure leaves out, when the answer erases TypeScript.
 	pub erased: NodeSet,
 	/// Nodes with what few have, for the decoder that builds the rest in one piece: parentheses,
@@ -289,7 +289,7 @@ pub struct Ast {
 	pub units: Handed<u32>,
 	pub error_rows: Handed<ErrorRow>,
 	/// The buffers the last parse worked in, for the next one.
-	pub spare: crate::parser::Spare,
+	pub spare: crate::parser::entry::Spare,
 	/// The scope analysis, when `scopes::analyze` ran.
 	pub scopes: Option<crate::scopes::Scopes>,
 	/// What went wrong, in source order, when errors are recovered from instead of thrown.
@@ -402,36 +402,74 @@ impl Ast {
 		}
 	}
 
-	/// The tree's buffers the decoder reads in place, by the names `engine::layout_json` lists; a
+	/// The tree's buffers the decoder reads in place, in the order `VIEWS` names them; a
 	/// TypeScript tree's tables last.
-	pub fn views(&mut self, typescript: bool, out: &mut impl FnMut(&'static str, Option<&mut dyn Raw>)) {
-		out("nodes", Some(&mut self.nodes));
-		out("lists", Some(&mut self.lists));
-		out("numbers", Some(&mut self.numbers));
+	pub fn views(&mut self, typescript: bool, out: &mut impl FnMut(Option<&mut dyn Raw>)) {
+		out(Some(&mut self.nodes));
+		out(Some(&mut self.lists));
+		out(Some(&mut self.numbers));
 		let (text, starts, marks) = self.strings.buffers();
-		out("text", Some(text));
-		out("starts", Some(starts));
-		out("marks", Some(marks));
-		out("units", Some(&mut self.units));
-		out("spans", Some(&mut self.spans));
-		out("parenthesized", Some(self.parenthesized.words()));
-		out("erased", Some(self.erased.words()));
-		out("rare", Some(self.rare.words()));
-		out("late", Some(self.late.words()));
-		out("comments", Some(&mut self.comment_rows));
-		self.attached.views("attached_slots", "attached", out);
-		out("errors", Some(&mut self.error_rows));
-		out("modifiers", Some(&mut self.modifiers));
-		out("slices", Some(&mut self.slices));
+		out(Some(text));
+		out(Some(starts));
+		out(Some(marks));
+		out(Some(&mut self.units));
+		out(Some(&mut self.spans));
+		out(Some(self.parenthesized.words()));
+		out(Some(self.erased.words()));
+		out(Some(self.rare.words()));
+		out(Some(self.late.words()));
+		out(Some(&mut self.comment_rows));
+		self.attached.views(out);
+		out(Some(&mut self.error_rows));
+		out(Some(&mut self.modifiers));
+		out(Some(&mut self.slices));
 		match &mut self.scopes {
-			Some(scopes) => scopes.views(out),
-			None => crate::scopes::Scopes::no_views(out),
+			Some(scopes) => scopes.views().into_iter().for_each(|view| out(Some(view))),
+			None => (0..crate::scopes::Scopes::VIEWS).for_each(|_| out(None)),
 		}
 		if typescript {
-			self.extras.views("extras_slots", "extras", out);
+			self.extras.views(out);
 		}
 	}
 }
+
+/// The names of the buffers `Ast::views` visits, in its order, which the decoder reads them by;
+/// a JavaScript tree has the first `JS_VIEWS` of them.
+pub const VIEWS: [&str; 31] = [
+	"nodes",
+	"lists",
+	"numbers",
+	"text",
+	"starts",
+	"marks",
+	"units",
+	"spans",
+	"parenthesized",
+	"erased",
+	"rare",
+	"late",
+	"comments",
+	"attached_slots",
+	"attached",
+	"errors",
+	"modifiers",
+	"slices",
+	"scopes",
+	"bindings",
+	"references",
+	"roots",
+	"of_node",
+	"of_identifier",
+	"root_of",
+	"declared_by",
+	"declared_by_at",
+	"writes_of",
+	"writes_of_at",
+	"extras_slots",
+	"extras",
+];
+
+pub const JS_VIEWS: usize = VIEWS.len() - 2;
 
 impl Ast {
 	/// Appends the children of `id` in source order.
@@ -439,37 +477,36 @@ impl Ast {
 		let from = out.len();
 		let kind = &self.node(id).kind;
 		let base = kind as *const NodeKind as *const u8;
-		self.held(base, node_layout::VARIANTS[tag(base)].fields, out);
+		self.held(base, node_layout::HELD[tag(base)], out);
 		if kind.is_svelte() {
 			self.through_fragments(from, out);
 		}
 		if let Some(extras) = self.extras.get(id) {
-			self.held(extras as *const Extras as *const u8, Extras::FIELDS, out);
+			self.held(extras as *const Extras as *const u8, Extras::HELD, out);
 		}
 		if !out[from..].is_sorted_by_key(|&child| self.node(child).start) {
 			out[from..].sort_unstable_by_key(|&child| self.node(child).start);
 		}
 	}
 
-	/// The nodes the fields of the record at `base` hold.
-	fn held(&self, base: *const u8, fields: &[Field], out: &mut Vec<NodeId>) {
-		for field in fields {
-			let at = unsafe { base.add(field.at) };
-			match field.ty {
-				Ty::Node => out.push(unsafe { at.cast::<NodeId>().read_unaligned() }),
-				Ty::OptNode => out.extend(unsafe { at.cast::<Option<NodeId>>().read_unaligned() }),
-				Ty::List => out.extend(
+	/// The nodes the record at `base` holds at `places`, as `layout::held` gives them. The reads
+	/// rely on `base` being a record of the type `places` was made from.
+	fn held(&self, base: *const u8, places: &[u32], out: &mut Vec<NodeId>) {
+		for &place in places {
+			let at = unsafe { base.add(place as usize >> 2) };
+			match place & 3 {
+				holds::NODE => out.push(unsafe { at.cast::<NodeId>().read_unaligned() }),
+				holds::OPT_NODE => out.extend(unsafe { at.cast::<Option<NodeId>>().read_unaligned() }),
+				holds::LIST => out.extend(
 					self.list(unsafe { at.cast::<List>().read_unaligned() })
 						.iter()
 						.flatten(),
 				),
-				Ty::OptList => {
+				holds::OPT_LIST.. => {
 					if let Some(list) = unsafe { at.cast::<Option<List>>().read_unaligned() } {
 						out.extend(self.list(list).iter().flatten());
 					}
 				}
-				Ty::Struct(inner) => self.held(at, inner, out),
-				_ => {}
 			}
 		}
 	}
@@ -1676,6 +1713,8 @@ crate::layout::record! {
 }
 
 impl Extras {
+	pub const HELD: &[u32] = &crate::layout::held::<{ crate::layout::holding(Self::FIELDS) }>(Self::FIELDS);
+
 	pub(crate) fn set(&self) -> impl Iterator<Item = &'static Field> {
 		let base = self as *const Extras as *const u8;
 		Extras::FIELDS.iter().filter(move |field| unsafe {
