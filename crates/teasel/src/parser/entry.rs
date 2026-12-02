@@ -757,7 +757,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			return false;
 		}
 		let code = if self.tok.kind == Kind::Eof && !self.stopped() {
-			Code::UnexpectedEof
+			Code::UnexpectedEnd
 		} else {
 			Code::UnexpectedToken
 		};

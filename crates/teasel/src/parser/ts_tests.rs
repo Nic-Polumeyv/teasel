@@ -143,7 +143,7 @@ fn optional_marker_needs_an_arrow() {
 		(error.code, error.pos)
 	};
 	assert_eq!(error("(a, b?)"), (crate::error::Code::UnexpectedToken, 6));
-	assert_eq!(error("(a?)"), (crate::error::Code::UnexpectedEof, 4));
+	assert_eq!(error("(a?)"), (crate::error::Code::UnexpectedEnd, 4));
 	assert_eq!(error("f(a?)"), (crate::error::Code::UnexpectedToken, 4));
 	assert!(at(Entry::Expression, "(a, b?) => a", 0, options, "").is_ok());
 	assert!(at(Entry::Expression, "f((a?) => a)", 0, options, "").is_ok());

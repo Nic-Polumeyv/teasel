@@ -5,7 +5,7 @@ use super::blocks::{Mark, Which};
 use super::js::reserved;
 use super::{Frame, Walker};
 use crate::ast::{CommentKind, DirectiveType, ElementType, List, NodeId, NodeKind};
-use crate::error::Code;
+use crate::error::{Code, SyntaxError};
 use crate::interner::StrId;
 use crate::parser::scan::{find_pair, is_space};
 use crate::parser::unicode::{is_id_continue, is_id_start};
@@ -56,6 +56,7 @@ pub(crate) fn valid_name(name: &str) -> bool {
 	}
 	if let Some((prefix, rest)) = name.split_once(':') {
 		return prefix.chars().all(|c| c.is_ascii_alphanumeric())
+			&& rest.len() > 1
 			&& rest.starts_with(|c: char| c.is_ascii_alphabetic())
 			&& rest.ends_with(|c: char| c.is_ascii_alphanumeric())
 			&& rest.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
@@ -194,6 +195,20 @@ const fn rule(ty: ElementType) -> Rule {
 	}
 }
 
+/// The `svelte:` names `own_rule` has, in the order Svelte's message lists them.
+const META: [&str; 10] = [
+	"svelte:head",
+	"svelte:options",
+	"svelte:window",
+	"svelte:document",
+	"svelte:body",
+	"svelte:element",
+	"svelte:component",
+	"svelte:self",
+	"svelte:fragment",
+	"svelte:boundary",
+];
+
 /// The rule of a tag's own name.
 fn own_rule(name: &str) -> Option<Rule> {
 	Some(match name {
@@ -281,6 +296,19 @@ enum Done<'n> {
 	Closing(&'n str),
 }
 
+impl Done<'_> {
+	/// What ends an attribute's value that an expression in it runs into: Svelte names it when
+	/// `/>` stands where the expression should have closed.
+	fn end(self) -> Option<&'static str> {
+		match self {
+			Done::Quote('"') => Some("\""),
+			Done::Quote(_) => Some("'"),
+			Done::Bare => Some("}"),
+			Done::Closing(_) => None,
+		}
+	}
+}
+
 impl<'a> Walker<'a> {
 	/// A plain attribute's name and value.
 	fn attribute_of(&self, id: NodeId) -> Option<(StrId, Held)> {
@@ -356,7 +384,7 @@ impl<'a> Walker<'a> {
 			if attribute && self.recovering() {
 				return Ok("");
 			}
-			return self.fail(self.len(), self.len(), Code::UnexpectedEof, None);
+			return self.fail(self.len(), self.len(), Code::UnexpectedEof, &[]);
 		}
 		let bytes = self.src.as_bytes();
 		let mut i = start as usize;
@@ -387,7 +415,7 @@ impl<'a> Walker<'a> {
 			Some(q) => {
 				self.at += 1;
 				let Some(len) = self.rest().find(q) else {
-					return self.fail(value_start, value_start, Code::Expected, Some("an attribute value"));
+					return self.fail(value_start, value_start, Code::ExpectedAttributeValue, &[]);
 				};
 				let raw = (self.at, self.at + len as u32);
 				self.at += len as u32 + 1;
@@ -399,7 +427,7 @@ impl<'a> Walker<'a> {
 					.find(|c: char| c == '>' || is_space(c))
 					.unwrap_or(self.rest().len());
 				if len == 0 {
-					return self.fail(value_start, value_start, Code::Expected, Some("an attribute value"));
+					return self.fail(value_start, value_start, Code::ExpectedAttributeValue, &[]);
 				}
 				self.at += len as u32;
 				(value_start, self.at)
@@ -423,7 +451,7 @@ impl<'a> Walker<'a> {
 			value = Held::Chunks(self.text_value()?);
 		}
 		if self.char().is_some_and(|c| c == '"' || c == '\'') {
-			return self.fail(self.at, self.at, Code::Expected, Some("="));
+			return self.fail(self.at, self.at, Code::ExpectedToken, &["="]);
 		}
 		let name_id = self.intern(name);
 		let end = self.at;
@@ -472,7 +500,10 @@ impl<'a> Walker<'a> {
 		if self.eat("!--") {
 			let Some(len) = self.rest().find("-->") else {
 				let len = self.len();
-				return self.fail(len, len, Code::Expected, Some("-->"));
+				if self.at == len {
+					return self.fail(len, len, Code::UnexpectedEof, &[]);
+				}
+				return self.fail(len, len, Code::ExpectedToken, &["-->"]);
 			};
 			self.at += len as u32 + 3;
 			let end = self.at;
@@ -490,12 +521,7 @@ impl<'a> Walker<'a> {
 				_ => false,
 			};
 			if !open && is_void(name) {
-				return self.report_at(
-					start,
-					start + 1,
-					Code::Placement,
-					Some("A closing tag of a void element"),
-				);
+				return self.report_at(start, start, Code::VoidElementInvalidContent, &[]);
 			}
 			return self.close_element(start, name);
 		}
@@ -503,7 +529,9 @@ impl<'a> Walker<'a> {
 		let name_span = (start + 1, self.at);
 		let own = own_rule(name);
 		if own.is_none() && name.starts_with("svelte:") {
-			return self.fail(name_span.0, name_span.1, Code::InvalidName, Some(name));
+			let (last, rest) = META.split_last().unwrap();
+			let names = format!("{} or {last}", rest.join(", "));
+			return self.fail(name_span.0, name_span.1, Code::SvelteMetaInvalidTag, &[&names]);
 		}
 		let typing = self.recovering() && name.ends_with('.') && component_name(&format!("{name}_"));
 		let rule = match own {
@@ -511,16 +539,16 @@ impl<'a> Walker<'a> {
 			None if component_name(name) => rule(ElementType::Component),
 			None if valid_name(name) => rule(ElementType::RegularElement),
 			None if typing => rule(ElementType::Component),
-			None => return self.fail(name_span.0, name_span.1, Code::InvalidName, Some(name)),
+			None => return self.fail(name_span.0, name_span.1, Code::TagInvalidName, &[]),
 		};
-		if rule.root && self.frames.len() > 1 {
-			self.report_at(start, start + 1, Code::Placement, Some(name))?;
-		}
 		if rule.root {
 			if self.once.contains(&rule.ty) {
-				self.report_at(start, start + 1, Code::Duplicate, Some(name))?;
+				self.report_at(start, start, Code::SvelteMetaDuplicate, &[name])?;
 			} else {
 				self.once.push(rule.ty);
+			}
+			if self.frames.len() > 1 {
+				self.report_at(start, start, Code::SvelteMetaInvalidPlacement, &[name])?;
 			}
 		}
 		let plain = ElementType::RegularElement;
@@ -573,8 +601,7 @@ impl<'a> Walker<'a> {
 				let this = text == "this";
 				if seen.contains(&(kind, key)) {
 					let (at, end) = (self.tree().node(node).start, self.tree().node(node).end);
-					let text = text.to_string();
-					self.report_at(at, end, Code::Duplicate, Some(&text))?;
+					self.report_at(at, end, Code::AttributeDuplicate, &[])?;
 				}
 				if !this {
 					seen.push((kind, key));
@@ -595,7 +622,12 @@ impl<'a> Walker<'a> {
 			let position = attributes.iter().position(|&id| self.attribute_named(id, "this"));
 			let value = match position {
 				None => {
-					self.report_at(start, start + 1, Code::Expected, Some("a this attribute"))?;
+					let missing = if text {
+						Code::SvelteElementMissingThis
+					} else {
+						Code::SvelteComponentMissingThis
+					};
+					self.report_at(start, start, missing, &[])?;
 					self.placeholder(name_span.1, name_span.1)
 				}
 				Some(position) => {
@@ -620,7 +652,11 @@ impl<'a> Walker<'a> {
 						}
 						_ => {
 							let node = *self.tree().node(id);
-							self.report_at(node.start, node.end, Code::Expected, Some("an expression as this"))?;
+							if text {
+								self.report_at(node.start, node.end, Code::SvelteElementMissingThis, &[])?;
+							} else {
+								self.report_at(node.start, node.start, Code::SvelteComponentInvalidThis, &[])?;
+							}
 							self.placeholder(node.start, node.end)
 						}
 					}
@@ -641,13 +677,13 @@ impl<'a> Walker<'a> {
 				*css = Some(node);
 				return Ok(());
 			}
-			return self.report_at(start, start + 1, Code::Duplicate, Some(name));
+			return self.report_at(start, start, Code::StyleDuplicate, &[]);
 		}
 		let self_closing = self.eat("/") || is_void(name);
 		let unclosed = !self.eat(">");
 		if unclosed {
 			let at = self.at;
-			self.report_at(at, at, Code::Expected, Some(">"))?;
+			self.report_at(at, at, Code::ExpectedToken, &[">"])?;
 		}
 		let name_id = self.intern(name);
 		if self_closing || unclosed {
@@ -657,7 +693,7 @@ impl<'a> Walker<'a> {
 			return Ok(());
 		}
 		if rule.rcdata {
-			let nodes = self.sequence(Done::Closing(name), &format!("<{name}>"), JsEntry::Expression)?;
+			let nodes = self.sequence(Done::Closing(name), "inside <textarea>", JsEntry::Expression)?;
 			if let Some(len) = closing_tag(self.rest(), name) {
 				self.at += len as u32;
 			}
@@ -672,7 +708,7 @@ impl<'a> Walker<'a> {
 			let node = self.ast().add(NodeKind::Text, content_start, close);
 			if close == self.len() {
 				let len = self.len();
-				self.report_at(len, len, Code::Unclosed, Some(name))?;
+				self.report_at(len, len, Code::ExpectedToken, &[&format!("</{name}>")])?;
 			}
 			let mut nodes = self.nodes.take();
 			nodes.push(node);
@@ -701,28 +737,37 @@ impl<'a> Walker<'a> {
 		let (close, end) = self.closing(name);
 		if close == self.len() {
 			let len = self.len();
-			self.report_at(len, len, Code::Unclosed, Some(name))?;
+			if content_start == len {
+				self.report_at(len, len, Code::UnexpectedEof, &[])?;
+			} else {
+				self.report_at(len, len, Code::ElementUnclosed, &[name])?;
+			}
 		}
 		let program = self.program(content_start, close)?;
 		self.at = end;
 		let mut module = false;
 		for &id in &attributes {
-			if self.attribute_named(id, "context") {
-				if self.attribute_text(id) != Some("module") {
-					let node = *self.tree().node(id);
-					self.report_at(node.start, node.end, Code::Expected, Some("context to be \"module\""))?;
-				} else {
+			let Some((attribute, value)) = self.attribute_of(id) else {
+				continue;
+			};
+			let wrong = match self.tree().str(attribute) {
+				"context" if self.attribute_text(id) != Some("module") => Code::ScriptInvalidContext,
+				"module" if !matches!(value, Held::Flag) => Code::ScriptInvalidAttributeValue,
+				"context" | "module" => {
 					module = true;
+					continue;
 				}
-			}
-			if self.attribute_named(id, "module") {
-				if !matches!(self.tree().node(id).kind, NodeKind::AttributeFlag { .. }) {
-					let node = *self.tree().node(id);
-					self.report_at(node.start, node.end, Code::Expected, Some("module without a value"))?;
-				} else {
-					module = true;
+				// by its first letter first: by name alone, every `lang` was compared with `test`, a call
+				name if matches!(name.as_bytes().first(), Some(b's' | b'c' | b'w' | b't' | b'd'))
+					&& matches!(name, "server" | "client" | "worker" | "test" | "default") =>
+				{
+					Code::ScriptReservedAttribute
 				}
-			}
+				_ => continue,
+			};
+			let (node, name) = (*self.tree().node(id), self.tree().str(attribute).to_string());
+			let args: &[&str] = if wrong == Code::ScriptInvalidContext { &[] } else { &[&name] };
+			self.report_at(node.start, node.end, wrong, args)?;
 		}
 		let list = self.list(&attributes);
 		self.nodes.give(attributes);
@@ -749,7 +794,7 @@ impl<'a> Walker<'a> {
 			*slot = Some(node);
 			return Ok(());
 		}
-		self.report_at(start, start + 1, Code::Duplicate, Some(name))
+		self.report_at(start, start, Code::ScriptDuplicate, &[])
 	}
 
 	fn element_node(
@@ -812,9 +857,11 @@ impl<'a> Walker<'a> {
 			self.autoclosed = None;
 		}
 		let autoclosed = self.autoclosed;
-		let closed = move || match autoclosed {
-			Some((closed, by, _)) if closed == name => format!("{name}, closed by {by}"),
-			_ => name.to_string(),
+		let unopened = |w: &mut Self| match autoclosed {
+			Some((closed, by, _)) if closed == name => {
+				w.error(start, start, Code::ElementInvalidClosingTagAutoclosed, &[name, by])
+			}
+			_ => w.error(start, start, Code::ElementInvalidClosingTag, &[name]),
 		};
 		// under recovery a closing tag that closes nothing is skipped, and one that closes an
 		// element further out closes what is open inside it
@@ -824,7 +871,8 @@ impl<'a> Walker<'a> {
 			)
 		};
 		if self.recovering() && !opens(self) {
-			return self.report_at(start, start + 1, Code::UnexpectedClose, Some(&closed()));
+			let error = unopened(self);
+			return self.report(error);
 		}
 		loop {
 			match self.frames.last() {
@@ -836,13 +884,14 @@ impl<'a> Walker<'a> {
 						return Ok(());
 					}
 					if *ty != ElementType::RegularElement {
-						self.report_at(start, start + 1, Code::UnexpectedClose, Some(name))?;
+						let error = unopened(self);
+						self.report(error)?;
 					}
 					// the browser closes it here
 					self.close_top(start);
 				}
 				Some(Frame::Block(_)) if self.recovering() => self.pop_unclosed(start)?,
-				_ => return self.fail(start, start + 1, Code::UnexpectedClose, Some(&closed())),
+				_ => return Err(unopened(self)),
 			}
 		}
 	}
@@ -895,15 +944,11 @@ impl<'a> Walker<'a> {
 			Some((head, rest)) => match Directive::of(head) {
 				Some(kind) => {
 					let len = rest.find('|').unwrap_or(rest.len());
-					if len == 0 {
-						return self.fail(
-							start,
-							start + name.len() as u32,
-							Code::Expected,
-							Some("a directive name"),
-						);
-					}
 					let arg_start = start + head.len() as u32 + 1;
+					// Svelte reads the value before it misses the name; under recovery the value is not read
+					if len == 0 && self.recovering() {
+						return self.fail(start, arg_start, Code::DirectiveMissingName, &[name]);
+					}
 					Some((kind, &rest[..len], arg_start, &rest[len..]))
 				}
 				None => None,
@@ -915,7 +960,7 @@ impl<'a> Walker<'a> {
 		let has_value = self.eat("=");
 		if !has_value && self.char().is_some_and(|c| c == '"' || c == '\'') {
 			let at = self.at;
-			return self.fail(at, at, Code::Expected, Some("="));
+			return self.fail(at, at, Code::ExpectedToken, &["="]);
 		}
 		if has_value {
 			self.space();
@@ -933,8 +978,7 @@ impl<'a> Walker<'a> {
 			let node = self.attribute_node(name_id, value, start, end);
 			return Ok(Some((node, Some((Once::Attribute, name_id)))));
 		};
-		let name = self.intern(arg);
-		let entry = if kind == Directive::Let {
+		let entry = if kind == Directive::Let && !arg.is_empty() {
 			JsEntry::Pattern
 		} else {
 			JsEntry::Expression
@@ -947,6 +991,10 @@ impl<'a> Walker<'a> {
 		if has_value {
 			end = self.at;
 		}
+		if arg.is_empty() {
+			return self.fail(start, arg_start, Code::DirectiveMissingName, &[name]);
+		}
+		let name = self.intern(arg);
 		// a directive other than `style:` holds the one expression of its value
 		let mut expression = None;
 		if kind != Directive::Style {
@@ -959,7 +1007,7 @@ impl<'a> Walker<'a> {
 						Some((_, Some(expression))) => Some(expression),
 						Some((chunk, None)) => {
 							let node = *self.tree().node(chunk);
-							return self.fail(node.start, node.end, Code::Expected, Some("an expression, not text"));
+							return self.fail(node.start, node.start, Code::DirectiveInvalidValue, &[]);
 						}
 						None => None,
 					}
@@ -1033,10 +1081,10 @@ impl<'a> Walker<'a> {
 			Some(q) => Done::Quote(q),
 			None => Done::Bare,
 		};
-		let chunks = self.sequence(done, "an attribute value", entry)?;
+		let chunks = self.sequence(done, "in attribute value", entry)?;
 		if chunks.is_empty() && quote.is_none() {
 			let at = self.at;
-			return self.fail(at, at, Code::Expected, Some("an attribute value"));
+			return self.fail(at, at, Code::ExpectedAttributeValue, &[]);
 		}
 		if quote.is_some() && self.char() == quote {
 			self.at += 1;
@@ -1057,7 +1105,7 @@ impl<'a> Walker<'a> {
 		loop {
 			if self.at >= self.len() {
 				let len = self.len();
-				self.report_at(len, len, Code::UnexpectedEof, None)?;
+				self.report_at(len, len, Code::UnexpectedEof, &[])?;
 				let at = self.at;
 				self.flush_text(chunk_start, at, &mut chunks);
 				return Ok(chunks);
@@ -1081,24 +1129,24 @@ impl<'a> Walker<'a> {
 				let start = self.at;
 				// one expression here, unless the open of something else reads further
 				if self.opens_reach(start) > start + 1 {
-					return self.fail(
-						start,
-						start + 1,
-						Code::Placement,
-						Some(&format!("A block or tag in {place}")),
-					);
+					return Err(self.not_an_expression(start, place));
 				}
 				self.flush_text(chunk_start, start, &mut chunks);
 				self.at = start + 1;
 				self.space();
 				if self.matches("/>") || self.matches(">") {
-					let at = self.at;
-					return self.fail(at, at, Code::Expected, Some("}"));
+					return Err(self.cut_short(done, Code::UnexpectedToken));
 				}
-				let roots = self.js(entry, "}")?;
+				let roots = match self.js(entry, "}") {
+					Ok(roots) => roots,
+					Err(error) => return Err(self.cut_by_tag_end(done, error)),
+				};
 				let expression = self.first(roots);
 				self.space();
-				self.expect("}")?;
+				if !self.eat("}") {
+					let error = self.cut_short(done, Code::ExpectedToken);
+					self.report(error)?;
+				}
 				let end = self.at;
 				let tag = self.ast().add(NodeKind::ExpressionTag { expression }, start, end);
 				chunks.push(tag);
@@ -1106,6 +1154,51 @@ impl<'a> Walker<'a> {
 				continue;
 			}
 			self.at += self.char().map_or(1, |c| c.len_utf8() as u32);
+		}
+	}
+
+	/// A block or tag at `start` where only an expression can stand, `place` saying where: Svelte
+	/// tells one by the sign right after its `{`, and reads anything else as an expression.
+	#[cold]
+	fn not_an_expression(&mut self, start: u32, place: &str) -> Box<SyntaxError> {
+		let src = self.src;
+		let rest = &src[start as usize + 1..];
+		let code = match rest.as_bytes().first() {
+			Some(b'#') => Code::BlockInvalidPlacement,
+			Some(b'@') => Code::TagInvalidPlacement,
+			_ => {
+				let otherwise = self.error(start, start, Code::TagInvalidPlacement, &["", place]);
+				return self.expression_error(start + 1, otherwise);
+			}
+		};
+		let word = &rest[1..];
+		let word = &word[..word.find(|c: char| !c.is_ascii_lowercase()).unwrap_or(word.len())];
+		self.error(start, start, code, &[word, place])
+	}
+
+	/// What stands at the cursor where an expression should start or close: where `/>` cuts an
+	/// attribute's value short, Svelte expects the value's end at its `>`; anywhere else it is
+	/// `otherwise`, an expected `}` or a token no expression starts with.
+	#[cold]
+	fn cut_short(&mut self, done: Done, otherwise: Code) -> Box<SyntaxError> {
+		let at = self.at;
+		match done.end() {
+			Some(end) if self.matches("/>") => self.error(at + 1, at + 1, Code::ExpectedToken, &[end]),
+			_ if otherwise == Code::ExpectedToken => self.error(at, at, otherwise, &["}"]),
+			_ => self.error(at, at, otherwise, &[]),
+		}
+	}
+
+	/// The error of an expression in an attribute value that `/>` cut short: Svelte expects the
+	/// value's end at its `>`.
+	#[cold]
+	fn cut_by_tag_end(&mut self, done: Done, error: Box<SyntaxError>) -> Box<SyntaxError> {
+		let at = error.pos as usize;
+		match done.end() {
+			Some(end) if at > 0 && self.src.get(at - 1..at + 1) == Some("/>") => {
+				self.error(error.pos, error.pos, Code::ExpectedToken, &[end])
+			}
+			_ => error,
 		}
 	}
 
@@ -1130,17 +1223,11 @@ impl<'a> Walker<'a> {
 		{
 			self.at = whole;
 			self.keyword = mark.word;
-			let node = self.tag(mark.construct, start)?;
+			let node = self.tag(mark.construct, start);
 			if mark.construct.in_content() {
-				let at = self.at;
-				return self.fail(
-					start,
-					at,
-					Code::Placement,
-					Some(&format!("{} among attributes", mark.construct.display())),
-				);
+				return self.fail(start, start, Code::AttributeEmptyShorthand, &[]);
 			}
-			return Ok(Some((node, None)));
+			return Ok(Some((node?, None)));
 		}
 		if self.recovering() && (whole > shorthand_end || reached > shorthand_end) {
 			// under recovery a block among the attributes ends them
@@ -1150,15 +1237,14 @@ impl<'a> Walker<'a> {
 		self.at += 1;
 		self.space();
 		if self.matches("/>") || self.matches(">") {
-			let at = self.at;
-			return self.fail(at, at, Code::Expected, Some("}"));
+			return self.fail(start, start, Code::AttributeEmptyShorthand, &[]);
 		}
 		let id_start = self.at;
-		let id = self.identifier()?;
+		let id = self.identifier_or(start, Code::AttributeEmptyShorthand)?;
 		let id_end = self.at;
 		let name = &self.src[id_start as usize..id_end as usize];
 		if reserved(name) {
-			return self.fail(id_start, id_end, Code::ReservedWord, Some(name));
+			return self.fail(id_start, id_start, Code::UnexpectedReservedWord, &[name]);
 		}
 		self.space();
 		self.expect("}")?;

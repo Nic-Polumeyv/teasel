@@ -1,6 +1,6 @@
 import type { Comment, Node, Program } from 'estree';
 import { decode, PARENT, REFERENCE, SCOPE } from './decode.ts';
-import type { Parsed, Recovered, Reference, Scope } from './types.ts';
+import { NESTING_DEPTH, type Parsed, type Recovered, type Reference, type Scope } from './types.ts';
 import { flags, MODULE, OFFERED, OFFERED_CSS, type CssOptions, type Options } from './options.ts';
 import { engine } from '#engine';
 import { svelte as own } from './children.ts';
@@ -44,7 +44,7 @@ function read<T>(text: string, word: number, language: number): Parsed<T> {
 	} catch (thrown) {
 		// a tree deeper than the caller's stack has room for overflowed the decoder, or the WebAssembly engine
 		if (!(thrown instanceof RangeError)) throw thrown;
-		error = { code: 'nesting_depth', args: [], pos: 0, end: 0 };
+		error = { code: 'js_parse_error', args: [NESTING_DEPTH], pos: 0, end: 0 };
 	}
 	throw Object.assign(new SyntaxError(error.args.reduce((text: string, arg) => `${text} '${arg}'`, error.code)), error);
 }

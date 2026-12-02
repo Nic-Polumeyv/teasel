@@ -3,7 +3,7 @@
 
 use super::Walker;
 use crate::ast::{List, NodeId, NodeKind};
-use crate::error::Code;
+use crate::error::{Code, SyntaxError};
 use crate::parser::scan::{find, find_pair, is_space};
 use crate::parser::unicode::{is_id_continue, is_id_start};
 use crate::parser::{Entry as JsEntry, Options, Result};
@@ -122,6 +122,30 @@ impl<'a> Walker<'a> {
 		None
 	}
 
+	/// What reading the expression at `at` strictly says of it, `says` seeing the nodes before
+	/// they are taken back with the cursor.
+	#[cold]
+	pub(super) fn probe<T>(&mut self, at: u32, stop: &str, says: impl FnOnce(&Self, Result<List>) -> T) -> T {
+		let (back, comments, mark) = (self.at, self.tree().comments.len(), self.tree().mark());
+		let options = self.options;
+		self.options = options.without(Options::ERROR_RECOVERY);
+		self.at = at;
+		let read = self.js(JsEntry::Expression, stop);
+		self.options = options;
+		let said = says(self, read);
+		self.at = back;
+		self.ast().comments.truncate(comments);
+		self.ast().truncate(mark);
+		said
+	}
+
+	/// The error of the expression at `at`, which Svelte reads where the walker reads something
+	/// of its own; `otherwise` when it is one after all.
+	#[cold]
+	pub(super) fn expression_error(&mut self, at: u32, otherwise: Box<SyntaxError>) -> Box<SyntaxError> {
+		self.probe(at, "}", |_, read| read.err()).unwrap_or(otherwise)
+	}
+
 	/// The JavaScript at the cursor, read by the parser into the same tree; the
 	/// cursor moves past it.
 	pub(super) fn js(&mut self, entry: JsEntry, stop: &str) -> Result<List> {
@@ -174,12 +198,17 @@ impl<'a> Walker<'a> {
 
 	/// An identifier the walker reads itself, as a node.
 	pub(super) fn identifier(&mut self) -> Result<NodeId> {
+		self.identifier_or(self.at, Code::ExpectedIdentifier)
+	}
+
+	/// An identifier, or `missing` at `at` when none stands at the cursor.
+	pub(super) fn identifier_or(&mut self, at: u32, missing: Code) -> Result<NodeId> {
 		let start = self.at;
 		match self.char() {
 			Some(c) if is_id_start(c) => self.at += c.len_utf8() as u32,
 			_ => {
 				// under recovery an empty identifier stands where one was expected
-				self.report_at(start, start, Code::Expected, Some("an identifier"))?;
+				self.report_at(at, at, missing, &[])?;
 				return Ok(self.placeholder(start, start));
 			}
 		}
@@ -192,7 +221,7 @@ impl<'a> Walker<'a> {
 		let end = self.at;
 		let word = &self.src[start as usize..end as usize];
 		if reserved(word) || (self.options.has(Options::MODULE) && word == "await") {
-			self.report_at(start, end, Code::ReservedWord, Some(word))?;
+			self.report_at(start, start, Code::UnexpectedReservedWord, &[word])?;
 		}
 		let name = self.intern(word);
 		Ok(self.ast().add(NodeKind::Identifier { name }, start, end))
@@ -205,7 +234,29 @@ impl<'a> Walker<'a> {
 	}
 
 	pub(super) fn pattern(&mut self, stop: &str) -> Result<NodeId> {
-		let roots = self.js(JsEntry::Pattern, stop)?;
-		Ok(self.first(roots))
+		let start = self.at;
+		match self.js(JsEntry::Pattern, stop) {
+			Ok(roots) => Ok(self.first(roots)),
+			Err(error) => Err(self.pattern_error(start, error)),
+		}
+	}
+
+	/// What Svelte says of what stands at `start` for a pattern, before any of its JavaScript is
+	/// read: a reserved word, or something no pattern starts with.
+	#[cold]
+	fn pattern_error(&mut self, start: u32, error: Box<SyntaxError>) -> Box<SyntaxError> {
+		let src = self.src;
+		let rest = &src[start as usize..];
+		match rest.chars().next() {
+			Some(c) if is_id_start(c) => {
+				let word = &rest[..rest.find(|c: char| !is_id_continue(c)).unwrap_or(rest.len())];
+				if reserved(word) || word == "await" {
+					return self.error(start, start, Code::UnexpectedReservedWord, &[word]);
+				}
+				error
+			}
+			Some('{' | '[') => error,
+			_ => self.error(start, start, Code::ExpectedPattern, &[]),
+		}
 	}
 }
