@@ -232,6 +232,10 @@ fn hashbang() {
 #[test]
 fn numbers() {
 	assert_eq!(number("42"), 42.0);
+	assert_eq!(number("9007199254740993"), 9007199254740992.0);
+	assert_eq!(number("999999999999999999"), 1e18);
+	assert_eq!(number("9223372036854775807"), 9223372036854775808.0);
+	assert_eq!(number("18446744073709551616"), 18446744073709551616.0);
 	assert_eq!(number("2.75"), 2.75);
 	assert_eq!(number(".5"), 0.5);
 	assert_eq!(number("5."), 5.0);

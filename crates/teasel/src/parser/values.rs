@@ -330,6 +330,12 @@ pub(crate) fn number(text: &str) -> f64 {
 		if bytes.iter().all(|b| (b'0'..=b'7').contains(b)) {
 			return binary::<3>(bytes);
 		}
+	} else if bytes.len() <= 18 {
+		// tried: the float parser for these too, about 130 instructions more a number
+		let integer = bytes.iter().try_fold(0i64, |value, &b| b.is_ascii_digit().then(|| value * 10 + (b - b'0') as i64));
+		if let Some(value) = integer {
+			return value as f64;
+		}
 	}
 	if text.contains('_') {
 		let plain: String = text.chars().filter(|c| *c != '_').collect();
