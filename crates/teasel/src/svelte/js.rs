@@ -98,8 +98,8 @@ pub(crate) fn tag_carries(src: &str, name: &str, wanted: &[(&str, Option<&str>)]
 
 /// A word that cannot name a binding.
 pub(crate) fn reserved(word: &str) -> bool {
-	use crate::parser::word::{ENUM, KEYWORD, STRICT, flags};
-	flags(word) & (KEYWORD | STRICT | ENUM) != 0
+	use crate::parser::word::{ARGUMENTS, ENUM, EVAL, KEYWORD, STRICT, flags};
+	flags(word) & (KEYWORD | STRICT | ENUM | EVAL | ARGUMENTS) != 0
 }
 
 impl<'a> Walker<'a> {
