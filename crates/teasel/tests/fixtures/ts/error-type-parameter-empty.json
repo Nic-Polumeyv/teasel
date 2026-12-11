@@ -1,15 +1,11 @@
 {
 	"node": null,
-	"errors": [
-		{
-			"code": "js_parse_error",
-			"args": [
-				"Type parameter list cannot be empty"
-			],
-			"pos": 12,
-			"end": 12,
-			"line": 1,
-			"column": 12
-		}
-	]
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"Type parameter list cannot be empty"
+		],
+		"pos": 12,
+		"end": 12
+	}
 }

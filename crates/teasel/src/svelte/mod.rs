@@ -212,20 +212,13 @@ impl<'a> Walker<'a> {
 		self.options.has(Options::ERROR_RECOVERY)
 	}
 
-	/// Under recovery the error is recorded on the tree and reading goes on; otherwise it ends
-	/// the parse.
-	fn report(&mut self, error: Box<SyntaxError>) -> Result<()> {
-		if self.recovering() {
-			self.ast().errors.push(*error);
-			Ok(())
-		} else {
-			Err(error)
-		}
+	/// Under recovery reading goes on past an error; otherwise `error` ends the parse.
+	fn report(&mut self, error: impl FnOnce(&mut Self) -> Box<SyntaxError>) -> Result<()> {
+		if self.recovering() { Ok(()) } else { Err(error(self)) }
 	}
 
 	fn report_at(&mut self, pos: u32, end: u32, code: Code, args: &[&str]) -> Result<()> {
-		let error = self.error(pos, end, code, args);
-		self.report(error)
+		self.report(|walker| walker.error(pos, end, code, args))
 	}
 
 	fn fail<T>(&mut self, pos: u32, end: u32, code: Code, args: &[&str]) -> Result<T> {
@@ -307,7 +300,7 @@ impl<'a> Walker<'a> {
 				Ok(())
 			};
 			if let Err(error) = result {
-				self.report(error)?;
+				self.report(|_| error)?;
 				// whatever could not be read, something is
 				if self.at == before {
 					self.at += self.char().map_or(1, |c| c.len_utf8() as u32);
@@ -318,9 +311,6 @@ impl<'a> Walker<'a> {
 			// under recovery, what is open ends with the source
 			self.pop_unclosed(len)?;
 		}
-		let errors = &mut self.ast().errors;
-		errors.sort_by_key(|error| error.pos);
-		errors.dedup_by(|a, b| a.pos == b.pos && a.code == b.code);
 		let Some(Frame::Root {
 			nodes,
 			instance,
@@ -376,7 +366,7 @@ impl<'a> Walker<'a> {
 				self.close_top(at);
 			}
 			Frame::Block(open) => {
-				let (start, elseif) = (open.start, open.elseif);
+				let (start, elseif) = (open.unclosed(self.tree()), open.elseif);
 				self.report_at(start, start + 1, Code::BlockUnclosed, &[])?;
 				self.pop_block(at);
 				if elseif {

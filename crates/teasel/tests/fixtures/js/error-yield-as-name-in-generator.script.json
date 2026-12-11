@@ -1,15 +1,11 @@
 {
 	"node": null,
-	"errors": [
-		{
-			"code": "js_parse_error",
-			"args": [
-				"Cannot use 'yield' as identifier inside a generator"
-			],
-			"pos": 20,
-			"end": 20,
-			"line": 1,
-			"column": 20
-		}
-	]
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"Cannot use 'yield' as identifier inside a generator"
+		],
+		"pos": 20,
+		"end": 20
+	}
 }

@@ -1,15 +1,11 @@
 {
 	"node": null,
-	"errors": [
-		{
-			"code": "js_parse_error",
-			"args": [
-				"An accessor cannot have type parameters"
-			],
-			"pos": 8,
-			"end": 8,
-			"line": 1,
-			"column": 8
-		}
-	]
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"An accessor cannot have type parameters"
+		],
+		"pos": 8,
+		"end": 8
+	}
 }

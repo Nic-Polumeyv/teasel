@@ -141,7 +141,7 @@ async function main() {
 	let styleBytes = 0;
 	for (const text of unique) {
 		const svelteOk = accepts(() => internal(text));
-		const teaselOk = accepts(() => parse(text, { comments: true }));
+		const teaselOk = parse(text, { comments: true }).node !== null;
 		if (!svelteOk) svelteRejected++;
 		if (!teaselOk) teaselRejected++;
 		if (!svelteOk || !teaselOk) continue;
@@ -168,8 +168,8 @@ async function main() {
 	}
 	if (docs.length === 0) throw new Error('no file both parsers accept');
 	// the pieces cut out may not stand alone: a script whose exports name template bindings, a template whose TypeScript lost its script
-	const scriptsOk = scripts.filter(([text, typescript]) => accepts(() => parseModule(text, { comments: true, typescript })));
-	const templatesOk = templates.filter(([text, typescript]) => accepts(() => parse(text, { comments: true, typescript })));
+	const scriptsOk = scripts.filter(([text, typescript]) => parseModule(text, { comments: true, typescript }).node !== null);
+	const templatesOk = templates.filter(([text, typescript]) => parse(text, { comments: true, typescript }).node !== null);
 
 	const time = (job: Job, inputs: Input[]) =>
 		new Promise<Answer>((resolve, reject) => {

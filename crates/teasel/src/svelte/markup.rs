@@ -871,8 +871,7 @@ impl<'a> Walker<'a> {
 			)
 		};
 		if self.recovering() && !opens(self) {
-			let error = unopened(self);
-			return self.report(error);
+			return Ok(());
 		}
 		loop {
 			match self.frames.last() {
@@ -884,8 +883,7 @@ impl<'a> Walker<'a> {
 						return Ok(());
 					}
 					if *ty != ElementType::RegularElement {
-						let error = unopened(self);
-						self.report(error)?;
+						self.report(unopened)?;
 					}
 					// the browser closes it here
 					self.close_top(start);
@@ -1127,9 +1125,8 @@ impl<'a> Walker<'a> {
 			}
 			if self.byte() == Some(b'{') {
 				let start = self.at;
-				// one expression here, unless the open of something else reads further
-				if self.opens_reach(start) > start + 1 {
-					return Err(self.not_an_expression(start, place));
+				if let Some(&sign @ (b'#' | b'@')) = self.src.as_bytes().get(start as usize + 1) {
+					return Err(self.not_an_expression(start, sign, place));
 				}
 				self.flush_text(chunk_start, start, &mut chunks);
 				self.at = start + 1;
@@ -1144,8 +1141,7 @@ impl<'a> Walker<'a> {
 				let expression = self.first(roots);
 				self.space();
 				if !self.eat("}") {
-					let error = self.cut_short(done, Code::ExpectedToken);
-					self.report(error)?;
+					self.report(|walker| walker.cut_short(done, Code::ExpectedToken))?;
 				}
 				let end = self.at;
 				let tag = self.ast().add(NodeKind::ExpressionTag { expression }, start, end);
@@ -1157,22 +1153,14 @@ impl<'a> Walker<'a> {
 		}
 	}
 
-	/// A block or tag at `start` where only an expression can stand, `place` saying where: Svelte
-	/// tells one by the sign right after its `{`, and reads anything else as an expression.
+	/// A block or tag at `start`, told by its `sign`, where only an expression can stand, `place`
+	/// saying where.
 	#[cold]
-	fn not_an_expression(&mut self, start: u32, place: &str) -> Box<SyntaxError> {
+	fn not_an_expression(&mut self, start: u32, sign: u8, place: &str) -> Box<SyntaxError> {
 		let src = self.src;
-		let rest = &src[start as usize + 1..];
-		let code = match rest.as_bytes().first() {
-			Some(b'#') => Code::BlockInvalidPlacement,
-			Some(b'@') => Code::TagInvalidPlacement,
-			_ => {
-				let otherwise = self.error(start, start, Code::TagInvalidPlacement, &["", place]);
-				return self.expression_error(start + 1, otherwise);
-			}
-		};
-		let word = &rest[1..];
+		let word = &src[start as usize + 2..];
 		let word = &word[..word.find(|c: char| !c.is_ascii_lowercase()).unwrap_or(word.len())];
+		let code = if sign == b'#' { Code::BlockInvalidPlacement } else { Code::TagInvalidPlacement };
 		self.error(start, start, code, &[word, place])
 	}
 

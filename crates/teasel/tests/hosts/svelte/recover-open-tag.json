@@ -115,28 +115,6 @@
 		}
 	},
 	"comments": [],
-	"errors": [
-		{
-			"code": "expected_token",
-			"args": [
-				">"
-			],
-			"pos": 23,
-			"end": 23,
-			"line": 3,
-			"column": 0
-		},
-		{
-			"code": "expected_token",
-			"args": [
-				">"
-			],
-			"pos": 45,
-			"end": 45,
-			"line": 6,
-			"column": 0
-		}
-	],
 	"scopes": [
 		{
 			"kind": "module",

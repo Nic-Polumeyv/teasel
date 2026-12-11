@@ -62,26 +62,6 @@
 		}
 	},
 	"comments": [],
-	"errors": [
-		{
-			"code": "js_parse_error",
-			"args": [
-				"Unexpected token"
-			],
-			"pos": 27,
-			"end": 27,
-			"line": 1,
-			"column": 27
-		},
-		{
-			"code": "svelte_component_invalid_this",
-			"args": [],
-			"pos": 51,
-			"end": 51,
-			"line": 2,
-			"column": 18
-		}
-	],
 	"scopes": [
 		{
 			"kind": "module",

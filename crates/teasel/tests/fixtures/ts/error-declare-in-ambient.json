@@ -1,15 +1,11 @@
 {
 	"node": null,
-	"errors": [
-		{
-			"code": "js_parse_error",
-			"args": [
-				"A 'declare' modifier cannot be used in an already ambient context"
-			],
-			"pos": 22,
-			"end": 22,
-			"line": 1,
-			"column": 22
-		}
-	]
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"A 'declare' modifier cannot be used in an already ambient context"
+		],
+		"pos": 22,
+		"end": 22
+	}
 }

@@ -1,15 +1,11 @@
 {
 	"node": null,
-	"errors": [
-		{
-			"code": "js_parse_error",
-			"args": [
-				"'static' modifier cannot appear on a constructor declaration"
-			],
-			"pos": 10,
-			"end": 10,
-			"line": 1,
-			"column": 10
-		}
-	]
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"'static' modifier cannot appear on a constructor declaration"
+		],
+		"pos": 10,
+		"end": 10
+	}
 }

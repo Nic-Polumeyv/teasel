@@ -1,13 +1,9 @@
 {
 	"node": null,
-	"errors": [
-		{
-			"code": "render_tag_invalid_expression",
-			"args": [],
-			"pos": 39,
-			"end": 40,
-			"line": 3,
-			"column": 9
-		}
-	]
+	"error": {
+		"code": "render_tag_invalid_expression",
+		"args": [],
+		"pos": 39,
+		"end": 40
+	}
 }
