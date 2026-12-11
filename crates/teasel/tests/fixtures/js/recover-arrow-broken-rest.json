@@ -41,48 +41,6 @@
 		"sourceType": "module"
 	},
 	"comments": [],
-	"errors": [
-		{
-			"code": 0,
-			"args": [],
-			"pos": 4,
-			"end": 5,
-			"line": 1,
-			"column": 4
-		},
-		{
-			"code": 0,
-			"args": [],
-			"pos": 15,
-			"end": 16,
-			"line": 1,
-			"column": 15
-		},
-		{
-			"code": 0,
-			"args": [],
-			"pos": 23,
-			"end": 24,
-			"line": 2,
-			"column": 5
-		},
-		{
-			"code": 0,
-			"args": [],
-			"pos": 46,
-			"end": 47,
-			"line": 3,
-			"column": 11
-		},
-		{
-			"code": 0,
-			"args": [],
-			"pos": 66,
-			"end": 67,
-			"line": 3,
-			"column": 31
-		}
-	],
 	"scopes": [
 		{
 			"kind": "module",

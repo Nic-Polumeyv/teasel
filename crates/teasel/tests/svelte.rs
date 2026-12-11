@@ -2,7 +2,7 @@
 //! beside it as `NAME.json`: the tree with comments and scopes, the error when it has one; a name
 //! says what else is on: `erase`, or `recover` for `errorRecovery`. Svelte's own tests, every
 //! `.svelte` file under `packages/svelte/tests` of the repository cloned next to this file as in
-//! ci.yml, the whole answer of each under five option sets, errors included, pinned as a hash in
+//! ci.yml, the whole answer of each under five option sets, its error included, pinned as a hash in
 //! `svelte.hashes`; without the clone that test is skipped. Then the rules a component is read by,
 //! one construct at a time. `UPDATE=1` rewrites the pins once a change is meant.
 
@@ -182,13 +182,13 @@ fn unfinished_input() {
 	let first = parse("<a on:x={)}/>", false);
 	assert!(first.contains("\"node\":null"), "{first}");
 	assert!(
-		first.contains(&format!("\"code\":{},", Code::UnexpectedToken as u32)),
+		first.contains(&format!(r#""code":"js_parse_error","args":["{}"]"#, Code::UnexpectedToken.sentence().unwrap())),
 		"{first}"
 	);
 	let elements = format!("{}x{}", "<a>".repeat(40_000), "</a>".repeat(40_000));
 	let blocks = format!("{}{}", "{#if a}".repeat(40_000), "{/if}".repeat(40_000));
 	for deep in [elements, blocks] {
-		assert!(parse(&deep, false).contains(&format!("\"code\":{},", Code::NestingDepth as u8)));
+		assert!(parse(&deep, false).contains(&format!(r#""args":["{}"]"#, Code::NestingDepth.sentence().unwrap())));
 	}
 }
 
@@ -197,8 +197,8 @@ fn unfinished_input() {
 #[test]
 fn raw_text_ends_at_its_closing_tag() {
 	let parse = |source: &str| svelte(source, Options::MODULE);
-	let unclosed = format!(r#""code":{},"args":["script"]"#, Code::ElementUnclosed as u8);
-	let unended = format!(r#""code":{},"args":["</script>"]"#, Code::ExpectedToken as u8);
+	let unclosed = format!(r#""code":"{}","args":["script"]"#, Code::ElementUnclosed.name());
+	let unended = format!(r#""code":"{}","args":["</script>"]"#, Code::ExpectedToken.name());
 	for pad in 0..9 {
 		let pad = " ".repeat(pad);
 		for body in [
@@ -264,12 +264,21 @@ fn raw_text_ends_at_its_closing_tag() {
 fn a_component_error_is_sveltes() {
 	for (source, code, args, pos, end) in [
 		("<div a a>", Code::AttributeDuplicate, "", 7, 8),
+		("{#await p}{:then(a)}{/await}", Code::ExpectedWhitespace, "", 16, 16),
+		("{#await p then(a)}{/await}", Code::ExpectedWhitespace, "", 14, 14),
+		("{#each xs asitem}{/each}", Code::ExpectedWhitespace, "", 12, 12),
+		("{#await p}{:then }{/await}", Code::ExpectedPattern, "", 17, 17),
+		("{#await p then (a)}{/await}", Code::ExpectedPattern, "", 15, 15),
+		("{#snippet eval()}{/snippet}", Code::UnexpectedReservedWord, r#""eval""#, 10, 10),
+		("{#each a as b, eval}{/each}", Code::UnexpectedReservedWord, r#""eval""#, 15, 15),
+		("<div {arguments}></div>", Code::UnexpectedReservedWord, r#""arguments""#, 6, 6),
 		("<div {}>", Code::AttributeEmptyShorthand, "", 5, 5),
 		("{#if x}{:else}{:else}{/if}", Code::BlockDuplicateClause, r#""{:else}""#, 15, 15),
 		("{:else}", Code::BlockInvalidContinuationPlacement, "", 1, 1),
 		("{#if x}{:elseif y}{/if}", Code::BlockInvalidElseif, "", 8, 8),
 		(r#"<div a="{#if x}">"#, Code::BlockInvalidPlacement, r#""if","in attribute value""#, 8, 8),
 		("{#if x}", Code::BlockUnclosed, "", 0, 1),
+		("{#if x}{:else if y}{:else}", Code::BlockUnclosed, "", 7, 8),
 		("<Comp>", Code::BlockUnclosed, "", 0, 1),
 		("{/if}", Code::BlockUnexpectedClose, "", 1, 1),
 		("{@const a = 1, b = 2}", Code::ConstTagInvalidExpression, "", 12, 20),
@@ -294,6 +303,8 @@ fn a_component_error_is_sveltes() {
 		("{#if x}{:then}{/if}", Code::ExpectedToken, r#""{:else} or {:else if}""#, 8, 8),
 		("<div a={b />", Code::ExpectedToken, r#""}""#, 11, 11),
 		("{#if}", Code::ExpectedWhitespace, "", 4, 4),
+		("{#each x as[a]}{/each}", Code::ExpectedWhitespace, "", 11, 11),
+		("{#await x then{a}}{/await}", Code::ExpectedWhitespace, "", 14, 14),
 		("{@render x.y}", Code::RenderTagInvalidExpression, "", 9, 12),
 		("<script></script><script></script>", Code::ScriptDuplicate, "", 17, 17),
 		("<script module=x></script>", Code::ScriptInvalidAttributeValue, r#""module""#, 8, 16),
@@ -324,8 +335,8 @@ fn a_component_error_is_sveltes() {
 		let answer = svelte(source, Options::MODULE);
 		assert!(
 			answer.contains(&format!(
-				r#""code":{},"args":[{args}],"pos":{pos},"end":{end},"#,
-				code as u8
+				r#""code":"{}","args":[{args}],"pos":{pos},"end":{end}}}"#,
+				code.name()
 			)),
 			"{source}: {answer}"
 		);
@@ -338,8 +349,8 @@ fn a_block_without_branches_takes_none() {
 	let answer = svelte("{#key items}x{:else}y{/key}", Options::MODULE);
 	assert!(
 		answer.contains(&format!(
-			r#""code":{},"args":[],"pos":14,"#,
-			Code::BlockInvalidContinuationPlacement as u8
+			r#""code":"{}","args":[],"pos":14,"#,
+			Code::BlockInvalidContinuationPlacement.name()
 		)),
 		"{answer}"
 	);
@@ -368,7 +379,7 @@ fn a_marker_read_halfway_is_another_word() {
 	] {
 		let answer = parse(text);
 		assert!(
-			answer.contains(&format!(r#""code":{},"args":[{args}]"#, code as u8)),
+			answer.contains(&format!(r#""code":"{}","args":[{args}]"#, code.name())),
 			"{text}: {answer}"
 		);
 	}
@@ -385,8 +396,8 @@ fn markers_stand_where_they_may() {
 	let answer = svelte("<textarea>{#if a}b{/if}</textarea>", Options::MODULE);
 	assert!(
 		answer.contains(&format!(
-			r#""code":{},"args":["if","inside <textarea>"]"#,
-			Code::BlockInvalidPlacement as u8
+			r#""code":"{}","args":["if","inside <textarea>"]"#,
+			Code::BlockInvalidPlacement.name()
 		)),
 		"{answer}"
 	);
@@ -405,7 +416,7 @@ fn a_reserved_prefix_needs_a_rule() {
 	);
 	let answer = parse("<svelte:foo></svelte:foo>");
 	assert!(
-		answer.contains(&format!(r#""code":{},"args":["svelte:head, "#, Code::SvelteMetaInvalidTag as u8)),
+		answer.contains(&format!(r#""code":"{}","args":["svelte:head, "#, Code::SvelteMetaInvalidTag.name())),
 		"{answer}"
 	);
 }
@@ -454,13 +465,12 @@ fn the_first_chunk_of_this_names_a_dynamic_element() {
 		scoped.contains("\"binding\":0,") && !scoped.contains("\"binding\":1,"),
 		"{scoped}"
 	);
-	// but they are read: an error in one is the component's, and under recovery is listed
+	// but they are read: an error in one is the component's, and recovery keeps the tag
 	let broken = "<svelte:element this=\"h{b +}\" />";
 	assert!(svelte(broken, Options::MODULE).starts_with("{\"node\":null,"));
 	let recovered = svelte(broken, Options::MODULE | Options::ERROR_RECOVERY);
 	assert!(
-		recovered.contains(r#""tag":{"type":"Literal","start":22,"end":23,"value":"h","raw":"h"}"#)
-			&& recovered.contains("\"errors\":[{\"code\":0,"),
+		recovered.contains(r#""tag":{"type":"Literal","start":22,"end":23,"value":"h","raw":"h"}"#),
 		"{recovered}"
 	);
 	for source in [
@@ -491,7 +501,7 @@ fn an_unread_field_is_null_or_absent() {
 fn svelte_rules() {
 	let parse = |text: &str| svelte(text, Options::MODULE | Options::SCOPES);
 	let code =
-		|answer: &str, code: Code, args: &str| answer.contains(&format!(r#""code":{},"args":[{args}]"#, code as u8));
+		|answer: &str, code: Code, args: &str| answer.contains(&format!(r#""code":"{}","args":[{args}]"#, code.name()));
 	let answer = parse("<br><!DOCTYPE html><div></div>");
 	assert!(
 		!answer.contains("\"code\"") && answer.matches("\"type\":\"RegularElement\"").count() == 3,
@@ -559,18 +569,15 @@ fn a_repeating_branch_is_listed() {
 		let answer = parse(source, false);
 		assert!(
 			answer.contains(&format!(
-				r#""code":{},"args":["{{:else}}"]"#,
-				Code::BlockDuplicateClause as u8
+				r#""code":"{}","args":["{{:else}}"]"#,
+				Code::BlockDuplicateClause.name()
 			)),
 			"{answer}"
 		);
 	}
 	let answer = parse("{#if a}1{:else if b}2", true);
 	assert!(
-		answer
-			.matches(&format!(r#""code":{},"args":[]"#, Code::BlockUnclosed as u8))
-			.count() == 1
-			&& answer.contains(r#""branches":[{"type":"ElseIf","start":8,"end":21,"#),
+		answer.contains(r#""branches":[{"type":"ElseIf","start":8,"end":21,"#),
 		"{answer}"
 	);
 	// a head that cannot be read leaves what follows it in the body still open
@@ -594,7 +601,7 @@ fn a_repeating_branch_is_listed() {
 	);
 	let answer = parse(&deep, true);
 	assert!(
-		answer.contains(&format!("\"code\":{}", Code::NestingDepth as u8)) && answer.contains("KEEP"),
+		!answer.contains("\"type\":\"ElseIf\"") && answer.contains(r#""raw":"KEEP","data":"KEEP"}]},"branches":[],"#),
 		"{answer}"
 	);
 	// a chain's length is no depth

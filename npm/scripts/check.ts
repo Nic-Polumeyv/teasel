@@ -8,7 +8,6 @@ import { load } from '../dist/engine/addon.js';
 import { engine as native } from '../dist/engine/node.js';
 import { compile } from '../dist/engine/wasm.js';
 import { decode, LINKED, REFERENCE, SCOPE } from '../dist/decode.js';
-import { CODES } from '../dist/types.js';
 import type { Engine } from '../dist/types.js';
 import { flags, type Flags as Options } from '../dist/options.js';
 import { target } from './target.ts';
@@ -67,18 +66,6 @@ const header = (language: number, on: number) => `${language} ${on}`;
 
 // JSON has no RegExp or BigInt, so the writer spells a regular expression's or a BigInt's value null
 const as_json = (_: string, value: unknown) => (value instanceof RegExp || typeof value === 'bigint' ? null : value);
-
-// the binary reports an error as the engine holds it, a code's byte with its arguments and its end; the package as Svelte raises it
-const STRINGS = String.raw`\[(?:"(?:[^"\\]|\\.)*"(?:,"(?:[^"\\]|\\.)*")*)?\]`;
-const ERROR = new RegExp(String.raw`\{"code":(\d+),"args":(${STRINGS}),"pos":(\d+),"end":(\d+),`, 'g');
-const raised = (line: string) =>
-	line.replace(ERROR, (_, byte: string, args: string, pos: string, end: string) => {
-		const [code, sentence] = CODES[+byte];
-		if (sentence === undefined) return `{"code":"${code}","args":${args},"pos":${pos},"end":${end},`;
-		const taken: string[] = JSON.parse(args);
-		let n = 0;
-		return `{"code":"js_parse_error","args":[${JSON.stringify(sentence.replace(/\{\}/g, () => taken[n++]))}],"pos":${pos},"end":${pos},`;
-	});
 
 type Decoded = ReturnType<typeof decode>;
 
@@ -189,9 +176,8 @@ for (const file of files) {
 	const lines = run.stdout.toString().split('\n');
 	for (const [i, job] of jobs.entries()) {
 		// a linked root's empty range has lost where it stood
-		const line = raised(lines[i]);
-		const roots = line.lastIndexOf(',"roots":[');
-		const text = roots === -1 ? line : line.slice(0, roots) + line.slice(roots).replace(/\[(\d+),\1\]/g, '[]');
+		const roots = lines[i].lastIndexOf(',"roots":[');
+		const text = roots === -1 ? lines[i] : lines[i].slice(0, roots) + lines[i].slice(roots).replace(/\[(\d+),\1\]/g, '[]');
 		report(job.name, job.tree === text ? null : `differs from the JSON at ${[...job.tree].findIndex((c, i) => c !== text[i])}`);
 	}
 }

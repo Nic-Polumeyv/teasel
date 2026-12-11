@@ -1,15 +1,11 @@
 {
 	"node": null,
-	"errors": [
-		{
-			"code": 94,
-			"args": [
-				"using"
-			],
-			"pos": 21,
-			"end": 26,
-			"line": 1,
-			"column": 21
-		}
-	]
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"A using declaration at the top level of a script or in a case clause must be inside a block"
+		],
+		"pos": 21,
+		"end": 21
+	}
 }

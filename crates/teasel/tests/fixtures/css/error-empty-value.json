@@ -1,13 +1,9 @@
 {
 	"node": null,
-	"errors": [
-		{
-			"code": 194,
-			"args": [],
-			"pos": 6,
-			"end": 12,
-			"line": 1,
-			"column": 6
-		}
-	]
+	"error": {
+		"code": "css_empty_declaration",
+		"args": [],
+		"pos": 6,
+		"end": 12
+	}
 }

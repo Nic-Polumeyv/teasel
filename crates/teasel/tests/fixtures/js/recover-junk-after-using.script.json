@@ -49,26 +49,6 @@
 		"sourceType": "script"
 	},
 	"comments": [],
-	"errors": [
-		{
-			"code": 8,
-			"args": [
-				"@"
-			],
-			"pos": 6,
-			"end": 6,
-			"line": 1,
-			"column": 6
-		},
-		{
-			"code": 0,
-			"args": [],
-			"pos": 8,
-			"end": 9,
-			"line": 1,
-			"column": 8
-		}
-	],
 	"scopes": [
 		{
 			"kind": "script",

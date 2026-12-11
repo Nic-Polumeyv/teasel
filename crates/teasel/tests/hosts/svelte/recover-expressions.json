@@ -154,68 +154,6 @@
 		}
 	},
 	"comments": [],
-	"errors": [
-		{
-			"code": 0,
-			"args": [],
-			"pos": 9,
-			"end": 9,
-			"line": 1,
-			"column": 9
-		},
-		{
-			"code": 0,
-			"args": [],
-			"pos": 16,
-			"end": 17,
-			"line": 1,
-			"column": 16
-		},
-		{
-			"code": 186,
-			"args": [],
-			"pos": 18,
-			"end": 18,
-			"line": 1,
-			"column": 18
-		},
-		{
-			"code": 0,
-			"args": [],
-			"pos": 32,
-			"end": 33,
-			"line": 2,
-			"column": 8
-		},
-		{
-			"code": 2,
-			"args": [
-				"="
-			],
-			"pos": 32,
-			"end": 32,
-			"line": 2,
-			"column": 8
-		},
-		{
-			"code": 0,
-			"args": [],
-			"pos": 32,
-			"end": 33,
-			"line": 2,
-			"column": 8
-		},
-		{
-			"code": 2,
-			"args": [
-				">"
-			],
-			"pos": 40,
-			"end": 40,
-			"line": 3,
-			"column": 6
-		}
-	],
 	"scopes": [
 		{
 			"kind": "module",

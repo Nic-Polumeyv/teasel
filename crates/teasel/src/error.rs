@@ -1,9 +1,11 @@
 use crate::interner::StrId;
 
 macro_rules! codes {
-	($($(#[$meta:meta])* $name:ident,)*) => {
+	($($(#[$meta:meta])* $name:ident $(= $sentence:literal)?,)*) => {
 		/// What went wrong, as the byte the engine reports; what each means is on its variant, with
-		/// what its `args` hold. The JavaScript side names each in `CODES`, in this order.
+		/// what its `args` hold. A code of Svelte's compiler stands alone. Any other is JavaScript's
+		/// and has the sentence Svelte's `js_parse_error` carries for it, a `{}` where each of its
+		/// arguments goes.
 		#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 		#[non_exhaustive]
 		#[repr(u8)]
@@ -14,18 +16,39 @@ macro_rules! codes {
 		impl Code {
 			pub const ALL: &[Code] = &[$(Code::$name,)*];
 
+			const SENTENCES: &[Option<&str>] = &[$(codes!(@sentence $($sentence)?),)*];
+
+			/// The variant in snake case, which for one of Svelte's codes is Svelte's name for it.
+			pub fn name(self) -> String {
+				let mut out = String::new();
+				for c in format!("{self:?}").chars() {
+					if c.is_ascii_uppercase() && !out.is_empty() {
+						out.push('_');
+					}
+					out.push(c.to_ascii_lowercase());
+				}
+				out
+			}
+
+			/// What `js_parse_error` says for a JavaScript code; none for one of Svelte's.
+			pub fn sentence(self) -> Option<&'static str> {
+				Self::SENTENCES[self as usize]
+			}
+
 			pub(crate) fn is_limit(self) -> bool {
 				matches!(self, Code::NestingDepth | Code::TreeSize)
 			}
 		}
 	};
+	(@sentence) => { None };
+	(@sentence $sentence:literal) => { Some($sentence) };
 }
 
 codes! {
 	/// A token the grammar does not allow here.
-	UnexpectedToken,
+	UnexpectedToken = "Unexpected token",
 	/// A token other than the one the grammar needs next; `args` names what was needed.
-	Expected,
+	Expected = "Expected {}",
 	/// A token of a component other than the one needed next; `args` holds the token needed.
 	ExpectedToken,
 	/// Something other than an identifier where a component needs one.
@@ -36,362 +59,358 @@ codes! {
 	ExpectedWhitespace,
 	/// A reserved word where a component declares or reads a name; `args` holds the word.
 	UnexpectedReservedWord,
-	/// The text ended while JavaScript still needed a token; `pos` is the end of what was parsed.
-	UnexpectedEnd,
 	/// A character no token starts with; `args` holds it.
-	UnexpectedCharacter,
+	UnexpectedCharacter = "Unexpected character '{}'",
 	/// A keyword where a name or expression is needed; `args` names it.
-	UnexpectedKeyword,
+	UnexpectedKeyword = "Unexpected keyword '{}'",
 	/// A reserved word used as a name; `args` names it.
-	ReservedWord,
+	ReservedWord = "The keyword '{}' is reserved",
 	/// A keyword spelled with an escape sequence; `args` names it.
-	EscapeInKeyword,
+	EscapeInKeyword = "Escape sequence in keyword {}",
 	/// Nesting deeper than the engine's limit.
-	NestingDepth,
+	NestingDepth = "Maximum nesting depth exceeded",
 	/// A tree larger than the engine's limit.
-	TreeSize,
+	TreeSize = "Maximum tree size exceeded",
 	/// TypeScript syntax in a parse without `typescript`.
-	NotTypescript,
+	NotTypescript = "TypeScript syntax in JavaScript",
 	/// A comment the text ends inside.
-	UnterminatedComment,
+	UnterminatedComment = "Unterminated comment",
 	/// A string the line or text ends inside.
-	UnterminatedString,
+	UnterminatedString = "Unterminated string constant",
 	/// A template the text ends inside.
-	UnterminatedTemplate,
+	UnterminatedTemplate = "Unterminated template",
 	/// A regular expression the line or text ends inside.
-	UnterminatedRegexp,
+	UnterminatedRegexp = "Unterminated regular expression",
 	/// A group of a regular expression never closed.
-	UnterminatedRegexpGroup,
+	UnterminatedRegexpGroup = "Invalid regular expression: Unterminated group",
 	/// A regular expression flag that does not exist.
-	InvalidRegexpFlag,
+	InvalidRegexpFlag = "Invalid regular expression flag",
 	/// A regular expression flag given twice.
-	DuplicateRegexpFlag,
+	DuplicateRegexpFlag = "Duplicate regular expression flag",
 	/// A number that does not parse.
-	InvalidNumber,
+	InvalidNumber = "Invalid number",
 	/// A radix prefix with no digits after it; `args` holds the radix.
-	ExpectedNumberInRadix,
+	ExpectedNumberInRadix = "Expected number in radix {}",
 	/// An identifier starting right after a number.
-	IdentifierAfterNumber,
+	IdentifierAfterNumber = "Identifier directly after number",
 	/// A numeric separator before the first digit.
-	NumericSeparatorFirst,
+	NumericSeparatorFirst = "Numeric separator is not allowed at the first of digits",
 	/// A numeric separator after the last digit.
-	NumericSeparatorLast,
+	NumericSeparatorLast = "Numeric separator is not allowed at the last of digits",
 	/// Two numeric separators in a row.
-	NumericSeparatorDouble,
+	NumericSeparatorDouble = "Numeric separator must be exactly one underscore",
 	/// A numeric separator in a legacy octal number.
-	NumericSeparatorLegacyOctal,
+	NumericSeparatorLegacyOctal = "Numeric separator is not allowed in legacy octal numeric literals",
 	/// An escape sequence that does not parse.
-	BadCharacterEscape,
+	BadCharacterEscape = "Bad character escape sequence",
 	/// An escape sequence that does not parse, in a template with no tag.
-	BadTemplateEscape,
+	BadTemplateEscape = "Bad escape sequence in untagged template literal",
 	/// A `\u` escape that does not parse.
-	InvalidUnicodeEscape,
+	InvalidUnicodeEscape = "Invalid Unicode escape",
 	/// A `\` in a name with no `u` after it.
-	ExpectedUnicodeEscape,
+	ExpectedUnicodeEscape = "Expecting Unicode escape sequence \\uXXXX",
 	/// A `\u{…}` escape above the last code point.
-	CodePointOutOfBounds,
+	CodePointOutOfBounds = "Code point out of bounds",
 	/// `with` in strict mode.
-	StrictWith,
+	StrictWith = "'with' in strict mode",
 	/// `delete` of a name in strict mode.
-	StrictDelete,
+	StrictDelete = "Deleting local variable in strict mode",
 	/// `"use strict"` in a function whose parameters are not all plain names.
-	StrictDirectiveNonSimpleParams,
+	StrictDirectiveNonSimpleParams = "Illegal 'use strict' directive in function with non-simple parameter list",
 	/// A name strict mode does not allow to be declared or assigned; `args` names it.
-	StrictBinding,
+	StrictBinding = "Binding or assigning to {} in strict mode",
 	/// A legacy octal number or escape in strict mode.
-	StrictOctal,
+	StrictOctal = "Octal literal in strict mode",
 	/// A `\8` or `\9` escape in strict mode.
-	StrictEscape,
+	StrictEscape = "Invalid escape sequence",
 	/// `let` as the name of a `let`, `const`, `using` or class declaration.
-	LetAsBinding,
+	LetAsBinding = "let is disallowed as a lexically bound name",
 	/// A name declared again where it cannot be; `args` names it.
-	Redeclaration,
+	Redeclaration = "Identifier '{}' has already been declared",
 	/// A label already in use; `args` names it.
-	DuplicateLabel,
+	DuplicateLabel = "Label '{}' is already declared",
 	/// A parameter name used twice where that is not allowed.
-	DuplicateParameter,
+	DuplicateParameter = "Argument name clash",
 	/// `__proto__` twice in an object literal.
-	DuplicateProto,
+	DuplicateProto = "Redefinition of __proto__ property",
 	/// Two `default` clauses in a `switch`.
-	DuplicateDefault,
+	DuplicateDefault = "Multiple default clauses",
 	/// A name exported twice; `args` names it.
-	DuplicateExport,
+	DuplicateExport = "Duplicate export '{}'",
 	/// An exported name that is not declared; `args` names it.
-	UndefinedExport,
+	UndefinedExport = "Export '{}' is not defined",
 	/// An export of a string name with no `from`.
-	StringExportWithoutFrom,
+	StringExportWithoutFrom = "A string literal cannot be used as an exported binding without `from`",
 	/// A lone surrogate in a string export name.
-	LoneSurrogateInModuleName,
+	LoneSurrogateInModuleName = "An export name cannot include a lone surrogate",
 	/// An import attribute key given twice; `args` names it.
-	DuplicateImportAttribute,
+	DuplicateImportAttribute = "Duplicate attribute key '{}'",
 	/// `import` or `export` with `sourceType` `script`.
-	ImportExportInScript,
+	ImportExportInScript = "'import' and 'export' may appear only in a module",
 	/// `import` or `export` below the top level.
-	ImportExportNotTopLevel,
+	ImportExportNotTopLevel = "'import' and 'export' may only appear at the top level",
 	/// `import.meta` outside a module.
-	ImportMetaOutsideModule,
+	ImportMetaOutsideModule = "Cannot use 'import.meta' outside a module",
 	/// `import.meta` spelled with an escape sequence.
-	ImportMetaEscaped,
+	ImportMetaEscaped = "'import.meta' must not contain escaped characters",
 	/// `import.` followed by something other than `meta`.
-	InvalidImportMeta,
+	InvalidImportMeta = "The only valid meta property for import is 'import.meta'",
 	/// `new.` followed by something other than `target`.
-	InvalidNewTarget,
+	InvalidNewTarget = "The only valid meta property for new is 'new.target'",
 	/// `new.target` spelled with an escape sequence.
-	NewTargetEscaped,
+	NewTargetEscaped = "'new.target' must not contain escaped characters",
 	/// `new.target` outside a function or class static block.
-	NewTargetOutsideFunction,
+	NewTargetOutsideFunction = "'new.target' can only be used in functions and class static block",
 	/// A `break` or `continue` with no loop, switch or label to go to; `args` names the statement.
-	Unsyntactic,
+	Unsyntactic = "Unsyntactic {}",
 	/// `return` outside a function.
-	ReturnOutsideFunction,
+	ReturnOutsideFunction = "'return' outside of function",
 	/// A line break between `throw` and its expression.
-	NewlineAfterThrow,
+	NewlineAfterThrow = "Illegal newline after throw",
 	/// A `try` with neither `catch` nor `finally`.
-	MissingCatchOrFinally,
+	MissingCatchOrFinally = "Missing catch or finally clause",
 	/// An initializer on the declaration of a `for-in` or `for-of`; `args` names the loop.
-	ForInOfInitializer,
+	ForInOfInitializer = "{} loop variable declaration may not have an initializer",
 	/// A `for-of` whose left side starts with `let`.
-	ForOfLet,
+	ForOfLet = "The left-hand side of a for-of loop may not start with 'let'",
 	/// `await` as a name inside an async function.
-	AwaitAsIdentifier,
+	AwaitAsIdentifier = "Cannot use 'await' as identifier inside an async function",
 	/// `await` outside an async function or module.
-	AwaitOutsideAsync,
+	AwaitOutsideAsync = "Cannot use keyword 'await' outside an async function",
 	/// `await` in a parameter's default value.
-	AwaitInDefaultValue,
+	AwaitInDefaultValue = "Await expression cannot be a default value",
 	/// `yield` as a name inside a generator.
-	YieldAsIdentifier,
+	YieldAsIdentifier = "Cannot use 'yield' as identifier inside a generator",
 	/// `yield` in a parameter's default value.
-	YieldInDefaultValue,
+	YieldInDefaultValue = "Yield expression cannot be a default value",
 	/// `await` or `arguments` in a class static block; `args` names it.
-	InvalidInStaticBlock,
+	InvalidInStaticBlock = "Cannot use {} in class static initialization block",
 	/// `arguments` in a class field initializer.
-	ArgumentsInFieldInitializer,
+	ArgumentsInFieldInitializer = "Cannot use 'arguments' in class field initializer",
 	/// An assignment to something that cannot be assigned.
-	InvalidAssignmentTarget,
+	InvalidAssignmentTarget = "Assigning to rvalue",
 	/// A binding to something that cannot be bound.
-	InvalidBindingTarget,
+	InvalidBindingTarget = "Binding rvalue",
 	/// A member expression where a binding is needed.
-	BindingMemberExpression,
-	/// A parenthesized expression where a binding is needed.
-	BindingParenthesized,
+	BindingMemberExpression = "Binding member expression",
 	/// An optional chain assigned to.
-	OptionalChainAssignment,
+	OptionalChainAssignment = "Optional chaining cannot appear in left-hand side",
 	/// An optional chain as the callee of `new`.
-	OptionalChainInNew,
+	OptionalChainInNew = "Optional chaining cannot appear in the callee of new expressions",
 	/// An optional chain as the tag of a template.
-	OptionalChainInTaggedTemplate,
+	OptionalChainInTaggedTemplate = "Optional chaining cannot appear in the tag of tagged template expressions",
 	/// `??` mixed with `||` or `&&` without parentheses.
-	MixedCoalesce,
+	MixedCoalesce = "Logical expressions and coalesce expressions cannot be mixed. Wrap either by parentheses",
 	/// A private name outside the left side of `in`.
-	PrivateNameOutsideIn,
+	PrivateNameOutsideIn = "Private identifier can only be left side of binary expression",
 	/// A private name no enclosing class declares; `args` names it.
-	UndeclaredPrivateName,
+	UndeclaredPrivateName = "Private field '{}' must be declared in an enclosing class",
 	/// `delete` of a private name.
-	DeletePrivate,
+	DeletePrivate = "Private fields can not be deleted",
 	/// `super` where neither a call nor a property follows.
-	InvalidSuper,
+	InvalidSuper = "Invalid use of 'super'",
 	/// `super` outside a method.
-	SuperOutsideMethod,
+	SuperOutsideMethod = "'super' keyword outside a method",
 	/// `super()` outside the constructor of a derived class.
-	SuperCallOutsideConstructor,
+	SuperCallOutsideConstructor = "super() call outside constructor of a subclass",
 	/// A comma after a rest element.
-	CommaAfterRest,
+	CommaAfterRest = "Comma is not permitted after the rest element",
 	/// A default value on a rest element.
-	RestWithDefault,
+	RestWithDefault = "Rest elements cannot have a default value",
 	/// A getter or setter in an object pattern.
-	AccessorInPattern,
+	AccessorInPattern = "Object pattern can't contain getter or setter",
 	/// A shorthand `a = 1` in an object that is not a pattern.
-	ShorthandAssignment,
+	ShorthandAssignment = "Shorthand property assignments are valid only in destructuring patterns",
 	/// A pattern declared without a value.
-	PatternWithoutInitializer,
+	PatternWithoutInitializer = "Complex binding patterns require an initialization value",
 	/// A pattern in a `using` declaration; `args` names the declaration.
-	UsingPattern,
+	UsingPattern = "'{}' declarations may not have binding patterns",
 	/// A `using` declaration without a value; `args` names the declaration.
-	UsingWithoutInitializer,
+	UsingWithoutInitializer = "Missing initializer in {} declaration",
 	/// A `using` declaration as the left side of a `for-in`; `args` names the declaration.
-	UsingInForIn,
+	UsingInForIn = "The left-hand side of a for-in loop may not be a {} declaration",
 	/// A `using` declaration at the top level of a script or in a case clause; `args` names the declaration.
-	UsingOutsideBlock,
+	UsingOutsideBlock = "A {} declaration at the top level of a script or in a case clause must be inside a block",
 	/// An operator other than `=` giving a default value.
-	InvalidDefaultOperator,
+	InvalidDefaultOperator = "Only '=' operator can be used for specifying default value",
 	/// A getter with parameters.
-	GetterParams,
+	GetterParams = "getter should have no params",
 	/// A setter with other than one parameter.
-	SetterParams,
+	SetterParams = "setter should have exactly one param",
 	/// A setter with a rest parameter.
-	SetterRestParam,
+	SetterRestParam = "Setter cannot use rest params",
 	/// A constructor that is a generator.
-	GeneratorConstructor,
+	GeneratorConstructor = "Constructor can't be a generator",
 	/// A constructor that is async.
-	AsyncConstructor,
+	AsyncConstructor = "Constructor can't be an async method",
 	/// A constructor that is a getter or setter.
-	AccessorConstructor,
+	AccessorConstructor = "Constructor can't have get/set modifier",
 	/// Two constructors in a class.
-	DuplicateConstructor,
+	DuplicateConstructor = "Duplicate constructor in the same class",
 	/// A class field named `constructor`.
-	ConstructorField,
+	ConstructorField = "Classes can't have a field named 'constructor'",
 	/// A class element named `#constructor`.
-	PrivateConstructor,
+	PrivateConstructor = "Classes can't have an element named '#constructor'",
 	/// A static class element named `prototype`.
-	StaticPrototype,
+	StaticPrototype = "Classes can't have a static field named 'prototype'",
 	/// An abstract method outside an abstract class.
-	AbstractOutsideAbstractClass,
+	AbstractOutsideAbstractClass = "Abstract methods can only appear within an abstract class",
 	/// An abstract method with a body; `args` names it.
-	AbstractWithImplementation,
+	AbstractWithImplementation = "Method '{}' cannot have an implementation because it is marked abstract",
 	/// An abstract property with a value; `args` names it.
-	AbstractWithInitializer,
+	AbstractWithInitializer = "Property '{}' cannot have an initializer because it is marked abstract",
 	/// Two accessibility modifiers on one element.
-	DuplicateAccessibility,
+	DuplicateAccessibility = "Accessibility modifier already seen",
 	/// A modifier given twice; `args` names it.
-	DuplicateModifier,
+	DuplicateModifier = "Duplicate modifier: '{}'",
 	/// Two modifiers that cannot go together; `args` names both.
-	ConflictingModifiers,
+	ConflictingModifiers = "'{}' modifier cannot be used with '{}' modifier",
 	/// Two modifiers in the wrong order; `args` names the one that must come first, then the other.
-	ModifierOrder,
+	ModifierOrder = "'{}' modifier must precede '{}' modifier",
 	/// `declare` on a method.
-	DeclareOnMethod,
+	DeclareOnMethod = "Class methods cannot have the 'declare' modifier",
 	/// `readonly` on a method.
-	ReadonlyOnMethod,
+	ReadonlyOnMethod = "Class methods cannot have the 'readonly' modifier",
 	/// `readonly` on other than a property or index signature.
-	ReadonlyPlacement,
+	ReadonlyPlacement = "'readonly' modifier can only appear on a property declaration or index signature",
 	/// `readonly` on a type other than an array or tuple.
-	ReadonlyTypeOperand,
+	ReadonlyTypeOperand = "'readonly' type modifier is only permitted on array and tuple literal types",
 	/// `override` in a class that extends nothing.
-	OverrideWithoutExtends,
+	OverrideWithoutExtends = "This member cannot have an 'override' modifier because its containing class does not extend another class",
 	/// A modifier on an index signature; `args` names it.
-	IndexSignatureModifier,
+	IndexSignatureModifier = "Index signatures cannot have the '{}' modifier",
 	/// A modifier on a private element; `args` names it.
-	PrivateModifier,
+	PrivateModifier = "Private elements cannot have the '{}' modifier",
 	/// A modifier on a static block.
-	StaticBlockModifier,
+	StaticBlockModifier = "Static class blocks cannot have any modifier",
 	/// Type parameters on a getter or setter.
-	AccessorTypeParameters,
+	AccessorTypeParameters = "An accessor cannot have type parameters",
 	/// Type parameters on a constructor.
-	ConstructorTypeParameters,
+	ConstructorTypeParameters = "Type parameters cannot appear on a constructor declaration",
 	/// A return type on a setter.
-	SetterReturnType,
+	SetterReturnType = "A 'set' accessor cannot have a return type annotation",
 	/// A decorator on something other than a class or a class element, or split around `export`.
-	DecoratorPlacement,
+	DecoratorPlacement = "Decorators must be attached to a class or a class element, and must all precede 'export' or all follow it",
 	/// A decorator on a constructor.
-	DecoratorOnConstructor,
+	DecoratorOnConstructor = "Decorators can't be used with a constructor. Did you mean '@dec class { ... }'?",
 	/// A decorator on a method or accessor without a body.
-	DecoratorWithoutBody,
+	DecoratorWithoutBody = "A decorator can only decorate a method or accessor with a body",
 	/// A decorator or modifier on a `this` parameter.
-	ThisParameterModifiers,
+	ThisParameterModifiers = "Neither decorators nor modifiers may be applied to 'this' parameters",
 	/// A parameter both optional and with a default value.
-	OptionalWithInitializer,
+	OptionalWithInitializer = "Parameter cannot have question mark and initializer",
 	/// A required parameter or tuple element after an optional one.
-	RequiredAfterOptional,
+	RequiredAfterOptional = "A required parameter or element cannot follow an optional one",
 	/// A rest parameter marked optional.
-	OptionalRest,
+	OptionalRest = "A rest parameter cannot be optional",
 	/// An optional parameter on a setter.
-	SetterOptionalParameter,
+	SetterOptionalParameter = "A 'set' accessor cannot have an optional parameter",
 	/// A default value on a setter's parameter.
-	SetterParameterInitializer,
+	SetterParameterInitializer = "A 'set' accessor parameter cannot have an initializer",
 	/// A return type on a constructor.
-	ConstructorReturnType,
+	ConstructorReturnType = "Type annotation cannot appear on a constructor declaration",
 	/// A modifier on a constructor; `args` names it.
-	ConstructorModifier,
+	ConstructorModifier = "'{}' modifier cannot appear on a constructor declaration",
 	/// An index signature without a type.
-	IndexSignatureType,
+	IndexSignatureType = "An index signature must have a type annotation",
 	/// A type predicate outside a return type.
-	PredicatePlacement,
+	PredicatePlacement = "A type predicate is only allowed in return type position for functions and methods",
 	/// `infer` outside the `extends` clause of a conditional type.
-	InferPlacement,
+	InferPlacement = "'infer' declarations are only permitted in the 'extends' clause of a conditional type",
 	/// `as const` on other than a literal or a reference.
-	ConstAssertionTarget,
+	ConstAssertionTarget = "A 'const' assertion can only be applied to references to enum members, or string, number, boolean, array, or object literals",
 	/// A catch clause variable typed other than `any` or `unknown`.
-	CatchClauseType,
+	CatchClauseType = "Catch clause variable type annotation must be 'any' or 'unknown' if specified",
 	/// `abstract` on other than a class, method or property.
-	AbstractPlacement,
+	AbstractPlacement = "'abstract' modifier can only appear on a class, method, or property declaration",
 	/// `export =` in a namespace.
-	ExportAssignmentInNamespace,
+	ExportAssignmentInNamespace = "An export assignment cannot be used in a namespace",
 	/// A quoted module name on a module that is not ambient.
-	QuotedModuleName,
+	QuotedModuleName = "Only ambient modules can use quoted names",
 	/// A body in an ambient context.
-	ImplementationInAmbient,
+	ImplementationInAmbient = "An implementation cannot be declared in ambient contexts",
 	/// A value in an ambient context.
-	InitializerInAmbient,
+	InitializerInAmbient = "Initializers are not allowed in ambient contexts",
 	/// An ambient `const` with a value other than a literal or enum member.
-	AmbientConstInitializer,
+	AmbientConstInitializer = "A 'const' initializer in an ambient context must be a string or numeric literal or literal enum reference",
 	/// `export declare` followed by other than a declaration.
-	ExportDeclareWithoutDeclaration,
+	ExportDeclareWithoutDeclaration = "'export declare' must be followed by an ambient declaration",
 	/// `interface` followed by other than a name.
-	InterfaceWithoutName,
+	InterfaceWithoutName = "'interface' declarations must be followed by an identifier",
 	/// A type declared again; `args` names it.
-	TypeRedeclaration,
+	TypeRedeclaration = "type '{}' has already been declared",
 	/// `import type` on an import alias.
-	ImportTypeAlias,
+	ImportTypeAlias = "An import alias can not use 'import type'",
 	/// A type import of other than a string.
-	TypeImportArgument,
+	TypeImportArgument = "Argument in a type import must be a string literal",
 	/// `import type` with both a default and named imports.
-	TypeImportDefaultAndNamed,
+	TypeImportDefaultAndNamed = "A type-only import can specify a default import or named bindings, but not both",
 	/// `type` on a name of an `import type` or `export type`.
-	TypeModifierInTypeImport,
+	TypeModifierInTypeImport = "The 'type' modifier cannot be used on a name of an 'import type' or 'export type' statement",
 	/// A type annotation after a default value.
-	TypeAnnotationAfterDefault,
+	TypeAnnotationAfterDefault = "Type annotations must come before default assignments, e.g. instead of `age = 25: number` use `age: number = 25`",
 	/// `<>` with no type arguments.
-	EmptyTypeArguments,
+	EmptyTypeArguments = "Type argument list cannot be empty",
 	/// `<>` with no type parameters.
-	EmptyTypeParameters,
+	EmptyTypeParameters = "Type parameter list cannot be empty",
 	/// A list that cannot be empty; `args` names it.
-	EmptyList,
+	EmptyList = "'{}' list cannot be empty",
 	/// A modifier on a type member; `args` names it.
-	TypeMemberModifier,
+	TypeMemberModifier = "'{}' modifier cannot appear on a type member",
 	/// A modifier on a type parameter where it cannot be; `args` names it.
-	TypeParameterModifier,
+	TypeParameterModifier = "'{}' modifier cannot appear on this type parameter",
 	/// `const` as a type.
-	InvalidConst,
+	InvalidConst = "Cannot find name 'const'",
 	/// A tuple label that is not a plain name.
-	TupleLabel,
+	TupleLabel = "Tuple members must be labeled with a simple identifier",
 	/// An optional pattern parameter in an implementation.
-	OptionalPatternParameter,
+	OptionalPatternParameter = "A binding pattern parameter cannot be optional in an implementation signature",
 	/// A parameter property declared with a pattern or as a rest.
-	ParameterPropertyPattern,
+	ParameterPropertyPattern = "A parameter property may not be declared using a binding pattern",
 	/// A default value anywhere in a parameter of a signature.
-	SignatureParameterDefault,
+	SignatureParameterDefault = "Name in a signature must be an Identifier, ObjectPattern or ArrayPattern, instead got AssignmentPattern",
 	/// A `!` definite assignment on a declaration with a value.
-	DefiniteWithInitializer,
+	DefiniteWithInitializer = "Declarations with initializers cannot also have definite assignment assertions",
 	/// A generator in an ambient context.
-	GeneratorInAmbient,
+	GeneratorInAmbient = "Generators are not allowed in an ambient context",
 	/// An overload signature marked as a generator.
-	GeneratorSignature,
+	GeneratorSignature = "An overload signature cannot be declared as a generator",
 	/// `declare` inside an ambient context.
-	DeclareInAmbient,
+	DeclareInAmbient = "A 'declare' modifier cannot be used in an already ambient context",
 	/// A statement in an ambient context.
-	StatementInAmbient,
+	StatementInAmbient = "Statements are not allowed in ambient contexts",
 	/// A `using` declaration in an ambient context; `args` names the declaration.
-	UsingInAmbient,
+	UsingInAmbient = "'{}' declarations are not allowed in ambient contexts",
 	/// A property access right after an instantiation expression.
-	PropertyAfterInstantiation,
+	PropertyAfterInstantiation = "Invalid property access after an instantiation expression. You can either wrap the instantiation expression in parentheses, or delete the type arguments",
 	/// `accessor` on other than a property.
-	AccessorPlacement,
+	AccessorPlacement = "'accessor' modifier can only appear on a property declaration, and not with 'readonly' or 'declare'",
 	/// A `)` in a regular expression with no group open.
-	UnopenedRegexpGroup,
+	UnopenedRegexpGroup = "Invalid regular expression: Unmatched closing parenthesis",
 	/// A `(?` in a regular expression that starts no group.
-	InvalidRegexpGroup,
+	InvalidRegexpGroup = "Invalid regular expression: Invalid group",
 	/// A group name in a regular expression that is not a name, or a `\k` without one.
-	InvalidRegexpGroupName,
+	InvalidRegexpGroupName = "Invalid regular expression: Invalid capture group name",
 	/// A name given to two groups of a regular expression that can both match.
-	DuplicateRegexpGroupName,
+	DuplicateRegexpGroupName = "Invalid regular expression: Duplicate capture group name",
 	/// A name or number in a regular expression that refers to a group it does not have.
-	UndefinedRegexpGroup,
+	UndefinedRegexpGroup = "Invalid regular expression: Reference to a group that does not exist",
 	/// A modifier given twice in a group of a regular expression.
-	DuplicateRegexpModifier,
+	DuplicateRegexpModifier = "Invalid regular expression: Duplicate modifier",
 	/// A quantifier in a regular expression with nothing to repeat.
-	LoneRegexpQuantifier,
+	LoneRegexpQuantifier = "Invalid regular expression: Nothing to repeat",
 	/// A `{n,m}` in a regular expression whose first number is the larger.
-	RegexpQuantifierOrder,
+	RegexpQuantifierOrder = "Invalid regular expression: Numbers out of order in quantifier",
 	/// A `{`, `}` or `]` that opens or closes nothing, in a regular expression with the `u` or `v` flag.
-	LoneRegexpBracket,
+	LoneRegexpBracket = "Invalid regular expression: Lone quantifier brackets",
 	/// An escape in a regular expression that does not parse, or that its flags do not allow.
-	InvalidRegexpEscape,
+	InvalidRegexpEscape = "Invalid regular expression: Invalid escape",
 	/// A `\p` or `\P` in a regular expression that names no Unicode property or value its flags allow.
-	InvalidRegexpProperty,
+	InvalidRegexpProperty = "Invalid regular expression: Invalid property name",
 	/// A range in a class of a regular expression whose first end is the larger.
-	RegexpRangeOrder,
+	RegexpRangeOrder = "Invalid regular expression: Range out of order in character class",
 	/// A class in a regular expression whose contents its flags do not allow.
-	InvalidRegexpClass,
+	InvalidRegexpClass = "Invalid regular expression: Invalid character class",
 	/// An attribute, a `class:`, a `style:` or a bound name an element already has.
 	AttributeDuplicate,
 	/// An attribute shorthand with no name in its braces.
@@ -474,7 +493,7 @@ codes! {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SyntaxError {
 	pub code: Code,
-	/// What the code is about, as strings of the parse that recorded the error: a name, a token.
+	/// What the code is about, as strings of the parse that met the error: a name, a token.
 	pub args: [Option<StrId>; 2],
 	/// Byte offset of the error, and of the end of the offending token when there is one.
 	pub pos: u32,
@@ -506,7 +525,7 @@ impl SyntaxError {
 		self
 	}
 
-	/// The code and its arguments as the package's `message` spells them: `expected '}'`.
+	/// The code's name, then each argument in quotes: `expected '}'`.
 	#[cfg(test)]
 	pub(crate) fn describe(&self, strings: &crate::interner::Interner) -> String {
 		let mut out = self.code.name();
@@ -516,36 +535,5 @@ impl SyntaxError {
 			out.push('\'');
 		}
 		out
-	}
-}
-
-#[cfg(test)]
-impl Code {
-	/// The name the JavaScript side gives this byte: the variant in snake case, `unexpected_eof`.
-	pub(crate) fn name(self) -> String {
-		let mut out = String::new();
-		for c in format!("{self:?}").chars() {
-			if c.is_ascii_uppercase() && !out.is_empty() {
-				out.push('_');
-			}
-			out.push(c.to_ascii_lowercase());
-		}
-		out
-	}
-}
-
-#[cfg(test)]
-mod tests {
-	use super::Code;
-
-	// the JavaScript side names every code by hand, in this order; a code added, renamed, moved
-	// or dropped here fails until types.ts says the same
-	#[test]
-	fn types_ts_names_every_code() {
-		let ts = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../npm/src/types.ts")).unwrap();
-		let table = ts.split("export const CODES = [").nth(1).unwrap().split("] as const;").next().unwrap();
-		let named: Vec<&str> = table.lines().filter_map(|line| line.trim_start().strip_prefix("['")?.split('\'').next()).collect();
-		let codes: Vec<String> = Code::ALL.iter().map(|code| code.name()).collect();
-		assert_eq!(named, codes, "npm/src/types.ts `CODES` disagrees with error.rs");
 	}
 }

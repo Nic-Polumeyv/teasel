@@ -1,7 +1,7 @@
 //! What starts with `{`: the markers, the blocks with their branches and bodies, and the tags.
 
 use super::{Frame, Walker};
-use crate::ast::{List, NodeId, NodeKind, VariableKind};
+use crate::ast::{Ast, List, NodeId, NodeKind, VariableKind};
 use crate::error::{Code, SyntaxError};
 use crate::parser::scan::is_space;
 use crate::parser::unicode::{is_id_continue, is_id_start};
@@ -194,24 +194,25 @@ impl Open {
 	fn set(&mut self, slot: usize, value: Slot) {
 		self.slots[slot].get_or_insert(value);
 	}
+
+	/// Whether the block has read the branch whose body is `body`.
+	fn branched(&self, body: usize) -> bool {
+		self.body == body || self.slots[body].is_some()
+	}
+
+	/// Where Svelte finds the block unclosed: an if block past its `{:else if}` nodes at the last
+	/// of them, each being to Svelte an if block inside the one before.
+	pub(super) fn unclosed(&self, tree: &Ast) -> u32 {
+		match self.slots[BRANCHES] {
+			Some(Slot::Nodes(branches)) if self.block == Block::If && branches.len > 0 => {
+				tree.node(tree.nth(branches, branches.len - 1).unwrap()).start
+			}
+			_ => self.start,
+		}
+	}
 }
 
 impl<'a> Walker<'a> {
-	/// How far the open of a construct other than `{expression}` reads at the `{` at `at`.
-	pub(super) fn opens_reach(&self, at: u32) -> u32 {
-		let end = at as usize + 1;
-		let after = self.trivia(end);
-		let mut reach = end as u32;
-		if let Some(&byte) = self.src.as_bytes().get(after) {
-			for piece in pieces_after(byte).filter(|piece| piece.which == Which::Open) {
-				reach = reach.max(match self.marker_after(end, after, piece) {
-					Ok((end, _)) | Err(end) => end,
-				});
-			}
-		}
-		reach
-	}
-
 	// ── markers
 
 	/// A word of Svelte's, followed by nothing that continues an identifier.
@@ -439,32 +440,32 @@ impl<'a> Walker<'a> {
 		if !stands && !close && branch {
 			return self.misplaced_branch(start);
 		}
-		let error = self.marker_error(start);
 		if !stands && !close {
-			return Err(error);
+			return Err(self.marker_error(start));
 		}
-		self.report(error)?;
+		self.report(|walker| walker.marker_error(start))?;
 		self.skip_to("}");
 		Ok(())
 	}
 
 	/// A branch where its block is not the one open.
 	fn misplaced_branch(&mut self, start: u32) -> Result<()> {
-		let error = self.marker_error(start);
 		if self.innermost_block().is_some() {
-			return Err(error);
+			return Err(self.marker_error(start));
 		}
-		self.report(error)?;
+		self.report(|walker| walker.marker_error(start))?;
 		self.skip_to("}");
 		Ok(())
 	}
 
-	/// Whether the innermost block has read the branch whose body is `body`.
-	fn branched(&self, body: usize) -> bool {
+	/// The innermost block's frame, which stands under its `{:else if}` node when one is open,
+	/// and whether one is.
+	#[inline]
+	fn branching(&self) -> (Option<&Open>, bool) {
 		let listed = matches!(self.frames.last(), Some(Frame::Block(Open { elseif: true, .. })));
 		match self.frames.get(self.frames.len() - 1 - listed as usize) {
-			Some(Frame::Block(open)) => open.body == body || open.slots[body].is_some(),
-			_ => false,
+			Some(Frame::Block(open)) => (Some(open), listed),
+			_ => (None, listed),
 		}
 	}
 
@@ -481,6 +482,7 @@ impl<'a> Walker<'a> {
 			(src.len() - tail.trim_start_matches(is_space).len()) as u32
 		};
 		let inner = self.innermost_block();
+		let branched = |body: usize| self.branching().0.is_some_and(|open| open.branched(body));
 		let (sign, after) = (sign as u32, sign as u32 + 1);
 		let (code, at, args): (Code, u32, &[&str]) = match src.as_bytes().get(sign as usize) {
 			Some(b'#') => (Code::ExpectedBlockType, after, &[]),
@@ -489,7 +491,7 @@ impl<'a> Walker<'a> {
 				Some(Block::If) if rest[4..].starts_with("if") => (Code::BlockInvalidElseif, sign, &[]),
 				Some(Block::Each) if !rest.starts_with("else") => (Code::ExpectedToken, sign, &["{:else}"]),
 				Some(block @ (Block::If | Block::Each)) => {
-					if self.branched(if block == Block::If { ALTERNATE } else { FALLBACK }) {
+					if branched(if block == Block::If { ALTERNATE } else { FALLBACK }) {
 						(Code::BlockDuplicateClause, sign, &["{:else}"])
 					} else {
 						(Code::ExpectedToken, past("else"), &["}"])
@@ -500,8 +502,8 @@ impl<'a> Walker<'a> {
 					.find(|(word, _)| rest.starts_with(word))
 				{
 					None => (Code::ExpectedToken, sign, &["{:then ...} or {:catch ...}"]),
-					Some(("then", body)) if self.branched(body) => (Code::BlockDuplicateClause, sign, &["{:then}"]),
-					Some((_, body)) if self.branched(body) => (Code::BlockDuplicateClause, sign, &["{:catch}"]),
+					Some(("then", body)) if branched(body) => (Code::BlockDuplicateClause, sign, &["{:then}"]),
+					Some((_, body)) if branched(body) => (Code::BlockDuplicateClause, sign, &["{:catch}"]),
 					Some((word, _)) => (Code::ExpectedWhitespace, after + word.len() as u32, &[]),
 				},
 				_ => (Code::BlockInvalidContinuationPlacement, sign, &[]),
@@ -514,10 +516,7 @@ impl<'a> Walker<'a> {
 			// `{@debug}` alone takes no whitespace, and Svelte reads `{@debugx}` as a debug of `x`
 			Some(b'@') if rest.starts_with("debug") => (Code::ExpectedWhitespace, after + 5, &[]),
 			Some(b'@') => (Code::ExpectedTag, after, &[]),
-			_ => {
-				let otherwise = self.error(start, start + 1, Code::UnexpectedToken, &[]);
-				return self.expression_error(start + 1, otherwise);
-			}
+			_ => (Code::UnexpectedToken, sign, &[]),
 		};
 		self.error(at, at, code, args)
 	}
@@ -531,9 +530,8 @@ impl<'a> Walker<'a> {
 		}
 		self.space();
 		let kind = match construct {
-			Construct::Debug => match self.debugged() {
-				Ok(identifiers) => NodeKind::DebugTag { identifiers },
-				Err(error) => return Err(self.debug_error(error)),
+			Construct::Debug => NodeKind::DebugTag {
+				identifiers: self.debugged()?,
 			},
 			Construct::Const => NodeKind::ConstTag {
 				declaration: self.constant()?,
@@ -563,64 +561,28 @@ impl<'a> Walker<'a> {
 			}
 		};
 		self.space();
-		if let Err(error) = self.expect("}") {
-			return Err(match construct {
-				Construct::Debug => self.debug_error(error),
-				_ => error,
-			});
-		}
+		self.expect("}")?;
 		let end = self.at;
 		Ok(self.ast().add(kind, start, end))
 	}
 
-	/// The identifiers of a `{@debug}`, between commas.
+	/// The identifiers of a `{@debug}`: the parts of one expression, as Svelte reads them.
 	fn debugged(&mut self) -> Result<List> {
-		let mut ids = self.nodes.take();
-		loop {
-			self.space();
-			if self.at >= self.len() || self.matches("}") {
-				break;
-			}
-			ids.push(self.identifier()?);
-			self.space();
-			if !self.eat(",") {
-				break;
-			}
-			self.space();
-			if self.at >= self.len() || self.matches("}") {
-				let at = self.at;
-				return self.fail(at, at, Code::ExpectedIdentifier, &[]);
+		if self.matches("}") {
+			return Ok(self.list(&[]));
+		}
+		let expression = self.expression_of("}")?;
+		let identifiers = match self.tree().node(expression).kind {
+			NodeKind::SequenceExpression { expressions } => expressions,
+			_ => self.list(&[expression]),
+		};
+		for i in 0..identifiers.len {
+			let part = *self.tree().node(self.tree().nth(identifiers, i).unwrap());
+			if !matches!(part.kind, NodeKind::Identifier { .. }) {
+				self.report_at(part.start, part.start, Code::DebugTagInvalidArguments, &[])?;
 			}
 		}
-		let identifiers = self.list(&ids);
-		self.nodes.give(ids);
 		Ok(identifiers)
-	}
-
-	/// What Svelte says of a `{@debug}` that does not read as identifiers: it reads an
-	/// expression there, and refuses the first part of it that is not an identifier.
-	#[cold]
-	fn debug_error(&mut self, error: Box<SyntaxError>) -> Box<SyntaxError> {
-		let from = self.keyword + "debug".len() as u32;
-		let said = self.probe(from, "}", |walker, read| {
-			let tree = walker.tree();
-			let root = walker.first(read?);
-			let parts = match tree.node(root).kind {
-				NodeKind::SequenceExpression { expressions } => tree.list(expressions).to_vec(),
-				_ => vec![Some(root)],
-			};
-			let stray = parts
-				.into_iter()
-				.flatten()
-				.map(|part| tree.node(part))
-				.find(|part| !matches!(part.kind, NodeKind::Identifier { .. }));
-			Ok(stray.map(|part| part.start))
-		});
-		match said {
-			Err(error) => error,
-			Ok(Some(at)) => self.error(at, at, Code::DebugTagInvalidArguments, &[]),
-			Ok(None) => error,
-		}
 	}
 
 	/// `pattern = expression` of a `{@const}`, as the declaration it spells without its keyword.
@@ -658,24 +620,34 @@ impl<'a> Walker<'a> {
 		))
 	}
 
-	/// The pattern after a word of a block's, which whitespace parts from it.
-	fn pattern_after_word(&mut self, stop: &str) -> Result<NodeId> {
-		match self.pattern(stop) {
-			Err(_) if !self.src[..self.at as usize].ends_with(is_space) => {
-				self.fail(self.at, self.at, Code::ExpectedWhitespace, &[])
-			}
-			read => read,
+	/// The pattern at the cursor, after a word of a block's that ended at `word`: whitespace
+	/// parts the two.
+	fn pattern_after(&mut self, word: u32, stop: &str) -> Result<NodeId> {
+		if self.at == word {
+			self.report_at(word, word, Code::ExpectedWhitespace, &[])?;
 		}
+		self.pattern(stop)
 	}
 
-	/// What stands at the cursor where a block's head or a branch should end: where a pattern
-	/// could have been read and was not, Svelte expects one; `pending`, the head of an
+	/// Whitespace after a word that takes a pattern, and then none: an error to Svelte, unless
+	/// `head`, the word is in an `{#await}` head and the head ends there.
+	#[cold]
+	#[inline(never)]
+	fn no_pattern(&mut self, head: bool) -> Result<()> {
+		if head && self.matches("}") {
+			return Ok(());
+		}
+		self.report_at(self.at, self.at, Code::ExpectedPattern, &[])
+	}
+
+	/// What stands at the cursor where a block's head or a branch should end: `pattern`, a word
+	/// that takes a pattern runs straight into something else; `pending`, the head of an
 	/// `{#await}` read no `then` or `catch`, which Svelte takes a word that starts with one for.
 	#[cold]
 	fn branch_end_error(&mut self, pattern: bool, pending: bool) -> Box<SyntaxError> {
 		let at = self.at;
 		if pattern {
-			return self.error(at, at, Code::ExpectedPattern, &[]);
+			return self.error(at, at, Code::ExpectedWhitespace, &[]);
 		}
 		if pending && let Some(word) = ["then", "catch"].into_iter().find(|word| self.matches(word)) {
 			let at = at + word.len() as u32;
@@ -790,11 +762,11 @@ impl<'a> Walker<'a> {
 				let expression = self.first(roots);
 				open.set(EXPRESSION, Slot::Node(expression));
 				self.space();
-				if self.word("as") {
-					self.space();
+				if self.matches("as") {
 					self.at += 2;
+					let word = self.at;
 					self.space();
-					let context = self.pattern_after_word(", ( }")?;
+					let context = self.pattern_after(word, ", ( }")?;
 					open.set(CONTEXT, Slot::Node(context));
 				}
 				self.space();
@@ -837,17 +809,19 @@ impl<'a> Walker<'a> {
 				if slot != NONE {
 					self.space();
 					self.at += if slot == VALUE { 4 } else { 5 };
+					let word = self.at;
 					self.space();
 					if self.char().is_some_and(|c| is_id_start(c) || c == '[' || c == '{') {
-						self.space();
-						let pattern = self.pattern_after_word("}")?;
+						let pattern = self.pattern_after(word, "}")?;
 						open.set(slot, Slot::Node(pattern));
+					} else if self.at != word {
+						self.no_pattern(true)?;
 					}
 				}
 				self.space();
 				if !self.eat("}") {
-					let error = self.branch_end_error(slot != NONE && open.slots[slot].is_none(), slot == NONE);
-					self.report(error)?;
+					let pattern = slot != NONE && open.slots[slot].is_none();
+					self.report(|walker| walker.branch_end_error(pattern, slot == NONE))?;
 				}
 				first
 			}
@@ -898,9 +872,7 @@ impl<'a> Walker<'a> {
 			.find(|piece| piece.construct == block.construct() && piece.which == Which::Branch(i))
 			.unwrap();
 		let elseif = block == Block::If && i == 0;
-		// the block's frame, under an `{:else if}` node when one is open
-		let listed = matches!(self.frames.last(), Some(Frame::Block(Open { elseif: true, .. })));
-		let Some(Frame::Block(frame)) = self.frames.get(self.frames.len() - 1 - listed as usize) else {
+		let (Some(frame), listed) = self.branching() else {
 			unreachable!()
 		};
 		let (slot, body) = match (block, i) {
@@ -911,11 +883,7 @@ impl<'a> Walker<'a> {
 			_ => (ERROR, CATCH),
 		};
 		// a branch read once adds a scope to its block's: `{:else if}` after `{:else}`
-		let duplicate = if elseif {
-			frame.bodies > 1
-		} else {
-			frame.body == body || frame.slots[body].is_some()
-		};
+		let duplicate = if elseif { frame.bodies > 1 } else { frame.branched(body) };
 		if duplicate {
 			return Err(self.marker_error(start));
 		}
@@ -930,16 +898,18 @@ impl<'a> Walker<'a> {
 			self.space();
 			read = Some(self.expression_of("}")?);
 		} else if slot != NONE {
+			let word = self.at;
 			self.space();
 			if self.char().is_some_and(|c| is_id_start(c) || c == '[' || c == '{') {
-				self.space();
-				read = Some(self.pattern_after_word("}")?);
+				read = Some(self.pattern_after(word, "}")?);
+			} else if self.at != word {
+				self.no_pattern(false)?;
 			}
 		}
 		self.space();
 		if !self.eat("}") {
-			let error = self.branch_end_error(slot != NONE && read.is_none(), false);
-			self.report(error)?;
+			let pattern = slot != NONE && read.is_none();
+			self.report(|walker| walker.branch_end_error(pattern, false))?;
 		}
 		if elseif && !listed {
 			self.within_depth(start)?;

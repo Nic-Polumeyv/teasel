@@ -1,13 +1,9 @@
 {
 	"node": null,
-	"errors": [
-		{
-			"code": 215,
-			"args": [],
-			"pos": 0,
-			"end": 0,
-			"line": 1,
-			"column": 0
-		}
-	]
+	"error": {
+		"code": "svelte_element_missing_this",
+		"args": [],
+		"pos": 0,
+		"end": 0
+	}
 }

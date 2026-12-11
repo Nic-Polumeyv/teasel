@@ -1,13 +1,11 @@
 {
 	"node": null,
-	"errors": [
-		{
-			"code": 129,
-			"args": [],
-			"pos": 23,
-			"end": 23,
-			"line": 1,
-			"column": 23
-		}
-	]
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"A required parameter or element cannot follow an optional one"
+		],
+		"pos": 23,
+		"end": 23
+	}
 }

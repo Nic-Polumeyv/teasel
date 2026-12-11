@@ -62,24 +62,6 @@
 		}
 	},
 	"comments": [],
-	"errors": [
-		{
-			"code": 0,
-			"args": [],
-			"pos": 27,
-			"end": 28,
-			"line": 1,
-			"column": 27
-		},
-		{
-			"code": 213,
-			"args": [],
-			"pos": 51,
-			"end": 51,
-			"line": 2,
-			"column": 18
-		}
-	],
 	"scopes": [
 		{
 			"kind": "module",

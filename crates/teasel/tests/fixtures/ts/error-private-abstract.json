@@ -1,16 +1,11 @@
 {
 	"node": null,
-	"errors": [
-		{
-			"code": 111,
-			"args": [
-				"private",
-				"abstract"
-			],
-			"pos": 27,
-			"end": 27,
-			"line": 1,
-			"column": 27
-		}
-	]
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"'private' modifier cannot be used with 'abstract' modifier"
+		],
+		"pos": 27,
+		"end": 27
+	}
 }

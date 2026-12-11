@@ -160,7 +160,7 @@ impl Walker<'_> {
 	pub(super) fn stylesheet(&mut self) -> Result<NodeId> {
 		let (children, comments, read) = self.sheet(None);
 		if let Err(error) = read {
-			self.report(error)?;
+			self.report(|_| error)?;
 			self.at = self.len();
 		}
 		let end = self.len();

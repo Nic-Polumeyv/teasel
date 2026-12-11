@@ -234,26 +234,10 @@ crate::layout::record! {
 	}
 }
 
-crate::layout::record! {
-	#[derive(Clone, Copy, Debug)]
-	pub struct ErrorRow {
-		/// Its number in `Code`.
-		pub code: u32,
-		pub first: Option<StrId>,
-		pub second: Option<StrId>,
-		pub pos: u32,
-		pub end: u32,
-		/// The line and column of `pos`.
-		pub line: u32,
-		pub column: u32,
-	}
-}
-
 /// Every record the decoder reads beside the nodes and the tables, by the name of its view.
 pub const RECORDS: &[(&str, usize, &[Field])] = &[
 	("comments", size_of::<CommentRow>(), CommentRow::FIELDS),
 	("attached", size_of::<Attached>(), Attached::FIELDS),
-	("errors", size_of::<ErrorRow>(), ErrorRow::FIELDS),
 	("spans", size_of::<Span>(), Span::FIELDS),
 	("marks", size_of::<Surrogate>(), Surrogate::FIELDS),
 ];
@@ -287,13 +271,10 @@ pub struct Ast {
 	pub spans: Handed<Span>,
 	/// Where each interned string starts in UTF-16 units, when the text has characters past ASCII.
 	pub units: Handed<u32>,
-	pub error_rows: Handed<ErrorRow>,
 	/// The buffers the last parse worked in, for the next one.
 	pub spare: crate::parser::entry::Spare,
 	/// The scope analysis, when `scopes::analyze` ran.
 	pub scopes: Option<crate::scopes::Scopes>,
-	/// What went wrong, in source order, when errors are recovered from instead of thrown.
-	pub errors: Vec<crate::SyntaxError>,
 	/// Whether a node was written in parentheses, when `Options::parenthesized` asks.
 	pub parenthesized: NodeSet,
 	/// The keys TypeScript adds to a node, by the node; empty in a JavaScript tree.
@@ -360,13 +341,11 @@ impl Ast {
 		if let Some(scopes) = &mut self.scopes {
 			scopes.clear(0);
 		}
-		self.errors.clear();
 		self.parenthesized.clear();
 		self.erased.clear();
 		self.rare.clear();
 		self.late.clear();
 		self.comment_rows.clear();
-		self.error_rows.clear();
 		self.spans.clear();
 		self.units.clear();
 		self.extras.clear();
@@ -420,7 +399,6 @@ impl Ast {
 		out(Some(self.late.words()));
 		out(Some(&mut self.comment_rows));
 		self.attached.views(out);
-		out(Some(&mut self.error_rows));
 		out(Some(&mut self.modifiers));
 		out(Some(&mut self.slices));
 		match &mut self.scopes {
@@ -435,7 +413,7 @@ impl Ast {
 
 /// The names of the buffers `Ast::views` visits, in its order, which the decoder reads them by;
 /// a JavaScript tree has the first `JS_VIEWS` of them.
-pub const VIEWS: [&str; 31] = [
+pub const VIEWS: [&str; 30] = [
 	"nodes",
 	"lists",
 	"numbers",
@@ -451,7 +429,6 @@ pub const VIEWS: [&str; 31] = [
 	"comments",
 	"attached_slots",
 	"attached",
-	"errors",
 	"modifiers",
 	"slices",
 	"scopes",

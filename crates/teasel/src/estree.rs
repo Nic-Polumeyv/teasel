@@ -25,8 +25,8 @@ pub fn parse(source: &str, entry: Entry, offset: u32, options: Options) -> Strin
 		"offset {offset} is not a character boundary"
 	);
 	let positions = Positions::new(source);
-	engine::read(source, options, entry, offset, |ast, roots, options, _| {
-		Writer::new(ast, source, &positions, options).answer(entry, roots)
+	engine::read(source, options, entry, offset, |ast, parsed, options, _| {
+		Writer::new(ast, source, &positions, options).answer(entry, parsed)
 	})
 }
 
@@ -46,8 +46,8 @@ pub struct Writer<'a> {
 	/// Nodes erasure skipped whose facts the next node written takes over.
 	adopted: Vec<NodeId>,
 	depth: u32,
-	/// The subtrees too deep to write, each written as null.
-	deep: Vec<SyntaxError>,
+	/// The first subtree too deep to write; each is written as null.
+	deep: Option<SyntaxError>,
 }
 
 impl<'a> Writer<'a> {
@@ -64,32 +64,37 @@ impl<'a> Writer<'a> {
 			kept: Vec::new(),
 			adopted: Vec::new(),
 			depth: 0,
-			deep: Vec::new(),
+			deep: None,
 		}
 	}
 
-	/// An answer as JSON: the roots as `node`, one node or the patterns of a parameter list, null
-	/// when the parse failed, then what the options add.
-	pub(crate) fn answer(mut self, entry: Entry, roots: Option<List>) -> String {
+	/// An answer as JSON: the roots as `node`, one node or the patterns of a parameter list, then
+	/// what the options add; a parse that failed has `node` null and its `error`.
+	pub(crate) fn answer(mut self, entry: Entry, parsed: Result<List, SyntaxError>) -> String {
 		self.markup = matches!(entry, Entry::Svelte | Entry::StyleSheet);
 		self.json.object();
-		match roots {
-			None => {
+		let written = parsed.and_then(|roots| {
+			if entry == Entry::Params {
+				self.list("node", roots);
+			} else {
+				self.field("node", self.ast.list(roots)[0].unwrap());
+			}
+			match self.deep.take() {
+				Some(deep) if !self.options.has(Options::ERROR_RECOVERY) => {
+					self.json = Json::default();
+					self.json.object();
+					Err(deep)
+				}
+				_ => Ok(()),
+			}
+		});
+		match written {
+			Err(error) => {
 				self.key("node");
 				self.json.null();
+				self.error(&error);
 			}
-			Some(roots) if entry == Entry::Params => self.list("node", roots),
-			Some(roots) => self.field("node", self.ast.list(roots)[0].unwrap()),
-		}
-		if !self.deep.is_empty() && !self.options.has(Options::ERROR_RECOVERY) {
-			let first = *self.deep.iter().min_by_key(|error| error.pos).unwrap();
-			self.json = Json::default();
-			self.json.object();
-			self.key("node");
-			self.json.null();
-			self.errors(&[first]);
-		} else {
-			self.trailers(roots.is_none());
+			Ok(()) => self.trailers(),
 		}
 		self.json.end();
 		self.json.finish()
@@ -230,55 +235,48 @@ impl<'a> Writer<'a> {
 		self.json.end();
 	}
 
-	/// The recovered errors as the thrown one would be: code, args, `pos`, `end`, `line`, `column`.
-	fn errors(&mut self, errors: &[SyntaxError]) {
-		let places = self.positions.of_errors(self.source, errors);
-		self.key("errors");
-		self.json.list();
-		for (error, [pos, end, line, column]) in errors.iter().zip(places) {
-			self.json.object();
-			self.key("code");
-			self.json.int(error.code as u32);
-			self.key("args");
-			self.json.list();
-			for &arg in error.args.iter().flatten() {
-				self.str_of(arg);
-			}
-			self.json.end();
-			self.key("pos");
-			self.json.int(pos);
-			self.key("end");
-			self.json.int(end);
-			self.key("line");
-			self.json.int(line);
-			self.key("column");
-			self.json.int(column);
-			self.json.end();
+	/// The error as the package answers it: one of Svelte's with its code, arguments and range,
+	/// one of JavaScript's as `js_parse_error` at `pos` with its sentence, the arguments in it.
+	fn error(&mut self, error: &SyntaxError) {
+		let span = self.positions.span(&mut Cursor::default(), error.pos, error.end);
+		self.key("error");
+		self.json.object();
+		self.key("code");
+		match error.code.sentence() {
+			Some(_) => self.json.text("js_parse_error"),
+			None => self.json.text(&error.code.name()),
 		}
+		self.key("args");
+		self.json.list();
+		match error.code.sentence() {
+			Some(sentence) => {
+				let mut args = error.args.iter().flatten();
+				self.json.begin_text();
+				for (i, part) in sentence.split("{}").enumerate() {
+					if i > 0
+						&& let Some(&arg) = args.next()
+					{
+						self.json.part(self.ast.str(arg), self.ast.strings.marks_of(arg));
+					}
+					self.json.part(part, &[]);
+				}
+				self.json.end_text();
+			}
+			None => error.args.iter().flatten().for_each(|&arg| self.str_of(arg)),
+		}
+		self.json.end();
+		self.key("pos");
+		self.json.int(span.start);
+		self.key("end");
+		self.json.int(if error.code.sentence().is_some() { span.start } else { span.end });
 		self.json.end();
 	}
 
-	/// What the options add after a root: every comment, the errors recovered from, what erasure
-	/// kept, the scopes; a failed parse lists its error alone.
-	/// A failed parse has its one error and nothing else listed.
-	fn trailers(&mut self, failed: bool) {
-		let ast = self.ast;
-		if failed {
-			return self.errors(&ast.errors);
-		}
+	/// What the options add after a root: every comment, what erasure kept, the scopes.
+	fn trailers(&mut self) {
 		if self.options.has(Options::COMMENTS) {
 			self.key("comments");
 			self.comment_list(0..self.ast.comments.len() as u32);
-		}
-		if self.options.has(Options::ERROR_RECOVERY) {
-			if self.deep.is_empty() {
-				self.errors(&ast.errors);
-			} else {
-				let mut errors = ast.errors.clone();
-				errors.append(&mut self.deep);
-				errors.sort_by_key(|error| error.pos);
-				self.errors(&errors);
-			}
 		}
 		if self.options.has(Options::ERASE) {
 			self.all_kept();
@@ -594,7 +592,9 @@ impl<'a> Writer<'a> {
 	pub(crate) fn node(&mut self, id: NodeId) {
 		if self.depth == MAX_WALK {
 			let node = self.ast.node(id);
-			self.deep.push(SyntaxError::new(node.start, Code::NestingDepth).to(node.end));
+			if self.deep.is_none_or(|first| node.start < first.pos) {
+				self.deep = Some(SyntaxError::new(node.start, Code::NestingDepth).to(node.end));
+			}
 			self.adopted.clear();
 			return self.json.null();
 		}

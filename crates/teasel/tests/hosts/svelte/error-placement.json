@@ -1,15 +1,11 @@
 {
 	"node": null,
-	"errors": [
-		{
-			"code": 217,
-			"args": [
-				"svelte:window"
-			],
-			"pos": 5,
-			"end": 5,
-			"line": 1,
-			"column": 5
-		}
-	]
+	"error": {
+		"code": "svelte_meta_invalid_placement",
+		"args": [
+			"svelte:window"
+		],
+		"pos": 5,
+		"end": 5
+	}
 }
