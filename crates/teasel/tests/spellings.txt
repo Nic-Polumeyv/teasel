@@ -352,8 +352,6 @@ checkType
 children
 class
 class-name
-code
-column
 combinator
 comment
 comments
@@ -392,7 +390,6 @@ enum-member
 enumor
 erased
 error
-errors
 exportKind
 export_kind
 exported
@@ -408,7 +405,6 @@ fallback
 falseType
 fields
 finalizer
-first
 flags
 float
 for
@@ -454,7 +450,6 @@ leading
 left
 len
 let
-line
 list
 lists
 literal
@@ -504,7 +499,6 @@ parent
 parenthesized
 pattern
 pending
-pos
 position
 prefix
 prelude
@@ -534,7 +528,6 @@ rows
 scope
 scopes
 script
-second
 selectors
 set
 shorthand

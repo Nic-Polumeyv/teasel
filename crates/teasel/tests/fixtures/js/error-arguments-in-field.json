@@ -1,13 +1,11 @@
 {
 	"node": null,
-	"errors": [
-		{
-			"code": 71,
-			"args": [],
-			"pos": 14,
-			"end": 14,
-			"line": 1,
-			"column": 14
-		}
-	]
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"Cannot use 'arguments' in class field initializer"
+		],
+		"pos": 14,
+		"end": 14
+	}
 }

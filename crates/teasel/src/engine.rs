@@ -2,11 +2,13 @@
 
 use crate::Options;
 use crate::ast::{Ast, List};
+use crate::error::SyntaxError;
+use crate::interner::StrId;
 use crate::comments::attach;
 use crate::handed::Raw;
 use crate::layout::{Field, Ty};
 use crate::parser::{Entry, parse_at};
-use crate::positions::Positions;
+use crate::positions::{Cursor, Positions};
 use crate::recipe::{Op, Rest, Slot};
 use crate::scopes;
 use crate::svelte;
@@ -339,14 +341,16 @@ const fn ty(ty: Ty) -> &'static str {
 /// at `words`.
 pub fn parse(source: &str, options: Options, entry: Entry) {
 	let positions = Positions::new(source);
-	read(source, options, entry, 0, |ast, roots, options, words| {
-		let failed = roots.is_none();
+	read(source, options, entry, 0, |ast, parsed, options, words| {
+		let failed = parsed.is_err();
 		let markup = matches!(entry, Entry::Svelte | Entry::StyleSheet);
-		prepare(ast, source, &positions, options, failed, markup);
-		// the roots by number, the options the answer was read with, each view's length, then where
-		// the tree's buffers sit folded into two words: the decoder keeps its views while that holds
+		prepare(ast, &positions, options, failed, markup);
+		// the roots by number, the options the answer was read with, each view's length, where the
+		// tree's buffers sit folded into two words: the decoder keeps its views while that holds;
+		// then a failed parse's error: its code, its span as JavaScript counts it, its two
+		// arguments as strings of the tree, `u32::MAX` for one it does not have
 		words.clear();
-		let roots = roots.map_or(&[][..], |roots| ast.list(roots));
+		let roots = parsed.map_or(&[][..], |roots| ast.list(roots));
 		words.push(roots.len() as u32);
 		words.extend(roots.iter().map(|root| root.unwrap().index()));
 		words.push((options.0 & !FAILED) | if failed { FAILED } else { 0 });
@@ -360,6 +364,11 @@ pub fn parse(source: &str, options: Options, entry: Entry) {
 		};
 		ast.views(options.typescript(), &mut note);
 		words.extend_from_slice(&[sits as u32, (sits >> 32) as u32]);
+		if let Err(error) = parsed {
+			let span = positions.span(&mut Cursor::default(), error.pos, error.end);
+			let [first, second] = error.args.map(|arg| arg.map_or(u32::MAX, StrId::index));
+			words.extend_from_slice(&[error.code as u32, span.start, span.end, first, second]);
+		}
 	});
 }
 
@@ -417,13 +426,14 @@ pub fn entry(index: f64) -> Result<Entry, String> {
 const FAILED: u32 = 1 << 31;
 
 /// Parses with the session's tree of its language, in TypeScript when a component's script tag
-/// says so; `finish` gets the tree, its roots, the options as they ended up and the words.
+/// says so; `finish` gets the tree, its roots or the error the parse failed with, the options as
+/// they ended up and the words.
 pub(crate) fn read<R>(
 	source: &str,
 	options: Options,
 	entry: Entry,
 	offset: u32,
-	finish: impl FnOnce(&mut Ast, Option<List>, Options, &mut Words) -> R,
+	finish: impl FnOnce(&mut Ast, Result<List, SyntaxError>, Options, &mut Words) -> R,
 ) -> R {
 	let says = entry == Entry::Svelte && svelte::typescript(source);
 	let options = if !options.typescript() && says {
@@ -440,60 +450,40 @@ pub(crate) fn read<R>(
 			ast
 		});
 		let (mut ast, parsed) = parse_at(source, offset, entry, options, "", reused);
-		let mut roots = match parsed {
-			Ok((roots, _)) => Some(roots),
-			Err(error) => fail(&mut ast, *error),
+		let mut parsed = match parsed {
+			Ok((roots, _)) => Ok(roots),
+			Err(error) => Err(*error),
 		};
-		if let Some(list) = roots {
+		if let Ok(roots) = parsed {
 			if options.has(Options::COMMENTS) {
-				attach(&mut ast, source, list, offset);
+				attach(&mut ast, source, roots, offset);
 			}
 			if options.has(Options::SCOPES) {
-				scopes::analyze(&mut ast, entry, list);
-				let errors = std::mem::take(&mut ast.scopes.as_mut().unwrap().errors);
-				if !errors.is_empty() {
-					if options.has(Options::ERROR_RECOVERY) {
-						ast.errors.extend(errors);
-						ast.errors.sort_by_key(|error| error.pos);
-					} else {
-						roots = fail(&mut ast, errors[0]);
-					}
+				scopes::analyze(&mut ast, entry, roots);
+				if let Some(error) = ast.scopes.as_mut().unwrap().error.take()
+					&& !options.has(Options::ERROR_RECOVERY)
+				{
+					parsed = Err(error);
 				}
 			}
 		}
-		if options.has(Options::ERASE) && roots.is_some() {
+		if options.has(Options::ERASE) && parsed.is_ok() {
 			ast.mark_erased();
 		} else {
 			ast.erased.clear();
 		}
-		let answer = finish(&mut ast, roots, options, &mut session.words);
+		let answer = finish(&mut ast, parsed, options, &mut session.words);
 		*slot = Some(ast);
 		answer
 	})
 }
 
 /// What the decoder reading the tree in place needs beside it: every node's span as JavaScript
-/// counts it, the nodes erasure leaves out, the comments, the errors and the strings' UTF-16
-/// starts; a failed parse prepares its error row alone.
-fn prepare(ast: &mut Ast, source: &str, positions: &Positions, options: Options, failed: bool, markup: bool) {
+/// counts it, the nodes erasure leaves out, the comments and the strings' UTF-16 starts; a failed
+/// parse has no tree to prepare.
+fn prepare(ast: &mut Ast, positions: &Positions, options: Options, failed: bool, markup: bool) {
 	if !failed {
 		prepare_tree(ast, positions, options, markup);
-	}
-	ast.error_rows.clear();
-	if failed || options.has(Options::ERROR_RECOVERY) {
-		let places = positions.of_errors(source, &ast.errors);
-		for (error, [pos, end, line, column]) in ast.errors.iter().zip(places) {
-			let [first, second] = error.args;
-			ast.error_rows.push(crate::ast::ErrorRow {
-				code: error.code as u32,
-				first,
-				second,
-				pos,
-				end,
-				line,
-				column,
-			});
-		}
 	}
 	ast.units.clear();
 	let (text, starts, _) = ast.strings.buffers();
@@ -535,12 +525,4 @@ fn prepare_tree(ast: &mut Ast, positions: &Positions, options: Options, markup: 
 	if options.has(Options::COMMENTS) || markup {
 		positions.map_comments(&ast.comments, &mut ast.comment_rows);
 	}
-}
-
-/// A parse that failed answers as one that recovered from nothing but its error: no roots, the
-/// error alone in `errors`, and nothing else listed.
-fn fail(ast: &mut Ast, error: crate::SyntaxError) -> Option<List> {
-	ast.errors.clear();
-	ast.errors.push(error);
-	None
 }

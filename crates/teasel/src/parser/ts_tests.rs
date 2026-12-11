@@ -143,7 +143,7 @@ fn optional_marker_needs_an_arrow() {
 		(error.code, error.pos)
 	};
 	assert_eq!(error("(a, b?)"), (crate::error::Code::UnexpectedToken, 6));
-	assert_eq!(error("(a?)"), (crate::error::Code::UnexpectedEof, 4));
+	assert_eq!(error("(a?)"), (crate::error::Code::UnexpectedToken, 4));
 	assert_eq!(error("f(a?)"), (crate::error::Code::UnexpectedToken, 4));
 	assert!(at(Entry::Expression, "(a, b?) => a", 0, options, "").is_ok());
 	assert!(at(Entry::Expression, "f((a?) => a)", 0, options, "").is_ok());
@@ -237,19 +237,20 @@ fn failed_attempts_leave_nothing() {
 
 #[test]
 fn failed_attempt_leaves_no_scope() {
-	let options = Options(Options::MODULE | Options::ERROR_RECOVERY);
-	let src = "let b; <T>(x) => { let a; let a; }; let b;";
-	let (ast, _, _) = one(crate::parse_at(src, 0, Entry::Program, typescript(options), "")).unwrap();
-	let redeclared: Vec<u32> = ast
-		.errors
-		.iter()
-		.filter(|e| e.code == crate::error::Code::Redeclaration)
-		.map(|e| e.pos)
-		.collect();
-	assert_eq!(
-		redeclared,
-		[src.rfind("a;").unwrap() as u32, src.rfind("b;").unwrap() as u32]
-	);
+	let options = Options(Options::MODULE);
+	// the type assertion `<T>(x)` is tried and given up for the arrow: were its scope left open,
+	// neither name would be declared twice in one scope
+	for (src, twice) in [
+		("let b; <T>(x) => { let a; let a; };", "a;"),
+		("let b; <T>(x) => { let a; }; let b;", "b;"),
+	] {
+		let error = one(crate::parse_at(src, 0, Entry::Program, typescript(options), "")).unwrap_err();
+		assert_eq!(
+			(error.code, error.pos),
+			(crate::error::Code::Redeclaration, src.rfind(twice).unwrap() as u32),
+			"{src}"
+		);
+	}
 }
 
 #[test]
@@ -263,7 +264,6 @@ fn a_predicate_recovers_past_a_bad_character() {
 				.any(|node| matches!(node.kind, NodeKind::TypePredicate { .. })),
 			"{src}"
 		);
-		assert_eq!(ast.errors.len(), 1, "{src}");
 	}
 }
 

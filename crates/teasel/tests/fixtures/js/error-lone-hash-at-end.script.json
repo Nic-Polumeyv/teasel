@@ -1,15 +1,11 @@
 {
 	"node": null,
-	"errors": [
-		{
-			"code": 8,
-			"args": [
-				"𐀀"
-			],
-			"pos": 3,
-			"end": 3,
-			"line": 1,
-			"column": 3
-		}
-	]
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"Unexpected character '𐀀'"
+		],
+		"pos": 3,
+		"end": 3
+	}
 }

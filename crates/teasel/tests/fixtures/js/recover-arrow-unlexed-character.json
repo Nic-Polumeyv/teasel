@@ -167,46 +167,6 @@
 		"sourceType": "module"
 	},
 	"comments": [],
-	"errors": [
-		{
-			"code": 0,
-			"args": [],
-			"pos": 11,
-			"end": 12,
-			"line": 1,
-			"column": 11
-		},
-		{
-			"code": 8,
-			"args": [
-				")"
-			],
-			"pos": 11,
-			"end": 11,
-			"line": 1,
-			"column": 11
-		},
-		{
-			"code": 8,
-			"args": [
-				"@"
-			],
-			"pos": 25,
-			"end": 25,
-			"line": 2,
-			"column": 5
-		},
-		{
-			"code": 8,
-			"args": [
-				"@"
-			],
-			"pos": 50,
-			"end": 50,
-			"line": 3,
-			"column": 11
-		}
-	],
 	"scopes": [
 		{
 			"kind": "module",

@@ -160,7 +160,7 @@ impl Walker<'_> {
 	pub(super) fn stylesheet(&mut self) -> Result<NodeId> {
 		let (children, comments, read) = self.sheet(None);
 		if let Err(error) = read {
-			self.report(error)?;
+			self.report(|_| error)?;
 			self.at = self.len();
 		}
 		let end = self.len();
@@ -214,7 +214,7 @@ impl Walker<'_> {
 			if self.eat("<!--") {
 				match self.rest().find("-->") {
 					Some(i) => self.at += i as u32 + 3,
-					None => return self.fail(self.len(), self.len(), Code::Expected, Some("-->")),
+					None => return self.fail(self.len(), self.len(), Code::ExpectedToken, &["-->"]),
 				}
 			}
 			self.space();
@@ -227,7 +227,7 @@ impl Walker<'_> {
 		self.expect("/*")?;
 		match self.rest().find("*/") {
 			Some(i) => self.at += i as u32 + 2,
-			None => return self.fail(self.len(), self.len(), Code::Expected, Some("*/")),
+			None => return self.fail(self.len(), self.len(), Code::ExpectedToken, &["*/"]),
 		}
 		Ok(CssComment {
 			start,
@@ -285,7 +285,7 @@ impl Walker<'_> {
 			self.expect(",")?;
 			self.css_space(comments, true)?;
 		}
-		self.fail(self.len(), self.len(), Code::UnexpectedEof, None)
+		self.fail(self.len(), self.len(), Code::UnexpectedEof, &[])
 	}
 
 	fn selector(&mut self, comments: &mut Vec<CssComment>, inside_pseudo: bool) -> Result<NodeId> {
@@ -432,11 +432,11 @@ impl Walker<'_> {
 				relative_start = self.tree().node(next).start;
 				self.space();
 				if self.matches(",") || self.matches(closer) {
-					return self.fail(self.at, self.at, Code::Expected, Some("a selector"));
+					return self.fail(self.at, self.at, Code::CssSelectorInvalid, &[]);
 				}
 			}
 		}
-		self.fail(self.len(), self.len(), Code::UnexpectedEof, None)
+		self.fail(self.len(), self.len(), Code::UnexpectedEof, &[])
 	}
 
 	fn relative_selector(&mut self, combinator: Option<NodeId>, selectors: &[NodeId], start: u32, end: u32) -> NodeId {
@@ -493,7 +493,7 @@ impl Walker<'_> {
 	/// One more block or argument list open, `MAX_DEPTH` at most.
 	fn css_nest(&mut self) -> Result<()> {
 		if self.nesting >= crate::parser::MAX_DEPTH {
-			return self.fail(self.at, self.at + 1, Code::NestingDepth, None);
+			return self.fail(self.at, self.at + 1, Code::NestingDepth, &[]);
 		}
 		self.nesting += 1;
 		Ok(())
@@ -548,7 +548,7 @@ impl Walker<'_> {
 		self.space();
 		let value = self.css_value(comments, true)?;
 		if value.is_empty() && !property.starts_with("--") {
-			return self.fail(start, index, Code::Expected, Some("a declaration value"));
+			return self.fail(start, index, Code::CssEmptyDeclaration, &[]);
 		}
 		let end = self.at;
 		if !self.matches("}") {
@@ -609,7 +609,7 @@ impl Walker<'_> {
 			units += c.len_utf16() as u32;
 			self.at += c.len_utf8() as u32;
 		}
-		self.fail(self.len(), self.len(), Code::UnexpectedEof, None)
+		self.fail(self.len(), self.len(), Code::UnexpectedEof, &[])
 	}
 
 	/// `foo`, `'foo bar'` or `"foo bar"`.
@@ -640,7 +640,7 @@ impl Walker<'_> {
 			}
 			self.at += c.len_utf8() as u32;
 		}
-		self.fail(self.len(), self.len(), Code::UnexpectedEof, None)
+		self.fail(self.len(), self.len(), Code::UnexpectedEof, &[])
 	}
 
 	/// An identifier as CSS Syntax spells one, escapes decoded.
@@ -652,7 +652,7 @@ impl Walker<'_> {
 			.unwrap_or(rest)
 			.starts_with(|c: char| c.is_ascii_digit());
 		if digit_first {
-			return self.fail(start, start, Code::Expected, Some("a valid CSS identifier"));
+			return self.fail(start, start, Code::CssExpectedIdentifier, &[]);
 		}
 		let mut identifier = String::new();
 		while let Some(c) = self.char() {
@@ -683,7 +683,7 @@ impl Walker<'_> {
 			}
 		}
 		if identifier.is_empty() {
-			return self.fail(start, start, Code::Expected, Some("a valid CSS identifier"));
+			return self.fail(start, start, Code::CssExpectedIdentifier, &[]);
 		}
 		Ok(identifier)
 	}

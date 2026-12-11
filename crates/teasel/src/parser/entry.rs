@@ -63,7 +63,6 @@ fn read<const TS: bool>(
 		parser.close();
 		roots
 	};
-	ast.errors.sort_by_key(|error| error.pos);
 	ast.spare.0 = Some(scratch);
 	(ast, roots)
 }
@@ -173,7 +172,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	) -> Self {
 		let module = options.has(Options::MODULE);
 		let comments = std::mem::take(&mut ast.comments);
-		scratch.errors.clear();
 		// a walker asks with a few short texts, the same one many times in a row
 		if scratch.stops_of != stop {
 			scratch.stops_of.clear();
@@ -236,17 +234,9 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		}
 	}
 
-	/// The comments and the errors of the read, back in the tree.
+	/// The comments of the read, back in the tree.
 	pub(crate) fn close(&mut self) {
 		self.ast.comments = std::mem::take(&mut self.lexer.comments);
-		self.ast.errors.append(&mut self.scratch.errors);
-		if let Some(mut soft) = self.lexer.soft.take() {
-			for (at, arg) in std::mem::take(&mut soft.error_args) {
-				let arg = self.ast.strings.intern(&arg);
-				soft.errors[at] = soft.errors[at].arg(arg);
-			}
-			self.ast.errors.append(&mut soft.errors);
-		}
 	}
 
 	/// The error a failed strict read ends with.
@@ -292,7 +282,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			// under recovery, what was read is skipped and an empty identifier stands where it failed
 			Err(error) if self.recovering() => {
 				let at = error.pos;
-				self.record_soft(*error);
 				self.skip_to_end();
 				self.prev_end = self.prev_end.max(at);
 				if entry == Entry::Params {
@@ -458,11 +447,13 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			&& std::mem::replace(&mut self.liberal_at, u32::MAX) != prev.start
 			&& !self.error
 		{
-			let word = self.scratch.values.word(self.src, prev.start as usize, prev.end as usize);
-			let arg = self.ast.strings.intern(word);
-			let error = SyntaxError::new(prev.start, Code::EscapeInKeyword).to(prev.end).arg(arg);
 			let (tok, prev_end) = (self.tok, self.prev_end);
-			if !self.softly(error) {
+			let escaped = |p: &mut Self| {
+				let word = p.scratch.values.word(p.src, prev.start as usize, prev.end as usize);
+				let arg = p.ast.strings.intern(word);
+				SyntaxError::new(prev.start, Code::EscapeInKeyword).to(prev.end).arg(arg)
+			};
+			if !self.softly(escaped) {
 				return;
 			}
 			(self.tok, self.prev_end) = (tok, prev_end);
@@ -636,18 +627,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		self.recover && self.speculating == 0
 	}
 
-	/// An error recorded under recovery, once per position and code.
-	pub(super) fn record_soft(&mut self, error: SyntaxError) {
-		if self
-			.scratch
-			.errors
-			.last()
-			.is_none_or(|last| (last.pos, last.code) != (error.pos, error.code))
-		{
-			self.scratch.errors.push(error);
-		}
-	}
-
 	/// The cursor as it stands, kept for the recovery that will read on from it.
 	pub(super) fn meet(&mut self) {
 		self.scratch.met = Met {
@@ -701,18 +680,18 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		self.ended(SyntaxError::new(pos, code).arg(arg))
 	}
 
-	/// An error the read goes on past under recovery: whether it did. Otherwise it is the
-	/// parse's, and the caller returns.
-	pub(super) fn softly(&mut self, error: SyntaxError) -> bool {
+	/// Whether the read goes on past an error, as it does under recovery. Otherwise `error` is
+	/// the parse's, and the caller returns.
+	pub(super) fn softly(&mut self, error: impl FnOnce(&mut Self) -> SyntaxError) -> bool {
 		if self.error {
 			return false;
 		}
-		if !self.recovering() {
-			self.record(error);
-			return false;
+		if self.recovering() {
+			return true;
 		}
-		self.record_soft(error);
-		true
+		let error = error(self);
+		self.record(error);
+		false
 	}
 
 	/// The template at the cursor, which the grammar does not take as one, is its backquote
@@ -747,7 +726,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		}
 	}
 
-	/// What `fail` would raise, recorded under recovery.
+	/// What `fail` would raise, passed over under recovery: whether it was.
 	pub(super) fn soft_unexpected(&mut self) -> bool {
 		if self.error {
 			return false;
@@ -756,13 +735,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			self.fail();
 			return false;
 		}
-		let code = if self.tok.kind == Kind::Eof && !self.stopped() {
-			Code::UnexpectedEof
-		} else {
-			Code::UnexpectedToken
-		};
-		let error = self.error_at(self.tok.start, code);
-		self.record_soft(error);
 		self.raw_backquote();
 		true
 	}
@@ -818,8 +790,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		if !self.error {
 			return Some(statement);
 		}
-		let error = self.caught();
-		self.record_soft(error);
+		self.caught();
 		self.unwind(mark);
 		if place == 0 {
 			self.scratch.checks.exports.truncate(exported);

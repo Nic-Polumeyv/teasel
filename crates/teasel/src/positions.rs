@@ -53,26 +53,6 @@ impl Positions {
 		}
 	}
 
-	/// The UTF-16 offset each line of `source` starts at, the first line's 0: a line ends at
-	/// `\n`, at `\r` not before `\n`, and at U+2028 and U+2029.
-	fn lines<'a>(&'a self, source: &'a str) -> impl Iterator<Item = u32> + 'a {
-		let bytes = source.as_bytes();
-		let mut cursor = Cursor::default();
-		let mut next = Some(0);
-		std::iter::from_fn(move || {
-			let start = next?;
-			let end = start + crate::parser::scan::line_end(&bytes[start..]);
-			next = bytes.get(end).map(|&b| {
-				end + match b {
-					b'\r' if bytes.get(end + 1) == Some(&b'\n') => 2,
-					b'\n' | b'\r' => 1,
-					_ => 3,
-				}
-			});
-			Some(self.offset(&mut cursor, start as u32))
-		})
-	}
-
 	/// Every node's span as UTF-16 offsets into `spans`, when the source has gaps.
 	pub(crate) fn map_nodes(&self, nodes: &[crate::ast::Node], spans: &mut Handed<Span>) {
 		spans.clear();
@@ -92,26 +72,6 @@ impl Positions {
 		cursor.gap = gap;
 		let (to, _) = self.offset_from(gap, end);
 		Span { start: from, end: to }
-	}
-
-	/// Where each error is, as JavaScript counts: `pos`, `end`, and the line and column of `pos`,
-	/// from the lines up to the last of them.
-	pub(crate) fn of_errors(&self, source: &str, errors: &[crate::SyntaxError]) -> Vec<[u32; 4]> {
-		let Some(last) = errors.iter().map(|e| e.pos.max(e.end)).max() else {
-			return Vec::new();
-		};
-		let upto = source.ceil_char_boundary(last as usize);
-		let lines: Vec<u32> = self.lines(&source[..upto]).collect();
-		let mut cursor = Cursor::default();
-		errors
-			.iter()
-			.map(|error| {
-				let pos = self.offset(&mut cursor, error.pos);
-				let end = self.offset(&mut cursor, error.end);
-				let line = lines.partition_point(|&start| start <= pos);
-				[pos, end, line as u32, pos - lines[line - 1]]
-			})
-			.collect()
 	}
 
 	/// Each comment's row.
@@ -157,17 +117,4 @@ fn locate<T>(items: &[T], hint: usize, byte: u32, key: impl Fn(&T) -> u32) -> us
 		}
 	}
 	items.partition_point(|item| key(item) <= byte)
-}
-
-#[cfg(test)]
-mod tests {
-	use super::Positions;
-
-	#[test]
-	fn lines() {
-		let lines = |text: &str| Positions::new(text).lines(text).collect::<Vec<_>>();
-		assert_eq!(lines("a\nb\r\nc\rd\u{2028}e\u{2029}f𝒳\ng"), [0, 2, 5, 7, 9, 11, 15]);
-		assert_eq!(lines(""), [0]);
-		assert_eq!(lines("\r\n\r"), [0, 2, 3]);
-	}
 }

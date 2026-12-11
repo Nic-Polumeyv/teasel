@@ -338,7 +338,7 @@ fn deep_trees() {
 			for recover in [0, Options::ERROR_RECOVERY] {
 				let options = Options(Options::MODULE | Options::COMMENTS | Options::SCOPES | recover);
 				crate::engine::read(&source, options, Entry::Program, 0, |ast, roots, _, _| {
-					assert!(roots.is_some() && ast.errors.is_empty());
+					assert!(roots.is_ok());
 					let scopes = ast.scopes.as_ref().unwrap();
 					let text = |r: &crate::scopes::Reference| &source[ast.node(r.node).start as usize..ast.node(r.node).end as usize];
 					let names: Vec<_> = scopes.references.iter().map(|r| (text(r), r.binding.is_some())).collect();
@@ -354,8 +354,8 @@ fn deep_trees() {
 		.stack_size(64 << 20)
 		.spawn(move || {
 			let answer = |bits: u32| crate::estree::parse(&source, Entry::Program, 0, Options(Options::MODULE | bits));
-			let code = Code::NestingDepth as u32;
-			let failed = format!(r#"{{"node":null,"errors":[{{"code":{code},"args":[],"pos":14,"end":69555,"line":2,"column":6}}]}}"#);
+			let sentence = Code::NestingDepth.sentence().unwrap();
+			let failed = format!(r#"{{"node":null,"error":{{"code":"js_parse_error","args":["{sentence}"],"pos":14,"end":14}}}}"#);
 			for bits in [0, Options::COMMENTS, Options::SCOPES] {
 				assert_eq!(answer(bits), failed);
 			}
@@ -455,15 +455,13 @@ impl Api {
 	}
 
 	/// Parses under recovery and checks what the recovered tree promises: it never fails, its
-	/// roots end within what was consumed, a parent contains its children, a placeholder has no
-	/// width, and there are errors exactly when the strict parse throws.
+	/// roots end within what was consumed, a parent contains its children and a placeholder has
+	/// no width.
 	fn recovered(&self, src: &str, offset: u32, entry: Entry, options: Options, stop: &str) -> (Ast, Vec<NodeId>, u32) {
-		let throws = self.run(src, offset, entry, options, stop).is_err();
 		let recovering = options.with(Options::ERROR_RECOVERY);
 		let (ast, roots, end) = self
 			.run(src, offset, entry, recovering, stop)
 			.unwrap_or_else(|e| panic!("{src:?}: {e}"));
-		assert_eq!(!ast.errors.is_empty(), throws, "{src:?}: errors {:?}", ast.errors);
 		let mut stack = roots.clone();
 		let mut children = Vec::new();
 		for &root in &roots {
@@ -511,26 +509,20 @@ impl Api {
 #[test]
 fn recovery() {
 	let module = Options(Options::MODULE);
-	fn codes(ast: &Ast) -> Vec<String> {
-		ast.errors
-			.iter()
-			.map(|e| format!("{}@{}", e.code.name(), e.pos))
-			.collect()
-	}
 	let expr = |src: &str, stop: &str| {
 		let (ast, roots, end) = JS.recovered(src, 1, Entry::Expression, module, stop);
-		(dump(&ast, roots[0], &plain), end, codes(&ast))
+		(dump(&ast, roots[0], &plain), end)
 	};
 
 	// a missing operand or name: a placeholder where the token was expected
 	assert_eq!(
 		expr("{x.}", "}"),
-		(r#"MemberExpression { object: Identifier { name: "x" }, property: Identifier { name: "" }, computed: false, optional: false }"#.into(), 3, vec!["unexpected_token@3".into()])
+		(r#"MemberExpression { object: Identifier { name: "x" }, property: Identifier { name: "" }, computed: false, optional: false }"#.into(), 3)
 	);
 	// a stop word after `.` is a property name: the host's syntax cannot start there
 	assert_eq!(
 		expr("{obj. as item}", "as"),
-		(r#"MemberExpression { object: Identifier { name: "obj" }, property: Identifier { name: "as" }, computed: false, optional: false }"#.into(), 8, vec![])
+		(r#"MemberExpression { object: Identifier { name: "obj" }, property: Identifier { name: "as" }, computed: false, optional: false }"#.into(), 8)
 	);
 	assert_eq!(
 		expr("{a + }", "}"),
@@ -538,28 +530,19 @@ fn recovery() {
 			r#"BinaryExpression { operator: Add, left: Identifier { name: "a" }, right: Identifier { name: "" } }"#
 				.into(),
 			5,
-			vec!["unexpected_token@5".into()],
 		)
 	);
 	// a missing closer: the expression fails, a placeholder stands for it, the host's token kept
 	assert_eq!(
 		expr("{f(a, }", "}"),
-		(
-			r#"Identifier { name: "" }"#.into(),
-			6,
-			vec!["unexpected_token@6".into()]
-		)
+		(r#"Identifier { name: "" }"#.into(), 6)
 	);
 	assert_eq!(
 		expr("{[f(a, ]}", "}"),
-		(
-			r#"Identifier { name: "" }"#.into(),
-			8,
-			vec!["unexpected_token@7".into()]
-		)
+		(r#"Identifier { name: "" }"#.into(), 8)
 	);
-	// nothing wrong: the strict tree, no errors
-	assert_eq!(expr("{a + b}", "}"), (super::tests::expr("a + b"), 6, vec![]));
+	// nothing wrong: the strict tree
+	assert_eq!(expr("{a + b}", "}"), (super::tests::expr("a + b"), 6));
 
 	// the host's declaration tag: `let` is a declaration in strict code, its name a placeholder
 	let (ast, roots, end) = JS.recovered("{let }", 1, Entry::Statement, module, "}");
@@ -567,17 +550,15 @@ fn recovery() {
 		dump(&ast, roots[0], &plain),
 		r#"VariableDeclaration { declarations: [VariableDeclarator { id: Identifier { name: "" }, init: None }], kind: Let }"#
 	);
-	assert_eq!((end, codes(&ast)), (5, vec!["unexpected_token@5".into()]));
+	assert_eq!(end, 5);
 	let (ast, roots, _) = JS.recovered("{const x}", 1, Entry::Statement, module, "}");
 	assert_eq!(
 		dump(&ast, roots[0], &plain),
 		r#"VariableDeclaration { declarations: [VariableDeclarator { id: Identifier { name: "x" }, init: None }], kind: Const }"#
 	);
-	assert_eq!(codes(&ast), ["unexpected_token@8"]);
 
 	// unterminated tokens run to the end of their line or of the source
 	let (ast, _, _) = JS.recovered("x = 'abc\ny = 1", 0, Entry::Program, module, "");
-	assert_eq!(codes(&ast), ["unterminated_string@4"]);
 	assert_eq!(
 		script_body(&ast),
 		[
@@ -586,16 +567,14 @@ fn recovery() {
 		]
 	);
 	let (ast, _, _) = JS.recovered("f(`abc${x} ", 0, Entry::Program, module, "");
-	assert_eq!(codes(&ast), ["unterminated_template@10", "unexpected_eof@11"]);
+	assert!(script_body(&ast).is_empty());
 	let (ast, _, _) = JS.recovered("/* c", 0, Entry::Program, module, "");
-	assert_eq!(codes(&ast), ["unterminated_comment@0"]);
 	assert_eq!(ast.comments.len(), 1);
 	// a character no token starts, inside an arrow's parameters: the arrow is read around it
 	let (ast, _, _) = JS.recovered("f((a, b = #) => a);", 0, Entry::Program, module, "");
-	assert_eq!(codes(&ast), ["unexpected_token@11", "unexpected_character@11"]);
 	assert!(script_body(&ast)[0].contains("ArrowFunctionExpression"));
 
-	// a missing semicolon is recorded and the statement kept; a statement that fails is skipped
+	// a statement missing its semicolon is kept; a statement that fails is skipped
 	// to `;`, the closing brace or a keyword on a new line
 	let (ast, _, _) = JS.recovered(
 		"let x = ;\nfoo bar baz;\nlet y = (\nz = 1",
@@ -604,25 +583,8 @@ fn recovery() {
 		module,
 		"",
 	);
-	assert_eq!(
-		codes(&ast),
-		[
-			"unexpected_token@8",
-			"unexpected_token@14",
-			"unexpected_token@18",
-			"unexpected_eof@38"
-		]
-	);
 	assert_eq!(script_body(&ast).len(), 4);
 	let (ast, _, _) = JS.recovered("f(;\nx = 1;\nlet y = )\nreturn", 0, Entry::Program, module, "");
-	assert_eq!(
-		codes(&ast),
-		[
-			"unexpected_token@2",
-			"unexpected_token@19",
-			"return_outside_function@21"
-		]
-	);
 	let body = script_body(&ast);
 	assert_eq!(body.len(), 2);
 	assert!(body[1].starts_with("VariableDeclaration"));
@@ -633,24 +595,22 @@ fn recovery() {
 	for src in ["namespace N {\n/", "interface I {\n/", "enum E {\n/"] {
 		TS.recovered(src, 0, Entry::Program, module, "");
 	}
-	assert_eq!(codes(&ast), ["unexpected_eof@26"]);
-	// a closer nothing opened is reported and skipped
+	assert!(script_body(&ast).is_empty());
+	// a closer nothing opened is skipped
 	let (ast, _, _) = JS.recovered("x; ) y", 0, Entry::Program, module, "");
-	assert_eq!(codes(&ast), ["unexpected_token@3"]);
 	assert_eq!(script_body(&ast).len(), 2);
 
 	// entries: what follows the root is the host's, as in strict mode; a parameter list that fails is empty
 	let (ast, roots, end) = JS.recovered("{a b}", 1, Entry::Expression, module, "}");
 	assert_eq!(
-		(dump(&ast, roots[0], &plain).as_str(), end, codes(&ast)),
-		(r#"Identifier { name: "a" }"#, 2, vec![])
+		(dump(&ast, roots[0], &plain).as_str(), end),
+		(r#"Identifier { name: "a" }"#, 2)
 	);
-	let (ast, roots, end) = JS.recovered("(a, , b)", 0, Entry::Params, module, "");
-	assert_eq!(roots.len(), 3);
-	assert_eq!((end, codes(&ast)), (8, vec!["unexpected_token@4".into()]));
+	let (_, roots, end) = JS.recovered("(a, , b)", 0, Entry::Params, module, "");
+	assert_eq!((roots.len(), end), (3, 8));
 	let (ast, roots, end) = JS.recovered("{#each xs as [a, }", 13, Entry::Pattern, module, "}");
 	assert_eq!(dump(&ast, roots[0], &plain), r#"Identifier { name: "" }"#);
-	assert_eq!((end, codes(&ast)), (17, vec!["unexpected_token@17".into()]));
+	assert_eq!(end, 17);
 
 	// a placeholder is neither a binding nor a reference
 	let (mut ast, roots, _) = JS.recovered("let = f(a, b)", 0, Entry::Program, module, "");
@@ -669,17 +629,16 @@ fn recovery() {
 
 	// a regular expression whose flags do not read is passed over as far as it was read
 	{
-		let (ast, _, end) = JS.recovered("/a/g\\u{1}", 0, Entry::Expression, module, "");
-		assert_eq!((end, codes(&ast)), (9, vec!["invalid_unicode_escape@4".to_string()]));
+		let (_, _, end) = JS.recovered("/a/g\\u{1}", 0, Entry::Expression, module, "");
+		assert_eq!(end, 9);
 	}
 
 	// TypeScript: a speculation fails as in strict mode, so `g<A, B` is a sequence; a missing type
 	// is a placeholder
 	{
-		let (ast, _, end) = TS.recovered("{g<A, B }", 1, Entry::Expression, module, "}");
-		assert_eq!((end, codes(&ast)), (7, vec![]));
+		let (_, _, end) = TS.recovered("{g<A, B }", 1, Entry::Expression, module, "}");
+		assert_eq!(end, 7);
 		let (ast, _, _) = TS.recovered("let x: = 1", 0, Entry::Program, module, "");
-		assert_eq!(codes(&ast), ["unexpected_token@7"]);
 		assert_eq!(ast.node(ast.last()).end, 10);
 	}
 }
@@ -872,7 +831,7 @@ fn phases() {
 	}
 	best("Json write", &mut || {
 		let _ = Writer::new(&ast, &source, &positions, options.with(Options::COMMENTS))
-			.answer(Entry::Program, Some(roots));
+			.answer(Entry::Program, Ok(roots));
 	});
 	eprintln!(
 		"nodes {} lists {} strings {} comments {}",

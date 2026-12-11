@@ -8,7 +8,6 @@ import { load } from '../dist/engine/addon.js';
 import { engine as native } from '../dist/engine/node.js';
 import { compile } from '../dist/engine/wasm.js';
 import { decode, LINKED, REFERENCE, SCOPE } from '../dist/decode.js';
-import { CODES, type Code } from '../dist/types.js';
 import type { Engine } from '../dist/types.js';
 import { flags, type Flags as Options } from '../dist/options.js';
 import { target } from './target.ts';
@@ -66,8 +65,7 @@ const JS = 0, STYLESHEET = 1, SVELTE = 2;
 const header = (language: number, on: number) => `${language} ${on}`;
 
 // JSON has no RegExp or BigInt, so the writer spells a regular expression's or a BigInt's value null
-// the binary reports a code as its byte, the package as its name
-const as_json = (key: string, value: unknown) => (value instanceof RegExp || typeof value === 'bigint' ? null : key === 'code' && typeof value === 'string' ? CODES.indexOf(value as Code) : value);
+const as_json = (_: string, value: unknown) => (value instanceof RegExp || typeof value === 'bigint' ? null : value);
 
 type Decoded = ReturnType<typeof decode>;
 

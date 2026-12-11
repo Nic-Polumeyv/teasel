@@ -1,15 +1,11 @@
 {
 	"node": null,
-	"errors": [
-		{
-			"code": 41,
-			"args": [
-				"x"
-			],
-			"pos": 31,
-			"end": 31,
-			"line": 3,
-			"column": 5
-		}
-	]
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"Identifier 'x' has already been declared"
+		],
+		"pos": 31,
+		"end": 31
+	}
 }

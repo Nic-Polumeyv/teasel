@@ -1,4 +1,5 @@
 import type { Expression, Identifier, Node, Position } from 'estree';
+import type { CODES } from './codes.ts';
 import type { SvelteNode } from './svelte.ts';
 
 /** A scope, as one of `scopes` on the answer. */
@@ -131,25 +132,27 @@ export interface Kept extends Span {
 }
 
 /**
- * A syntax error, as `errors` lists it. A parse that cannot answer throws the first as a
- * `SyntaxError` with these fields, its `message` the code then each argument in quotes,
- * `expected '}'`.
+ * What a parse that cannot answer returns: no node, and its error in the form Svelte's compiler
+ * raises it, so `e[error.code]({ start: error.pos, end: error.end }, ...error.args)` over
+ * Svelte's errors does.
  */
-export interface Recovered {
-	/** What went wrong, for a caller to branch on; what each code means is at Error codes. */
-	code: Code;
-	/** What the error is about, a name or a token, when the code takes any. */
-	args: readonly string[];
-	/** The start of the token the parser could not accept; for `unexpected_eof`, the end of what was parsed. */
-	pos: number;
-	/** The end of that token, or `pos` when the cause is elsewhere, an earlier declaration say. */
-	end: number;
-	/** 1-based line and 0-based column of `pos`; a thrown `nesting_depth` for a tree too deep for the stack has neither. */
-	line: number;
-	column: number;
+export interface Failed {
+	node: null;
+	error: {
+		/** Which of Svelte's errors it is; `js_parse_error` for every error in JavaScript or TypeScript, and for a tree past the parser's limits. */
+		code: Code;
+		/** What the error's message takes, in the order it takes them; for `js_parse_error`, the sentence that says what is wrong. */
+		args: readonly string[];
+		/** Where Svelte reports the error from; for `js_parse_error`, the start of the token the parser could not accept. */
+		pos: number;
+		/** Where Svelte reports the error to; for `js_parse_error`, `pos`. */
+		end: number;
+	};
+	/** The line and column of `offset` in the text parsed, as on a parse that answers. */
+	locate(offset: number): Position;
 }
 
-/** What a parse returns: the node, and what the options add; a key is there exactly when its option is on. */
+/** What a parse that can answer returns: the node, and what the options add; a key is there exactly when its option is on. */
 export interface Parsed<T> {
 	node: T;
 	/**
@@ -165,8 +168,6 @@ export interface Parsed<T> {
 	comments?: Comment[];
 	/** What erasure left in place; with `typescript: 'erase'`. */
 	typescript?: Kept[];
-	/** The errors recovered from, in source order; with `errorRecovery`. */
-	errors?: Recovered[];
 	/** With `scopes`. */
 	scopes?: Scope[];
 	bindings?: Binding[];
@@ -175,197 +176,8 @@ export interface Parsed<T> {
 	roots?: JsRoot[];
 }
 
-/** Every code the engine can report, by the byte it reports: what a parse error names in `code`. */
-export const CODES = [
-	'unexpected_token',
-	'expected',
-	'unclosed',
-	'unexpected_close',
-	'invalid_name',
-	'duplicate',
-	'placement',
-	'unexpected_eof',
-	'unexpected_character',
-	'unexpected_keyword',
-	'reserved_word',
-	'escape_in_keyword',
-	'nesting_depth',
-	'tree_size',
-	'not_typescript',
-	'unterminated_comment',
-	'unterminated_string',
-	'unterminated_template',
-	'unterminated_regexp',
-	'unterminated_regexp_group',
-	'invalid_regexp_flag',
-	'duplicate_regexp_flag',
-	'invalid_number',
-	'expected_number_in_radix',
-	'identifier_after_number',
-	'numeric_separator_first',
-	'numeric_separator_last',
-	'numeric_separator_double',
-	'numeric_separator_legacy_octal',
-	'bad_character_escape',
-	'bad_template_escape',
-	'invalid_unicode_escape',
-	'expected_unicode_escape',
-	'code_point_out_of_bounds',
-	'strict_with',
-	'strict_delete',
-	'strict_directive_non_simple_params',
-	'strict_binding',
-	'strict_octal',
-	'strict_escape',
-	'let_as_binding',
-	'redeclaration',
-	'duplicate_label',
-	'duplicate_parameter',
-	'duplicate_proto',
-	'duplicate_default',
-	'duplicate_export',
-	'undefined_export',
-	'string_export_without_from',
-	'lone_surrogate_in_module_name',
-	'duplicate_import_attribute',
-	'import_export_in_script',
-	'import_export_not_top_level',
-	'import_meta_outside_module',
-	'import_meta_escaped',
-	'invalid_import_meta',
-	'invalid_new_target',
-	'new_target_escaped',
-	'new_target_outside_function',
-	'unsyntactic',
-	'return_outside_function',
-	'newline_after_throw',
-	'missing_catch_or_finally',
-	'for_in_of_initializer',
-	'for_of_let',
-	'await_as_identifier',
-	'await_outside_async',
-	'await_in_default_value',
-	'yield_as_identifier',
-	'yield_in_default_value',
-	'invalid_in_static_block',
-	'arguments_in_field_initializer',
-	'invalid_assignment_target',
-	'invalid_binding_target',
-	'binding_member_expression',
-	'binding_parenthesized',
-	'optional_chain_assignment',
-	'optional_chain_in_new',
-	'optional_chain_in_tagged_template',
-	'mixed_coalesce',
-	'private_name_outside_in',
-	'undeclared_private_name',
-	'delete_private',
-	'invalid_super',
-	'super_outside_method',
-	'super_call_outside_constructor',
-	'comma_after_rest',
-	'rest_with_default',
-	'accessor_in_pattern',
-	'shorthand_assignment',
-	'pattern_without_initializer',
-	'using_pattern',
-	'using_without_initializer',
-	'using_in_for_in',
-	'using_outside_block',
-	'invalid_default_operator',
-	'getter_params',
-	'setter_params',
-	'setter_rest_param',
-	'generator_constructor',
-	'async_constructor',
-	'accessor_constructor',
-	'duplicate_constructor',
-	'constructor_field',
-	'private_constructor',
-	'static_prototype',
-	'abstract_outside_abstract_class',
-	'abstract_with_implementation',
-	'abstract_with_initializer',
-	'duplicate_accessibility',
-	'duplicate_modifier',
-	'conflicting_modifiers',
-	'modifier_order',
-	'declare_on_method',
-	'readonly_on_method',
-	'readonly_placement',
-	'readonly_type_operand',
-	'override_without_extends',
-	'index_signature_modifier',
-	'private_modifier',
-	'static_block_modifier',
-	'accessor_type_parameters',
-	'constructor_type_parameters',
-	'setter_return_type',
-	'decorator_placement',
-	'decorator_on_constructor',
-	'decorator_without_body',
-	'this_parameter_modifiers',
-	'optional_with_initializer',
-	'required_after_optional',
-	'optional_rest',
-	'setter_optional_parameter',
-	'setter_parameter_initializer',
-	'constructor_return_type',
-	'constructor_modifier',
-	'index_signature_type',
-	'predicate_placement',
-	'infer_placement',
-	'const_assertion_target',
-	'catch_clause_type',
-	'abstract_placement',
-	'export_assignment_in_namespace',
-	'quoted_module_name',
-	'implementation_in_ambient',
-	'initializer_in_ambient',
-	'ambient_const_initializer',
-	'export_declare_without_declaration',
-	'interface_without_name',
-	'type_redeclaration',
-	'import_type_alias',
-	'type_import_argument',
-	'type_import_default_and_named',
-	'type_modifier_in_type_import',
-	'type_annotation_after_default',
-	'empty_type_arguments',
-	'empty_type_parameters',
-	'empty_list',
-	'type_member_modifier',
-	'type_parameter_modifier',
-	'invalid_const',
-	'tuple_label',
-	'optional_pattern_parameter',
-	'parameter_property_pattern',
-	'signature_parameter_default',
-	'definite_with_initializer',
-	'generator_in_ambient',
-	'generator_signature',
-	'declare_in_ambient',
-	'statement_in_ambient',
-	'using_in_ambient',
-	'property_after_instantiation',
-	'accessor_placement',
-	'unopened_regexp_group',
-	'invalid_regexp_group',
-	'invalid_regexp_group_name',
-	'duplicate_regexp_group_name',
-	'undefined_regexp_group',
-	'duplicate_regexp_modifier',
-	'lone_regexp_quantifier',
-	'regexp_quantifier_order',
-	'lone_regexp_bracket',
-	'invalid_regexp_escape',
-	'invalid_regexp_property',
-	'regexp_range_order',
-	'invalid_regexp_class',
-] as const;
-
 /** What a parse error names in `code`; what each means is at Error codes. */
-export type Code = (typeof CODES)[number];
+export type Code = Extract<(typeof CODES)[number], readonly [string]>[0] | 'js_parse_error';
 
 // ── the engine
 

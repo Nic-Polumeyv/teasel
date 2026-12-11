@@ -3,7 +3,7 @@
 
 use super::Walker;
 use crate::ast::{List, NodeId, NodeKind};
-use crate::error::Code;
+use crate::error::{Code, SyntaxError};
 use crate::parser::scan::{find, find_pair, is_space};
 use crate::parser::unicode::{is_id_continue, is_id_start};
 use crate::parser::{Entry as JsEntry, Options, Result};
@@ -98,8 +98,8 @@ pub(crate) fn tag_carries(src: &str, name: &str, wanted: &[(&str, Option<&str>)]
 
 /// A word that cannot name a binding.
 pub(crate) fn reserved(word: &str) -> bool {
-	use crate::parser::word::{ENUM, KEYWORD, STRICT, flags};
-	flags(word) & (KEYWORD | STRICT | ENUM) != 0
+	use crate::parser::word::{ARGUMENTS, ENUM, EVAL, KEYWORD, STRICT, flags};
+	flags(word) & (KEYWORD | STRICT | ENUM | EVAL | ARGUMENTS) != 0
 }
 
 impl<'a> Walker<'a> {
@@ -174,12 +174,17 @@ impl<'a> Walker<'a> {
 
 	/// An identifier the walker reads itself, as a node.
 	pub(super) fn identifier(&mut self) -> Result<NodeId> {
+		self.identifier_or(self.at, Code::ExpectedIdentifier)
+	}
+
+	/// An identifier, or `missing` at `at` when none stands at the cursor.
+	pub(super) fn identifier_or(&mut self, at: u32, missing: Code) -> Result<NodeId> {
 		let start = self.at;
 		match self.char() {
 			Some(c) if is_id_start(c) => self.at += c.len_utf8() as u32,
 			_ => {
 				// under recovery an empty identifier stands where one was expected
-				self.report_at(start, start, Code::Expected, Some("an identifier"))?;
+				self.report_at(at, at, missing, &[])?;
 				return Ok(self.placeholder(start, start));
 			}
 		}
@@ -192,7 +197,7 @@ impl<'a> Walker<'a> {
 		let end = self.at;
 		let word = &self.src[start as usize..end as usize];
 		if reserved(word) || (self.options.has(Options::MODULE) && word == "await") {
-			self.report_at(start, end, Code::ReservedWord, Some(word))?;
+			self.report_at(start, start, Code::UnexpectedReservedWord, &[word])?;
 		}
 		let name = self.intern(word);
 		Ok(self.ast().add(NodeKind::Identifier { name }, start, end))
@@ -205,7 +210,29 @@ impl<'a> Walker<'a> {
 	}
 
 	pub(super) fn pattern(&mut self, stop: &str) -> Result<NodeId> {
-		let roots = self.js(JsEntry::Pattern, stop)?;
-		Ok(self.first(roots))
+		let start = self.at;
+		match self.js(JsEntry::Pattern, stop) {
+			Ok(roots) => Ok(self.first(roots)),
+			Err(error) => Err(self.pattern_error(start, error)),
+		}
+	}
+
+	/// What Svelte says of what stands at `start` for a pattern, before any of its JavaScript is
+	/// read: a reserved word, or something no pattern starts with.
+	#[cold]
+	fn pattern_error(&mut self, start: u32, error: Box<SyntaxError>) -> Box<SyntaxError> {
+		let src = self.src;
+		let rest = &src[start as usize..];
+		match rest.chars().next() {
+			Some(c) if is_id_start(c) => {
+				let word = &rest[..rest.find(|c: char| !is_id_continue(c)).unwrap_or(rest.len())];
+				if reserved(word) || word == "await" {
+					return self.error(start, start, Code::UnexpectedReservedWord, &[word]);
+				}
+				error
+			}
+			Some('{' | '[') => error,
+			_ => self.error(start, start, Code::ExpectedPattern, &[]),
+		}
 	}
 }

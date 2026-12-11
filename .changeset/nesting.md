@@ -2,4 +2,4 @@
 '@teasel/parser': patch
 ---
 
-An input nested too deep answers `nesting_depth` instead of ending the process
+An input nested too deep fails with 'Maximum nesting depth exceeded' instead of ending the process
