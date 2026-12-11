@@ -2,7 +2,7 @@
 // is spelled and where its fields sit.
 
 import type { Tree, Views } from './types.ts';
-import { CODES } from './types.ts';
+import { CODES } from './codes.ts';
 import { SLOT, type Flags } from './options.ts';
 
 // symbol keys: ten times cheaper than a WeakMap entry, and skipped by JSON, Object.keys and for-in
@@ -39,7 +39,7 @@ export interface Layout {
 	kinds: string[];
 	extras?: { size: number; fields: Field[] };
 	/** The records beside the nodes and the tables, by their view's name. */
-	records: Record<'comments' | 'attached' | 'errors' | 'spans' | 'marks', { size: number; fields: Field[] }>;
+	records: Record<'comments' | 'attached' | 'spans' | 'marks', { size: number; fields: Field[] }>;
 	none: Missing;
 	views: { js: string[]; ts?: string[] };
 	/** How each kind is spelled and what TypeScript adds to it, by tag; each table's name, its record's size and how its rows are spelled. */
@@ -128,7 +128,7 @@ export function operations(raw: RawOp[]): Op[] {
 // a literal: an object filled by computed keys turns into a dictionary, a hash lookup per read
 function places(views: string[]) {
 	const of = (name: string) => 1 + views.indexOf(name);
-	return { nodes: of('nodes'), lists: of('lists'), numbers: of('numbers'), text: of('text'), starts: of('starts'), marks: of('marks'), units: of('units'), spans: of('spans'), parenthesized: of('parenthesized'), erased: of('erased'), comments: of('comments'), attached_slots: of('attached_slots'), attached: of('attached'), errors: of('errors'), modifiers: of('modifiers'), slices: of('slices'), scopes: of('scopes'), bindings: of('bindings'), references: of('references'), roots: of('roots'), of_node: of('of_node'), of_identifier: of('of_identifier'), root_of: of('root_of'), declared_by: of('declared_by'), declared_by_at: of('declared_by_at'), writes_of: of('writes_of'), writes_of_at: of('writes_of_at'), extras_slots: of('extras_slots'), extras: of('extras'), rare: of('rare'), late: of('late'), /** Past the last view's length in the answer's words: where the tree's buffers sit, folded into two. */ sits: 1 + views.length };
+	return { nodes: of('nodes'), lists: of('lists'), numbers: of('numbers'), text: of('text'), starts: of('starts'), marks: of('marks'), units: of('units'), spans: of('spans'), parenthesized: of('parenthesized'), erased: of('erased'), comments: of('comments'), attached_slots: of('attached_slots'), attached: of('attached'), modifiers: of('modifiers'), slices: of('slices'), scopes: of('scopes'), bindings: of('bindings'), references: of('references'), roots: of('roots'), of_node: of('of_node'), of_identifier: of('of_identifier'), root_of: of('root_of'), declared_by: of('declared_by'), declared_by_at: of('declared_by_at'), writes_of: of('writes_of'), writes_of_at: of('writes_of_at'), extras_slots: of('extras_slots'), extras: of('extras'), rare: of('rare'), late: of('late'), /** Past the last view's length in the answer's words: where the tree's buffers sit, folded into two. */ sits: 1 + views.length };
 }
 /** Each view's place in a tree; zero for a view the tree does not have. */
 type At = ReturnType<typeof places>;
@@ -148,20 +148,11 @@ function records(layout: Layout) {
 	const of = (name: keyof Layout['records'], path: string) => field(R[name].fields, path);
 	const word = (name: keyof Layout['records'], path: string) => of(name, path).at >> 2;
 	const words = (name: keyof Layout['records']) => R[name].size >> 2;
-	// an optional's tag word and its value's, as the layout spells a missing one of its type
-	const optional = (name: keyof Layout['records'], path: string) => {
-		const field = of(name, path);
-		const none = field.ty === '?str' ? layout.none.str : field.ty === '?u32' ? layout.none.int : undefined;
-		if (none === undefined) throw new Error(`${name}.${path} is not an optional the decoder reads`);
-		const [tag, value] = tagged(none, field.at);
-		return { tag: tag >> 2, value: value >> 2, missing: none.missing };
-	};
 	const run = (name: keyof Layout['records'], path: string) => [word(name, `${path}.start`), word(name, `${path}.len`)];
 	return {
 		span: { words: words('spans'), start: word('spans', 'start'), end: word('spans', 'end') },
 		comment: { words: words('comments'), block: of('comments', 'block').at, text: word('comments', 'text.start'), text_end: word('comments', 'text.end'), start: word('comments', 'span.start'), end: word('comments', 'span.end') },
 		attached: { words: words('attached'), leading: run('attached', 'leading'), trailing: run('attached', 'trailing'), inner: run('attached', 'inner') },
-		error: { words: words('errors'), code: word('errors', 'code'), first: optional('errors', 'first'), second: optional('errors', 'second'), pos: word('errors', 'pos'), end: word('errors', 'end'), line: word('errors', 'line'), column: word('errors', 'column') },
 		mark: { words: words('marks'), string: word('marks', 'string'), at: word('marks', 'at'), unit: word('marks', 'unit') },
 	};
 }
@@ -276,7 +267,7 @@ function strings(C: Compiled, tree: Tree, words: Uint32Array, lens: number, at: 
 	const bytes = tree[at.text] as Uint8Array, length = words[lens + at.text];
 	const out = new Array<string>(count);
 	if (only !== undefined) {
-		// a failed parse reads its error's args alone, not a table it never walks
+		// a failed parse reads its error's arguments alone, not a table it never walks
 		const starts = tree[at.starts] as Uint32Array;
 		for (const id of only) out[id] = utf8.decode(bytes.subarray(starts[id], starts[id + 1]));
 	} else {
@@ -1099,7 +1090,7 @@ const filled = (tree: Tree, words: Uint32Array, lens: number, at: number) => (wo
 
 // `words[lens]`: the options the answer was read with, as `flags` packed them, TypeScript on when a component's script tag said so, and whether the parse failed; each view's length follows it, then where the tree's buffers sit
 const slot = (key: keyof Flags, index = 3) => index << (2 * SLOT[key]);
-const FAILED = 1 << 31, TS_OPTION = slot('typescript'), ERASED = slot('typescript', 2), COMMENTS = slot('comments'), RECOVERED = slot('errorRecovery');
+const FAILED = 1 << 31, TS_OPTION = slot('typescript'), ERASED = slot('typescript', 2), COMMENTS = slot('comments');
 
 function table(S: State, tree: Tree, words: Uint32Array, lens: number, rows: Rows, at: number): Decoded[] {
 	const build = rows.build;
@@ -1110,23 +1101,23 @@ function table(S: State, tree: Tree, words: Uint32Array, lens: number, rows: Row
 	return out;
 }
 
-const NO_ARGS = Object.freeze([]);
+const NONE = 0xffff_ffff;
 
-function args_of(E: Records['error'], view: Uint32Array, at: number): number[] {
-	const { first, second } = E;
-	if (view[at + first.tag] === first.missing) return [];
-	return view[at + second.tag] === second.missing ? [view[at + first.value]] : [view[at + first.value], view[at + second.value]];
+// a parse that failed: its error after the words every answer has, the code, the span and the two arguments as strings of the tree
+function failure(C: Compiled, tree: Tree, words: Uint32Array, lens: number, at: At, source: string): Decoded {
+	const e = lens + at.sits + 2;
+	const ids = [words[e + 3], words[e + 4]].filter((id) => id !== NONE);
+	const told = strings(C, tree, words, lens, at, ids);
+	const args = ids.map((id) => told[id]);
+	return failed(CODES[words[e]], args, words[e + 1], words[e + 2], source);
 }
 
-function errors(S: State, view: Uint32Array, count: number): Decoded[] {
-	const E = S.C.R.error;
-	const out = new Array<Decoded>(count);
-	for (let i = 0, at = 0; i < count; i++, at += E.words) {
-		const ids = args_of(E, view, at);
-		const args = ids.length === 0 ? NO_ARGS : ids.map((id) => S.strings[id]);
-		out[i] = { code: CODES[view[at + E.code]], args, pos: view[at + E.pos], end: view[at + E.end], line: view[at + E.line], column: view[at + E.column] };
-	}
-	return out;
+/** The answer of a parse that failed with `code`: one of Svelte's as it stands, a JavaScript one as `js_parse_error` at `pos`, its arguments in its sentence. */
+export function failed([code, sentence]: (typeof CODES)[number], args: readonly string[], pos: number, end: number, text: string): Decoded {
+	const answer: Decoded = new Answer(null, text);
+	let n = 0;
+	answer.error = sentence === undefined ? { code, args, pos, end } : { code: 'js_parse_error', args: [sentence.replace(/\{\}/g, () => args[n++])], pos, end: pos };
+	return answer;
 }
 
 // tried: the regex alone, 1.4x slower on Svelte's components; a charCodeAt scan, 1.9x there and 1.5x with CRLF; the engine's scan, the text encoded again, 2.4x there and 2.6x on CJK; a Uint32Array, 2.2x to fill and 1.15x to search
@@ -1190,10 +1181,14 @@ export function decode(words: Uint32Array, source: string, engine: Views): Decod
 	G.sat[0] = lo;
 	G.sat[1] = hi;
 	const tree = engine.tree(typescript, moved);
-	const erase = (what & ERASED) !== 0, failed = (what & FAILED) !== 0;
+	if ((what & FAILED) !== 0) {
+		// the addon sets moved views in the array it keeps, which the state would not see change
+		if (moved) G.state = undefined;
+		return failure(C, tree, words, lens, at, source);
+	}
+	const erase = (what & ERASED) !== 0;
 	const spans = words[lens + at.spans] !== 0;
-	const scoped = !failed && words[lens + at.scopes] !== 0;
-	const rows = tree[at.errors] as Uint32Array;
+	const scoped = words[lens + at.scopes] !== 0;
 	const config = (scoped ? FACTS : 0) | (erase ? ERASE : 0);
 	const B = G.last === config ? G.builders! : builders(C, G, config, typescript);
 	// the state stays with the tree's views, one answer at a time: only what an answer changes is set
@@ -1245,7 +1240,7 @@ export function decode(words: Uint32Array, source: string, engine: Views): Decod
 	S.source = source;
 	S.erase = erase;
 	S.J = B;
-	S.strings = failed ? strings(C, tree, words, lens, at, args_of(C.R.error, rows, 0)) : strings(C, tree, words, lens, at);
+	S.strings = strings(C, tree, words, lens, at);
 	S.P = spans ? (tree[at.spans] as Uint32Array) : S.N;
 	S.ps = spans ? C.R.span.words : C.words;
 	S.po = spans ? C.R.span.start : C.layout.node.start >> 2;
@@ -1269,11 +1264,10 @@ export function decode(words: Uint32Array, source: string, engine: Views): Decod
 	}
 	let answer: Decoded;
 	try {
-		answer = new Answer(failed ? null : build(S, words[1], undefined), source);
-		if (!failed && (what & COMMENTS) !== 0) answer.comments = comments(S, undefined);
-		if (failed || (what & RECOVERED) !== 0) answer.errors = errors(S, rows, words[lens + at.errors] / C.R.error.words);
-		if (!failed && erase) answer.typescript = kept(S);
-		if (!failed && scoped) {
+		answer = new Answer(build(S, words[1], undefined), source);
+		if ((what & COMMENTS) !== 0) answer.comments = comments(S, undefined);
+		if (erase) answer.typescript = kept(S);
+		if (scoped) {
 			answer.scopes = S.scopes;
 			answer.bindings = S.bindings;
 			answer.references = S.references;

@@ -21,8 +21,6 @@ pub struct Scratch {
 	pub(super) checks: Checks,
 	pub(super) regexp: crate::parser::regexp::Scratch,
 	pub ts: super::ts::Ts,
-	/// The errors recorded under recovery, in the order they were met.
-	pub(super) errors: Vec<SyntaxError>,
 	/// The host's stop tokens: where each stands in the text they were given in, and whether it is a word.
 	pub(super) stop_ranges: Vec<(u32, u32, bool)>,
 	/// The role of each list in parentheses that a scan of its tokens told, by where its `(` is.
@@ -44,8 +42,7 @@ pub struct Scratch {
 
 pub(crate) const MAX_DEPTH: u32 = 1000;
 /// How many operators or subscripts one loop may chain: each nests the node before it.
-// wasm frames sit on the embedder's stack: the scope walk overflowed it past 5,000 links
-const MAX_CHAIN: u32 = if cfg!(target_arch = "wasm32") { 4_000 } else { 10_000 };
+const MAX_CHAIN: u32 = 10_000;
 
 /// The facts of the literal being read, where it may yet be a pattern.
 pub(super) type Errors = Option<Facts>;
@@ -161,7 +158,7 @@ pub(crate) struct Parser<'a, const TS: bool> {
 	/// The parameters about to be read are a class method's: they may be parameter properties.
 	pub(super) modifiers_ok: bool,
 	pub(super) options: crate::parser::Options,
-	/// Errors are recorded and reading goes on.
+	/// Reading goes on past an error.
 	pub(super) recover: bool,
 	/// Inside an attempt, where a read fails as a strict one would.
 	pub(super) speculating: u32,
@@ -416,18 +413,12 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		list
 	}
 
-	/// The token at the cursor is not what the grammar allows; at the end of the input that is
-	/// its own error. The error is recorded and the input ends: every caller reads `Eof` from
-	/// here and returns.
+	/// The token at the cursor is not what the grammar allows. The error is recorded and the
+	/// input ends: every caller reads `Eof` from here and returns.
 	#[cold]
 	#[inline(never)]
 	pub(super) fn fail(&mut self) -> NodeId {
-		let code = if self.tok.kind == Kind::Eof && !self.stopped() {
-			Code::UnexpectedEof
-		} else {
-			Code::UnexpectedToken
-		};
-		self.raise(self.tok.start, code)
+		self.raise(self.tok.start, Code::UnexpectedToken)
 	}
 
 	/// Where an error at the token at the cursor ends: a template's is its backquote alone, a
@@ -578,7 +569,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				return self.raise(start, Code::UnterminatedTemplate);
 			}
 			// under recovery the chunk ends with the text, as if its backquote stood there
-			self.lexer.soft(SyntaxError::new(start, Code::UnterminatedTemplate), None);
 			trail = 0;
 		}
 		let end = t.end - trail;
@@ -599,8 +589,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			.values
 			.template(self.src, start as usize, end as usize, &mut self.ast.strings);
 		if chunk.cooked.is_none() && !tagged {
-			let error = self.error_at(start, Code::BadTemplateEscape);
-			if !self.softly(error) {
+			if !self.softly(|p| p.error_at(start, Code::BadTemplateEscape)) {
 				return NodeId::at(0);
 			}
 		}
@@ -1346,7 +1335,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 						// what a regular expression's flags hold wrongly is the grammar's error, met here
 						let lexed = self.lexer.error.take().unwrap();
 						let error = self.lexed_error(lexed);
-						self.lexer.rewind(self.lexer.fail_pos());
+						self.lexer.rewind(self.lexer.fail_pos);
 						return self.record(error);
 					}
 					// the lexer's error is the parse's
@@ -1607,8 +1596,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		if !self.lexer.recover && self.lexer.error.is_some() {
 			return self.fail();
 		}
-		let error = SyntaxError::new(close.start, Code::UnexpectedToken).to(close.end);
-		if !self.softly(error) {
+		if !self.softly(|_| SyntaxError::new(close.start, Code::UnexpectedToken).to(close.end)) {
 			return NodeId::at(0);
 		}
 		// under recovery an empty identifier stands in the parentheses
@@ -2678,13 +2666,12 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			}
 			i += 1;
 		}
-		if let Err((code, at, end)) = crate::parser::validate_regexp(body, flags_text, named, &mut self.scratch.regexp) {
+		if !self.recover
+			&& let Err((code, at, end)) =
+				crate::parser::validate_regexp(body, flags_text, named, &mut self.scratch.regexp)
+		{
 			let within = |offset: usize| t.start + 1 + offset as u32;
-			let error = SyntaxError::new(within(at), code).to(within(end));
-			if !self.recover {
-				return self.record(error);
-			}
-			self.lexer.soft(error, None);
+			return self.record(SyntaxError::new(within(at), code).to(within(end)));
 		}
 		let pattern = self.ast.strings.intern(body);
 		let flags = self.ast.strings.intern(flags_text);

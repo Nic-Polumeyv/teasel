@@ -1,15 +1,11 @@
 {
 	"node": null,
-	"errors": [
-		{
-			"code": 1,
-			"args": [
-				"symbol"
-			],
-			"pos": 14,
-			"end": 20,
-			"line": 1,
-			"column": 14
-		}
-	]
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"Expected symbol"
+		],
+		"pos": 14,
+		"end": 14
+	}
 }

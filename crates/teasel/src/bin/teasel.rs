@@ -2,8 +2,8 @@
 //!
 //! `teasel [--module] [--typescript] [--comments] [--scopes] [--parenthesized] [--erase]
 //! [--recover] [--stylesheet|--svelte] FILE` prints the answer as JSON: the node as `node`, then
-//! `end`; a parse that fails has `node` null and its error alone in `errors`, the code as the byte
-//! the package's `CODES` names. The file is JavaScript, or a stylesheet or a Svelte component.
+//! what the options add; a parse that fails has `node` null and its `error`, as the package
+//! answers it. The file is JavaScript, or a stylesheet or a Svelte component.
 //!
 //! `teasel --batch` reads jobs from stdin, each a header line `LANGUAGE FLAGS LENGTH` followed by
 //! LENGTH bytes of source, and prints one JSON line per job. LANGUAGE is 0 for JavaScript, 1 for

@@ -8,24 +8,6 @@
 		"sourceType": "script"
 	},
 	"comments": [],
-	"errors": [
-		{
-			"code": 16,
-			"args": [],
-			"pos": 14,
-			"end": 14,
-			"line": 1,
-			"column": 14
-		},
-		{
-			"code": 7,
-			"args": [],
-			"pos": 15,
-			"end": 15,
-			"line": 1,
-			"column": 15
-		}
-	],
 	"scopes": [
 		{
 			"kind": "script",

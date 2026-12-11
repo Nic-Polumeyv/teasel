@@ -153,32 +153,6 @@
 		"sourceType": "module"
 	},
 	"comments": [],
-	"errors": [
-		{
-			"code": 0,
-			"args": [],
-			"pos": 8,
-			"end": 9,
-			"line": 1,
-			"column": 8
-		},
-		{
-			"code": 0,
-			"args": [],
-			"pos": 22,
-			"end": 23,
-			"line": 2,
-			"column": 11
-		},
-		{
-			"code": 0,
-			"args": [],
-			"pos": 38,
-			"end": 39,
-			"line": 3,
-			"column": 13
-		}
-	],
 	"scopes": [
 		{
 			"kind": "module",

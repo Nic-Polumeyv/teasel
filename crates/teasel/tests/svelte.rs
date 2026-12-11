@@ -2,7 +2,7 @@
 //! beside it as `NAME.json`: the tree with comments and scopes, the error when it has one; a name
 //! says what else is on: `erase`, or `recover` for `errorRecovery`. Svelte's own tests, every
 //! `.svelte` file under `packages/svelte/tests` of the repository cloned next to this file as in
-//! ci.yml, the whole answer of each under five option sets, errors included, pinned as a hash in
+//! ci.yml, the whole answer of each under five option sets, its error included, pinned as a hash in
 //! `svelte.hashes`; without the clone that test is skipped. Then the rules a component is read by,
 //! one construct at a time. `UPDATE=1` rewrites the pins once a change is meant.
 
@@ -182,13 +182,13 @@ fn unfinished_input() {
 	let first = parse("<a on:x={)}/>", false);
 	assert!(first.contains("\"node\":null"), "{first}");
 	assert!(
-		first.contains(&format!("\"code\":{},", Code::UnexpectedToken as u32)),
+		first.contains(&format!(r#""code":"js_parse_error","args":["{}"]"#, Code::UnexpectedToken.sentence().unwrap())),
 		"{first}"
 	);
 	let elements = format!("{}x{}", "<a>".repeat(40_000), "</a>".repeat(40_000));
 	let blocks = format!("{}{}", "{#if a}".repeat(40_000), "{/if}".repeat(40_000));
 	for deep in [elements, blocks] {
-		assert!(parse(&deep, false).contains(&format!("\"code\":{},", Code::NestingDepth as u8)));
+		assert!(parse(&deep, false).contains(&format!(r#""args":["{}"]"#, Code::NestingDepth.sentence().unwrap())));
 	}
 }
 
@@ -197,7 +197,8 @@ fn unfinished_input() {
 #[test]
 fn raw_text_ends_at_its_closing_tag() {
 	let parse = |source: &str| svelte(source, Options::MODULE);
-	let unclosed = format!(r#""code":{},"args":["script"]"#, Code::Unclosed as u8);
+	let unclosed = format!(r#""code":"{}","args":["script"]"#, Code::ElementUnclosed.name());
+	let unended = format!(r#""code":"{}","args":["</script>"]"#, Code::ExpectedToken.name());
 	for pad in 0..9 {
 		let pad = " ".repeat(pad);
 		for body in [
@@ -252,19 +253,104 @@ fn raw_text_ends_at_its_closing_tag() {
 				);
 			}
 			let answer = parse(&format!("<div><script>{pad}{body}"));
-			assert!(answer.contains(&unclosed), "{pad}{body}: {answer}");
+			assert!(answer.contains(&unended), "{pad}{body}: {answer}");
 		}
 	}
 }
 
-// a branch of another block in a block that has none names the block it stands in
+// each of Svelte's codes on an input that raises it: the code, its arguments and its range are
+// what Svelte's own parser answers the input with
 #[test]
-fn a_branch_names_a_block_without_branches() {
+fn a_component_error_is_sveltes() {
+	for (source, code, args, pos, end) in [
+		("<div a a>", Code::AttributeDuplicate, "", 7, 8),
+		("{#await p}{:then(a)}{/await}", Code::ExpectedWhitespace, "", 16, 16),
+		("{#await p then(a)}{/await}", Code::ExpectedWhitespace, "", 14, 14),
+		("{#each xs asitem}{/each}", Code::ExpectedWhitespace, "", 12, 12),
+		("{#await p}{:then }{/await}", Code::ExpectedPattern, "", 17, 17),
+		("{#await p then (a)}{/await}", Code::ExpectedPattern, "", 15, 15),
+		("{#snippet eval()}{/snippet}", Code::UnexpectedReservedWord, r#""eval""#, 10, 10),
+		("{#each a as b, eval}{/each}", Code::UnexpectedReservedWord, r#""eval""#, 15, 15),
+		("<div {arguments}></div>", Code::UnexpectedReservedWord, r#""arguments""#, 6, 6),
+		("<div {}>", Code::AttributeEmptyShorthand, "", 5, 5),
+		("{#if x}{:else}{:else}{/if}", Code::BlockDuplicateClause, r#""{:else}""#, 15, 15),
+		("{:else}", Code::BlockInvalidContinuationPlacement, "", 1, 1),
+		("{#if x}{:elseif y}{/if}", Code::BlockInvalidElseif, "", 8, 8),
+		(r#"<div a="{#if x}">"#, Code::BlockInvalidPlacement, r#""if","in attribute value""#, 8, 8),
+		("{#if x}", Code::BlockUnclosed, "", 0, 1),
+		("{#if x}{:else if y}{:else}", Code::BlockUnclosed, "", 7, 8),
+		("<Comp>", Code::BlockUnclosed, "", 0, 1),
+		("{/if}", Code::BlockUnexpectedClose, "", 1, 1),
+		("{@const a = 1, b = 2}", Code::ConstTagInvalidExpression, "", 12, 20),
+		("<style>a{color:}</style>", Code::CssEmptyDeclaration, "", 9, 15),
+		("<style>.{}</style>", Code::CssExpectedIdentifier, "", 8, 8),
+		("<style>a > {}</style>", Code::CssSelectorInvalid, "", 11, 11),
+		("{@debug a, 1}", Code::DebugTagInvalidArguments, "", 11, 11),
+		("{var x = 1}", Code::DeclarationTagInvalidType, "", 1, 4),
+		(r#"<div bind:value="x">"#, Code::DirectiveInvalidValue, "", 17, 17),
+		("<div class:|x>", Code::DirectiveMissingName, r#""class:|x""#, 5, 11),
+		("</div>", Code::ElementInvalidClosingTag, r#""div""#, 0, 0),
+		("<p><pre></p>", Code::ElementInvalidClosingTagAutoclosed, r#""p","pre""#, 8, 8),
+		("<div>", Code::ElementUnclosed, r#""div""#, 0, 1),
+		("<script>let a", Code::ElementUnclosed, r#""script""#, 13, 13),
+		("<div a=>", Code::ExpectedAttributeValue, "", 7, 7),
+		("{#foo}", Code::ExpectedBlockType, "", 2, 2),
+		("{#snippet }", Code::ExpectedIdentifier, "", 10, 10),
+		("{#each x as 1}{/each}", Code::ExpectedPattern, "", 12, 12),
+		("{@foo}", Code::ExpectedTag, "", 2, 2),
+		("{a", Code::ExpectedToken, r#""}""#, 2, 2),
+		("{#if x}{/each}", Code::ExpectedToken, r#""if""#, 9, 9),
+		("{#if x}{:then}{/if}", Code::ExpectedToken, r#""{:else} or {:else if}""#, 8, 8),
+		("<div a={b />", Code::ExpectedToken, r#""}""#, 11, 11),
+		("{#if}", Code::ExpectedWhitespace, "", 4, 4),
+		("{#each x as[a]}{/each}", Code::ExpectedWhitespace, "", 11, 11),
+		("{#await x then{a}}{/await}", Code::ExpectedWhitespace, "", 14, 14),
+		("{@render x.y}", Code::RenderTagInvalidExpression, "", 9, 12),
+		("<script></script><script></script>", Code::ScriptDuplicate, "", 17, 17),
+		("<script module=x></script>", Code::ScriptInvalidAttributeValue, r#""module""#, 8, 16),
+		("<script context></script>", Code::ScriptInvalidContext, "", 8, 15),
+		("<script server></script>", Code::ScriptReservedAttribute, r#""server""#, 8, 14),
+		("<style></style><style></style>", Code::StyleDuplicate, "", 15, 15),
+		(r#"<svelte:component this="x"/>"#, Code::SvelteComponentInvalidThis, "", 18, 18),
+		("<svelte:component/>", Code::SvelteComponentMissingThis, "", 0, 0),
+		("<svelte:element/>", Code::SvelteElementMissingThis, "", 0, 0),
+		("<svelte:element this/>", Code::SvelteElementMissingThis, "", 16, 20),
+		("<svelte:window/><svelte:window/>", Code::SvelteMetaDuplicate, r#""svelte:window""#, 16, 16),
+		("<div><svelte:window/></div>", Code::SvelteMetaInvalidPlacement, r#""svelte:window""#, 5, 5),
+		(
+			"<svelte:foo/>",
+			Code::SvelteMetaInvalidTag,
+			r#""svelte:head, svelte:options, svelte:window, svelte:document, svelte:body, svelte:element, svelte:component, svelte:self, svelte:fragment or svelte:boundary""#,
+			1,
+			11,
+		),
+		("<yes[no]/>", Code::TagInvalidName, "", 1, 8),
+		("<a:b/>", Code::TagInvalidName, "", 1, 4),
+		(r#"<div a="{@html x}">"#, Code::TagInvalidPlacement, r#""html","in attribute value""#, 8, 8),
+		("<script>", Code::UnexpectedEof, "", 8, 8),
+		("{let x = a /", Code::UnexpectedEof, "", 12, 12),
+		("<div {if}>", Code::UnexpectedReservedWord, r#""if""#, 6, 6),
+		("</br>", Code::VoidElementInvalidContent, "", 0, 0),
+	] {
+		let answer = svelte(source, Options::MODULE);
+		assert!(
+			answer.contains(&format!(
+				r#""code":"{}","args":[{args}],"pos":{pos},"end":{end}}}"#,
+				code.name()
+			)),
+			"{source}: {answer}"
+		);
+	}
+}
+
+// a branch in a block that has none is refused at its colon
+#[test]
+fn a_block_without_branches_takes_none() {
 	let answer = svelte("{#key items}x{:else}y{/key}", Options::MODULE);
 	assert!(
 		answer.contains(&format!(
-			r#""code":{},"args":["A branch in {{#key}}"]"#,
-			Code::Placement as u8
+			r#""code":"{}","args":[],"pos":14,"#,
+			Code::BlockInvalidContinuationPlacement.name()
 		)),
 		"{answer}"
 	);
@@ -285,15 +371,15 @@ fn a_marker_read_halfway_is_another_word() {
 		let answer = parse(text);
 		assert!(!answer.contains("error"), "{text}: {answer}");
 	}
-	for (text, code, arg) in [
-		("{#eac a}", Code::Expected, "{#each}"),
-		("{#each a as b}{/eac}", Code::Expected, "{/each}"),
-		("{/eachx}", Code::UnexpectedClose, "eachx"),
-		("{#eachx a}", Code::Expected, "whitespace"),
+	for (text, code, args) in [
+		("{#eac a}", Code::ExpectedBlockType, ""),
+		("{#each a as b}{/eac}", Code::ExpectedToken, "\"each\""),
+		("{/eachx}", Code::BlockUnexpectedClose, ""),
+		("{#eachx a}", Code::ExpectedWhitespace, ""),
 	] {
 		let answer = parse(text);
 		assert!(
-			answer.contains(&format!(r#""code":{},"args":["{arg}"]"#, code as u8)),
+			answer.contains(&format!(r#""code":"{}","args":[{args}]"#, code.name())),
 			"{text}: {answer}"
 		);
 	}
@@ -310,8 +396,8 @@ fn markers_stand_where_they_may() {
 	let answer = svelte("<textarea>{#if a}b{/if}</textarea>", Options::MODULE);
 	assert!(
 		answer.contains(&format!(
-			r#""code":{},"args":["A block or tag in <textarea>"]"#,
-			Code::Placement as u8
+			r#""code":"{}","args":["if","inside <textarea>"]"#,
+			Code::BlockInvalidPlacement.name()
 		)),
 		"{answer}"
 	);
@@ -330,7 +416,7 @@ fn a_reserved_prefix_needs_a_rule() {
 	);
 	let answer = parse("<svelte:foo></svelte:foo>");
 	assert!(
-		answer.contains(&format!(r#""code":{},"args":["svelte:foo"]"#, Code::InvalidName as u8)),
+		answer.contains(&format!(r#""code":"{}","args":["svelte:head, "#, Code::SvelteMetaInvalidTag.name())),
 		"{answer}"
 	);
 }
@@ -379,13 +465,12 @@ fn the_first_chunk_of_this_names_a_dynamic_element() {
 		scoped.contains("\"binding\":0,") && !scoped.contains("\"binding\":1,"),
 		"{scoped}"
 	);
-	// but they are read: an error in one is the component's, and under recovery is listed
+	// but they are read: an error in one is the component's, and recovery keeps the tag
 	let broken = "<svelte:element this=\"h{b +}\" />";
 	assert!(svelte(broken, Options::MODULE).starts_with("{\"node\":null,"));
 	let recovered = svelte(broken, Options::MODULE | Options::ERROR_RECOVERY);
 	assert!(
-		recovered.contains(r#""tag":{"type":"Literal","start":22,"end":23,"value":"h","raw":"h"}"#)
-			&& recovered.contains("\"errors\":[{\"code\":0,"),
+		recovered.contains(r#""tag":{"type":"Literal","start":22,"end":23,"value":"h","raw":"h"}"#),
 		"{recovered}"
 	);
 	for source in [
@@ -416,17 +501,13 @@ fn an_unread_field_is_null_or_absent() {
 fn svelte_rules() {
 	let parse = |text: &str| svelte(text, Options::MODULE | Options::SCOPES);
 	let code =
-		|answer: &str, code: Code, arg: &str| answer.contains(&format!(r#""code":{},"args":["{arg}"]"#, code as u8));
+		|answer: &str, code: Code, args: &str| answer.contains(&format!(r#""code":"{}","args":[{args}]"#, code.name()));
 	let answer = parse("<br><!DOCTYPE html><div></div>");
 	assert!(
 		!answer.contains("\"code\"") && answer.matches("\"type\":\"RegularElement\"").count() == 3,
 		"{answer}"
 	);
-	assert!(code(
-		&parse("<div {@html x}></div>"),
-		Code::Placement,
-		"{@html} among attributes"
-	));
+	assert!(code(&parse("<div {@html x}></div>"), Code::AttributeEmptyShorthand, ""));
 	assert!(parse("<div {@attach x}></div>").contains("\"type\":\"AttachTag\""));
 	let answer = parse("<a in:fade out:fly transition:t/>");
 	assert!(
@@ -435,8 +516,8 @@ fn svelte_rules() {
 			&& answer.contains(r#""name":"t","expression":null,"modifiers":[],"intro":true,"outro":true"#),
 		"{answer}"
 	);
-	assert!(code(&parse("<a bind:x={a} bind:x={b}/>"), Code::Duplicate, "x"));
-	assert!(code(&parse("<a class:x class:x/>"), Code::Duplicate, "x"));
+	assert!(code(&parse("<a bind:x={a} bind:x={b}/>"), Code::AttributeDuplicate, ""));
+	assert!(code(&parse("<a class:x class:x/>"), Code::AttributeDuplicate, ""));
 	assert!(!parse("<a on:x on:x/>").contains("\"code\""));
 	// `let:` declares its name in the element's scope
 	let answer = parse("<C let:x>{x}</C>");
@@ -451,13 +532,13 @@ fn svelte_rules() {
 	);
 	assert!(code(
 		&parse("<svelte:window/><svelte:window/>"),
-		Code::Duplicate,
-		"svelte:window"
+		Code::SvelteMetaDuplicate,
+		"\"svelte:window\""
 	));
 	assert!(code(
 		&parse("<div><svelte:window/></div>"),
-		Code::Placement,
-		"svelte:window"
+		Code::SvelteMetaInvalidPlacement,
+		"\"svelte:window\""
 	));
 }
 
@@ -481,22 +562,22 @@ fn a_repeating_branch_is_listed() {
 		!answer.contains("\"code\"") && answer.matches("\"type\":\"ElseIf\"").count() == 2,
 		"{answer}"
 	);
-	for (source, duplicate) in [
-		("{#if a}1{:else}2{:else if b}3{/if}", "{:else if}"),
-		("{#if a}1{:else if b}2{:else}3{:else}4{/if}", "{:else}"),
+	for source in [
+		"{#if a}1{:else}2{:else if b}3{/if}",
+		"{#if a}1{:else if b}2{:else}3{:else}4{/if}",
 	] {
 		let answer = parse(source, false);
 		assert!(
-			answer.contains(&format!(r#""code":{},"args":["{duplicate}"]"#, Code::Duplicate as u8)),
+			answer.contains(&format!(
+				r#""code":"{}","args":["{{:else}}"]"#,
+				Code::BlockDuplicateClause.name()
+			)),
 			"{answer}"
 		);
 	}
 	let answer = parse("{#if a}1{:else if b}2", true);
 	assert!(
-		answer
-			.matches(&format!(r#""code":{},"args":["{{#if}}"]"#, Code::Unclosed as u8))
-			.count() == 1
-			&& answer.contains(r#""branches":[{"type":"ElseIf","start":8,"end":21,"#),
+		answer.contains(r#""branches":[{"type":"ElseIf","start":8,"end":21,"#),
 		"{answer}"
 	);
 	// a head that cannot be read leaves what follows it in the body still open
@@ -520,7 +601,7 @@ fn a_repeating_branch_is_listed() {
 	);
 	let answer = parse(&deep, true);
 	assert!(
-		answer.contains(&format!("\"code\":{}", Code::NestingDepth as u8)) && answer.contains("KEEP"),
+		!answer.contains("\"type\":\"ElseIf\"") && answer.contains(r#""raw":"KEEP","data":"KEEP"}]},"branches":[],"#),
 		"{answer}"
 	);
 	// a chain's length is no depth

@@ -1,15 +1,11 @@
 {
 	"node": null,
-	"errors": [
-		{
-			"code": 118,
-			"args": [
-				"override"
-			],
-			"pos": 20,
-			"end": 20,
-			"line": 1,
-			"column": 20
-		}
-	]
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"Index signatures cannot have the 'override' modifier"
+		],
+		"pos": 20,
+		"end": 20
+	}
 }

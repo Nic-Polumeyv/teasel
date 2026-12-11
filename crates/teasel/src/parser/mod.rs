@@ -49,10 +49,10 @@ impl Options {
 	pub const ALLOW_AWAIT_OUTSIDE_FUNCTION: u32 = Self::at(6, 1);
 	pub const ALLOW_SUPER_OUTSIDE_METHOD: u32 = Self::at(7, 1);
 	pub const ALLOW_UNDECLARED_EXPORTS: u32 = Self::at(8, 1);
-	/// Errors are recorded on the tree instead of ending the parse: a missing operand, name or
-	/// pattern is an empty `Identifier` of no width where it was expected, and a statement or
-	/// entry that cannot be read is skipped to the next stop token or unmatched closer, an empty
-	/// `Identifier` standing for it.
+	/// An error does not end the parse: a missing operand, name or pattern is an empty
+	/// `Identifier` of no width where it was expected, and a statement or entry that cannot be
+	/// read is skipped to the next stop token or unmatched closer, an empty `Identifier`
+	/// standing for it.
 	pub const ERROR_RECOVERY: u32 = Self::at(9, 1);
 
 	/// Whether any of `bits` is on.
@@ -220,8 +220,7 @@ pub struct LexError {
 /// The token is a template the text ends inside: an error once it is read as one.
 pub const BROKEN: u8 = 4;
 
-/// Under recovery, no token: the one that did not lex was recorded and skipped, the cursor
-/// after it.
+/// Under recovery, no token: the one that did not lex was skipped, the cursor after it.
 const SKIPPED: u8 = 8;
 
 /// Asked of `rest` while tokens that do not lex are skipped: the next skip is the caller's.
@@ -332,19 +331,9 @@ pub struct Lexer<'a> {
 	module: bool,
 	/// `@` is a token: a decorator's sign, in TypeScript.
 	pub at_sign: bool,
-	/// Errors are recorded and reading goes on past them.
+	/// Reading goes on past what does not lex.
 	pub recover: bool,
-	/// What recovery recorded: none until it records something, so a strict lexer stays small.
-	pub soft: Option<Box<Soft>>,
-}
-
-/// The errors a lexer records under recovery.
-#[derive(Default)]
-pub struct Soft {
-	pub errors: Vec<crate::error::SyntaxError>,
-	/// What each recorded error is about, by its place in `errors`, until the tree's strings hold it.
-	pub error_args: Vec<(usize, String)>,
-	/// Where the read of a token that failed for good stopped.
+	/// Where the read of a regular expression that failed for good under recovery stopped.
 	pub fail_pos: usize,
 }
 
@@ -361,7 +350,7 @@ impl<'a> Lexer<'a> {
 			module,
 			at_sign: false,
 			recover: false,
-			soft: None,
+			fail_pos: 0,
 		};
 		lexer.skip_hashbang();
 		lexer
@@ -381,7 +370,7 @@ impl<'a> Lexer<'a> {
 			module,
 			at_sign: false,
 			recover: false,
-			soft: None,
+			fail_pos: 0,
 		};
 		lexer.skip_hashbang();
 		lexer
@@ -632,7 +621,6 @@ impl<'a> Lexer<'a> {
 							if line_end(rest) < rest.len() {
 								flags |= NEWLINE_BEFORE;
 							}
-							self.soft(crate::error::SyntaxError::new(pos as u32, Code::UnterminatedComment), None);
 							self.comment(pos, bytes.len(), CommentKind::Unclosed);
 							self.pos = bytes.len();
 							return token(bytes.len(), bytes.len(), Kind::Eof, flags);
@@ -776,32 +764,6 @@ impl<'a> Lexer<'a> {
 		self.fail_arg(code, at, Arg::None)
 	}
 
-	/// An error recorded under recovery.
-	pub fn soft(&mut self, error: crate::error::SyntaxError, arg: Option<String>) {
-		let soft = self.soft.get_or_insert_default();
-		if let Some(arg) = arg {
-			soft.error_args.push((soft.errors.len(), arg));
-		}
-		soft.errors.push(error);
-	}
-
-	/// How many errors recovery recorded.
-	pub fn soft_len(&self) -> usize {
-		self.soft.as_ref().map_or(0, |soft| soft.errors.len())
-	}
-
-	/// Where the read of a regular expression that failed for good stopped.
-	pub fn fail_pos(&self) -> usize {
-		self.soft.as_ref().map_or(0, |soft| soft.fail_pos)
-	}
-
-	/// The errors recorded at `pos` or after are forgotten: the text from there is read again.
-	pub fn forget_after(&mut self, pos: u32) {
-		let Some(soft) = &self.soft else { return };
-		let len = soft.errors.iter().rposition(|e| e.pos < pos).map_or(0, |at| at + 1);
-		self.forget_errors(len);
-	}
-
 	/// Whether the next `count` tokens lex, read strictly and put back: under recovery a look
 	/// ahead that meets an error says nothing.
 	pub fn lexes_ahead(&mut self, count: u32) -> bool {
@@ -825,29 +787,14 @@ impl<'a> Lexer<'a> {
 		clean
 	}
 
-	/// The recorded errors from `len` on are forgotten: what read them is read again.
-	pub fn forget_errors(&mut self, len: usize) {
-		let Some(soft) = &mut self.soft else { return };
-		soft.errors.truncate(len);
-		while soft.error_args.last().is_some_and(|&(at, _)| at >= len) {
-			soft.error_args.pop();
-		}
-	}
-
-	/// The token from `start` does not lex: `code` at `at`. Under recovery it is recorded and
-	/// skipped from where its reader stopped, `reach`, or from the next character.
+	/// The token from `start` does not lex: `code` at `at`. Under recovery it is skipped from
+	/// where its reader stopped, `reach`, or from the next character.
 	#[cold]
 	#[inline(never)]
 	fn bad(&mut self, start: usize, flags: u8, code: Code, at: usize, reach: usize, arg: Arg, regex: bool) -> Token {
 		if !self.recover {
 			return self.fail_arg(code, at, arg);
 		}
-		let arg = match arg {
-			Arg::None => None,
-			Arg::Char(c) => Some(c.to_string()),
-			Arg::Radix(radix) => Some(radix.to_string()),
-		};
-		self.soft(crate::error::SyntaxError::new(at as u32, code), arg);
 		self.pos = self.src.ceil_char_boundary(at.max(reach).max(start + 1));
 		if flags & SKIPPING != 0 {
 			return token(self.pos, self.pos, Kind::Eof, flags | SKIPPED);
@@ -877,7 +824,7 @@ impl<'a> Lexer<'a> {
 	#[inline(never)]
 	fn fail_hard(&mut self, code: Code, at: usize, escape: usize) -> Token {
 		if self.recover {
-			self.soft.get_or_insert_default().fail_pos = word_escape_reach(self.src.as_bytes(), escape);
+			self.fail_pos = word_escape_reach(self.src.as_bytes(), escape);
 		}
 		self.fail_arg(code, at, Arg::None)
 	}
@@ -1118,8 +1065,7 @@ impl<'a> Lexer<'a> {
 				}
 				Some(&b) if b == quote => break,
 				_ if self.recover => {
-					// recorded, and the string ends where its line does
-					self.soft(crate::error::SyntaxError::new(start as u32, Code::UnterminatedString), None);
+					// the string ends where its line does
 					self.pos = pos;
 					return token(start, pos, Kind::String, flags | BROKEN);
 				}
@@ -1169,10 +1115,8 @@ impl<'a> Lexer<'a> {
 		if !again {
 			// a regular expression that does not lex is the grammar's error, met where the
 			// operand is read: until then the `/` is the operator it would be
-			let errors = self.soft_len();
 			let token = self.regex_at(start, flags, true);
 			if self.error.take().is_some() {
-				self.forget_errors(errors);
 				let (kind, end) = if self.src.as_bytes().get(start + 1) == Some(&b'=') {
 					(Kind::SlashEq, start + 2)
 				} else {
@@ -1202,7 +1146,6 @@ impl<'a> Lexer<'a> {
 			};
 			if cut {
 				if self.recover {
-					self.soft(crate::error::SyntaxError::new(start as u32 + 1, Code::UnterminatedRegexp), None);
 					self.pos = pos;
 					return token(start, pos, Kind::RegExp, flags | BROKEN);
 				}
@@ -1242,11 +1185,8 @@ impl<'a> Lexer<'a> {
 				_ => break,
 			}
 		}
-		if escaped {
-			if !self.recover {
-				return self.fail(Code::UnexpectedToken, flags_start);
-			}
-			self.soft(crate::error::SyntaxError::new(flags_start as u32, Code::UnexpectedToken), None);
+		if escaped && !self.recover {
+			return self.fail(Code::UnexpectedToken, flags_start);
 		}
 		self.pos = pos;
 		token(start, pos, Kind::RegExp, flags)

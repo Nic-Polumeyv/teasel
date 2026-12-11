@@ -1,15 +1,11 @@
 {
 	"node": null,
-	"errors": [
-		{
-			"code": 11,
-			"args": [
-				"if"
-			],
-			"pos": 0,
-			"end": 7,
-			"line": 1,
-			"column": 0
-		}
-	]
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"Escape sequence in keyword if"
+		],
+		"pos": 0,
+		"end": 0
+	}
 }
