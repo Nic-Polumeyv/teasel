@@ -80,24 +80,6 @@
 		"sourceType": "module"
 	},
 	"comments": [],
-	"errors": [
-		{
-			"code": 16,
-			"args": [],
-			"pos": 10,
-			"end": 10,
-			"line": 1,
-			"column": 10
-		},
-		{
-			"code": 17,
-			"args": [],
-			"pos": 36,
-			"end": 36,
-			"line": 2,
-			"column": 11
-		}
-	],
 	"scopes": [
 		{
 			"kind": "module",

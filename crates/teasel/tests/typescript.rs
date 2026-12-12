@@ -182,14 +182,27 @@ fn cases(root: &Path, out: &mut Vec<PathBuf>) {
 	}
 }
 
-fn error_line(answer: &str) -> u32 {
-	let at = answer.find("\"line\":").unwrap() + 7;
-	answer[at..]
+/// The line of the error a failed answer reports, counted from 1 as TypeScript's baselines count.
+fn error_line(source: &str, answer: &str) -> u32 {
+	let at = answer.find("\"pos\":").unwrap() + 6;
+	let pos: usize = answer[at..]
 		.chars()
 		.take_while(|c| c.is_ascii_digit())
 		.collect::<String>()
 		.parse()
-		.unwrap()
+		.unwrap();
+	let (mut units, mut line, mut after_return) = (0, 1, false);
+	for c in source.chars() {
+		if units >= pos {
+			break;
+		}
+		if matches!(c, '\r' | '\u{2028}' | '\u{2029}') || (c == '\n' && !after_return) {
+			line += 1;
+		}
+		after_return = c == '\r';
+		units += c.len_utf16();
+	}
+	line
 }
 
 #[test]
@@ -252,7 +265,7 @@ fn conformance() {
 		counted += 1;
 		let later = REPORTED_LATER.iter().any(|(n, _)| *n == name);
 		// TypeScript reports early errors from its binder and checker, redeclarations say
-		if (failed && !later && error_line(&answer) < first_line) || (!failed && grammar_error) {
+		if (failed && !later && error_line(&source, &answer) < first_line) || (!failed && grammar_error) {
 			let what = if failed {
 				answer[..answer.len().min(160)].to_owned()
 			} else {

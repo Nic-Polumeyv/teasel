@@ -83,28 +83,6 @@
 		"sourceType": "module"
 	},
 	"comments": [],
-	"errors": [
-		{
-			"code": 47,
-			"args": [
-				"b"
-			],
-			"pos": 17,
-			"end": 17,
-			"line": 1,
-			"column": 17
-		},
-		{
-			"code": 47,
-			"args": [
-				"a"
-			],
-			"pos": 31,
-			"end": 31,
-			"line": 2,
-			"column": 9
-		}
-	],
 	"scopes": [
 		{
 			"kind": "module",

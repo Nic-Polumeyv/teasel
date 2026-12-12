@@ -1,13 +1,11 @@
 {
 	"node": null,
-	"errors": [
-		{
-			"code": 163,
-			"args": [],
-			"pos": 11,
-			"end": 11,
-			"line": 1,
-			"column": 11
-		}
-	]
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"Name in a signature must be an Identifier, ObjectPattern or ArrayPattern, instead got AssignmentPattern"
+		],
+		"pos": 11,
+		"end": 11
+	}
 }

@@ -16,11 +16,13 @@ use self::markup::Once;
 use crate::ast::{Ast, ElementType, List, NodeId, NodeKind};
 use crate::error::{Code, SyntaxError};
 use crate::interner::StrId;
-use crate::lexer::scan::{find, is_space};
+use crate::parser::scan::{find, is_space};
 use crate::parser::{Options, Result};
 
 /// Parses a Svelte component: its tree with the JavaScript inside it, positions of the whole
 /// source. Returns the tree and its root.
+// inlined into `parser::parse_at`, a JavaScript parse ran 47 more instructions
+#[inline(never)]
 pub(crate) fn parse_component(src: &str, options: Options, reused: Option<Box<Ast>>) -> (Box<Ast>, Result<NodeId>) {
 	// a component's scripts are modules
 	let options = options.with(Options::MODULE);
@@ -32,6 +34,8 @@ pub(crate) fn parse_component(src: &str, options: Options, reused: Option<Box<As
 }
 
 /// The whole source as a CSS stylesheet; see `Walker::stylesheet`.
+// out of line as `parse_component` is
+#[inline(never)]
 pub(crate) fn parse_stylesheet(src: &str, options: Options, reused: Option<Box<Ast>>) -> (Box<Ast>, Result<NodeId>) {
 	let mut walker = Walker::new(src, src.len() as u32, options, reused);
 	let root = walker.stylesheet();
@@ -162,11 +166,14 @@ impl<'a> Walker<'a> {
 	}
 
 	fn expect(&mut self, s: &str) -> Result<()> {
-		if self.eat(s) {
-			Ok(())
-		} else {
-			self.report_at(self.at, self.at, Code::Expected, Some(s))
-		}
+		if self.eat(s) { Ok(()) } else { self.missing(s) }
+	}
+
+	// out of line: with it inside, `expect` was a call at each of its sites, 0.4% of a pass over sheer-ui
+	#[cold]
+	#[inline(never)]
+	fn missing(&mut self, token: &str) -> Result<()> {
+		self.report_at(self.at, self.at, Code::ExpectedToken, &[token])
 	}
 
 	/// The word that ends the tag being read, skipped to under recovery.
@@ -205,32 +212,25 @@ impl<'a> Walker<'a> {
 		self.options.has(Options::ERROR_RECOVERY)
 	}
 
-	/// Under recovery the error is recorded on the tree and reading goes on; otherwise it ends
-	/// the parse.
-	fn report(&mut self, error: Box<SyntaxError>) -> Result<()> {
-		if self.recovering() {
-			self.ast().errors.push(*error);
-			Ok(())
-		} else {
-			Err(error)
+	/// Under recovery reading goes on past an error; otherwise `error` ends the parse.
+	fn report(&mut self, error: impl FnOnce(&mut Self) -> Box<SyntaxError>) -> Result<()> {
+		if self.recovering() { Ok(()) } else { Err(error(self)) }
+	}
+
+	fn report_at(&mut self, pos: u32, end: u32, code: Code, args: &[&str]) -> Result<()> {
+		self.report(|walker| walker.error(pos, end, code, args))
+	}
+
+	fn fail<T>(&mut self, pos: u32, end: u32, code: Code, args: &[&str]) -> Result<T> {
+		Err(self.error(pos, end, code, args))
+	}
+
+	fn error(&mut self, pos: u32, end: u32, code: Code, args: &[&str]) -> Box<SyntaxError> {
+		let mut error = SyntaxError::new(pos, code).to(end);
+		for arg in args {
+			error = error.arg(self.intern(arg));
 		}
-	}
-
-	fn report_at(&mut self, pos: u32, end: u32, code: Code, arg: Option<&str>) -> Result<()> {
-		let error = self.error(pos, end, code, arg);
-		self.report(error)
-	}
-
-	fn fail<T>(&mut self, pos: u32, end: u32, code: Code, arg: Option<&str>) -> Result<T> {
-		Err(self.error(pos, end, code, arg))
-	}
-
-	fn error(&mut self, pos: u32, end: u32, code: Code, arg: Option<&str>) -> Box<SyntaxError> {
-		let error = SyntaxError::new(pos, code).to(end);
-		Box::new(match arg {
-			Some(arg) => error.arg(self.intern(arg)),
-			None => error,
-		})
+		Box::new(error)
 	}
 
 	// ── the tree
@@ -300,7 +300,7 @@ impl<'a> Walker<'a> {
 				Ok(())
 			};
 			if let Err(error) = result {
-				self.report(error)?;
+				self.report(|_| error)?;
 				// whatever could not be read, something is
 				if self.at == before {
 					self.at += self.char().map_or(1, |c| c.len_utf8() as u32);
@@ -311,9 +311,6 @@ impl<'a> Walker<'a> {
 			// under recovery, what is open ends with the source
 			self.pop_unclosed(len)?;
 		}
-		let errors = &mut self.ast().errors;
-		errors.sort_by_key(|error| error.pos);
-		errors.dedup_by(|a, b| a.pos == b.pos && a.code == b.code);
 		let Some(Frame::Root {
 			nodes,
 			instance,
@@ -349,27 +346,32 @@ impl<'a> Walker<'a> {
 
 	fn within_depth(&mut self, at: u32) -> Result<()> {
 		if self.frames.len() as u32 >= crate::parser::MAX_DEPTH {
-			return self.fail(at, at + 1, Code::NestingDepth, None);
+			return self.fail(at, at + 1, Code::NestingDepth, &[]);
 		}
 		Ok(())
 	}
 
-	/// Closes what is on top at `at` as unclosed: an `{:else if}` node is listed as it is, its
-	/// block being what stands unclosed.
+	/// Closes what is on top at `at` as unclosed: an `{:else if}` node stands unclosed for its
+	/// block, which closes with it.
 	#[cold]
 	fn pop_unclosed(&mut self, at: u32) -> Result<()> {
 		match self.frames.last().unwrap() {
-			Frame::Element { start, name, .. } => {
-				let (start, what) = (*start, &self.src[name.0 as usize..name.1 as usize]);
-				self.report_at(start, start + 1, Code::Unclosed, Some(what))?;
+			Frame::Element { start, name, ty, .. } => {
+				let (start, name) = (*start, &self.src[name.0 as usize..name.1 as usize]);
+				if *ty == ElementType::RegularElement {
+					self.report_at(start, start + 1, Code::ElementUnclosed, &[name])?;
+				} else {
+					self.report_at(start, start + 1, Code::BlockUnclosed, &[])?;
+				}
 				self.close_top(at);
 			}
 			Frame::Block(open) => {
-				if !open.elseif {
-					let (start, what) = (open.start, open.block.construct().display());
-					self.report_at(start, start + 1, Code::Unclosed, Some(what))?;
-				}
+				let (start, elseif) = (open.unclosed(self.tree()), open.elseif);
+				self.report_at(start, start + 1, Code::BlockUnclosed, &[])?;
 				self.pop_block(at);
+				if elseif {
+					self.pop_block(at);
+				}
 			}
 			Frame::Root { .. } => unreachable!(),
 		}

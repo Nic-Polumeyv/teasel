@@ -1,16 +1,11 @@
 {
 	"node": null,
-	"errors": [
-		{
-			"code": 112,
-			"args": [
-				"static",
-				"accessor"
-			],
-			"pos": 19,
-			"end": 19,
-			"line": 1,
-			"column": 19
-		}
-	]
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"'static' modifier must precede 'accessor' modifier"
+		],
+		"pos": 19,
+		"end": 19
+	}
 }

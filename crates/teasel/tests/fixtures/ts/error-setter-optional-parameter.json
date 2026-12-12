@@ -1,13 +1,11 @@
 {
 	"node": null,
-	"errors": [
-		{
-			"code": 131,
-			"args": [],
-			"pos": 16,
-			"end": 16,
-			"line": 1,
-			"column": 16
-		}
-	]
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"A 'set' accessor cannot have an optional parameter"
+		],
+		"pos": 16,
+		"end": 16
+	}
 }

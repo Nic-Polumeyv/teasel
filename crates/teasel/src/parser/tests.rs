@@ -296,6 +296,13 @@ fn nesting_limits() {
 			let spine = format!("x = {}c{};", "a ? (b): T => ".repeat(334), " : d".repeat(334));
 			let error = program(&spine, typescript(Options(Options::MODULE))).unwrap_err();
 			assert_eq!((error.text.as_str(), error.pos), ("nesting_depth", 4656));
+			// a heritage is an expression that may hold a class
+			let heritage = format!("x = {}a{};", "class extends ".repeat(40_000), " {}".repeat(40_000));
+			assert_eq!(module_error(&heritage).as_str(), "nesting_depth (13962)");
+			let generic = |levels| format!("x = {}a;", "<T>(a) => ".repeat(levels));
+			assert!(program(&generic(831), typescript(Options(Options::MODULE))).is_ok());
+			let error = program(&generic(2000), typescript(Options(Options::MODULE))).unwrap_err();
+			assert_eq!((error.text.as_str(), error.pos), ("nesting_depth", 9968));
 			// a list the closer reader leaves undecided is tried once: without its outcome kept, every
 			// enclosing failure tried it again, 2x per level, and 24 levels took 15 s
 			let nest = format!(
@@ -313,6 +320,54 @@ fn nesting_limits() {
 	let waited = finished.recv_timeout(std::time::Duration::from_secs(20));
 	assert_ne!(waited, Err(std::sync::mpsc::RecvTimeoutError::Timeout));
 	limits.join().unwrap();
+}
+
+/// A chain is a loop of the parser, so chains in parentheses nest a tree deeper than the parser
+/// recursed: the walks over it loop where the parser did, and the JSON writer stops at a count.
+#[test]
+fn deep_trees() {
+	let mut deep = String::from("a /* c */");
+	for _ in 0..5 {
+		deep = format!("({deep}{})", ".b".repeat(9_000));
+	}
+	let source = format!("y; // y\nx = {deep};\nlet y = 1; // let\n");
+	let walks = {
+		let source = source.clone();
+		// a level of recursion a link would take more than this
+		std::thread::Builder::new().stack_size(1 << 20).spawn(move || {
+			for recover in [0, Options::ERROR_RECOVERY] {
+				let options = Options(Options::MODULE | Options::COMMENTS | Options::SCOPES | recover);
+				crate::engine::read(&source, options, Entry::Program, 0, |ast, roots, _, _| {
+					assert!(roots.is_ok());
+					let scopes = ast.scopes.as_ref().unwrap();
+					let text = |r: &crate::scopes::Reference| &source[ast.node(r.node).start as usize..ast.node(r.node).end as usize];
+					let names: Vec<_> = scopes.references.iter().map(|r| (text(r), r.binding.is_some())).collect();
+					assert_eq!(names, [("y", true), ("x", false), ("a", false)]);
+					let trailing = |comment: u32| ast.attached.owners().iter().any(|&n| ast.attached.get(n).unwrap().trailing.indices().any(|i| i == comment));
+					assert!(trailing(0) && trailing(1) && trailing(2));
+				});
+			}
+		})
+	};
+	walks.unwrap().join().unwrap();
+	std::thread::Builder::new()
+		.stack_size(64 << 20)
+		.spawn(move || {
+			let answer = |bits: u32| crate::estree::parse(&source, Entry::Program, 0, Options(Options::MODULE | bits));
+			let sentence = Code::NestingDepth.sentence().unwrap();
+			let failed = format!(r#"{{"node":null,"error":{{"code":"js_parse_error","args":["{sentence}"],"pos":14,"end":14}}}}"#);
+			for bits in [0, Options::COMMENTS, Options::SCOPES] {
+				assert_eq!(answer(bits), failed);
+			}
+			// the facts of an erased wrapper whose child the count left out go on no other node
+			let cut = format!("x = ((v = w as any){}){};", ".b".repeat(5_000), ".b".repeat(5_235));
+			let bits = Options::MODULE | Options::TYPESCRIPT | Options::ERASE | Options::SCOPES | Options::ERROR_RECOVERY;
+			let recovered = crate::estree::parse(&cut, Entry::Program, 0, Options(bits));
+			assert!(recovered.contains(r#""right":null}"#) && !recovered.contains(r#""writes":[1]"#));
+		})
+		.unwrap()
+		.join()
+		.unwrap();
 }
 
 #[test]
@@ -400,15 +455,13 @@ impl Api {
 	}
 
 	/// Parses under recovery and checks what the recovered tree promises: it never fails, its
-	/// roots end within what was consumed, a parent contains its children, a placeholder has no
-	/// width, and there are errors exactly when the strict parse throws.
+	/// roots end within what was consumed, a parent contains its children and a placeholder has
+	/// no width.
 	fn recovered(&self, src: &str, offset: u32, entry: Entry, options: Options, stop: &str) -> (Ast, Vec<NodeId>, u32) {
-		let throws = self.run(src, offset, entry, options, stop).is_err();
 		let recovering = options.with(Options::ERROR_RECOVERY);
 		let (ast, roots, end) = self
 			.run(src, offset, entry, recovering, stop)
 			.unwrap_or_else(|e| panic!("{src:?}: {e}"));
-		assert_eq!(!ast.errors.is_empty(), throws, "{src:?}: errors {:?}", ast.errors);
 		let mut stack = roots.clone();
 		let mut children = Vec::new();
 		for &root in &roots {
@@ -456,26 +509,20 @@ impl Api {
 #[test]
 fn recovery() {
 	let module = Options(Options::MODULE);
-	fn codes(ast: &Ast) -> Vec<String> {
-		ast.errors
-			.iter()
-			.map(|e| format!("{}@{}", e.code.name(), e.pos))
-			.collect()
-	}
 	let expr = |src: &str, stop: &str| {
 		let (ast, roots, end) = JS.recovered(src, 1, Entry::Expression, module, stop);
-		(dump(&ast, roots[0], &plain), end, codes(&ast))
+		(dump(&ast, roots[0], &plain), end)
 	};
 
 	// a missing operand or name: a placeholder where the token was expected
 	assert_eq!(
 		expr("{x.}", "}"),
-		(r#"MemberExpression { object: Identifier { name: "x" }, property: Identifier { name: "" }, computed: false, optional: false }"#.into(), 3, vec!["unexpected_token@3".into()])
+		(r#"MemberExpression { object: Identifier { name: "x" }, property: Identifier { name: "" }, computed: false, optional: false }"#.into(), 3)
 	);
 	// a stop word after `.` is a property name: the host's syntax cannot start there
 	assert_eq!(
 		expr("{obj. as item}", "as"),
-		(r#"MemberExpression { object: Identifier { name: "obj" }, property: Identifier { name: "as" }, computed: false, optional: false }"#.into(), 8, vec![])
+		(r#"MemberExpression { object: Identifier { name: "obj" }, property: Identifier { name: "as" }, computed: false, optional: false }"#.into(), 8)
 	);
 	assert_eq!(
 		expr("{a + }", "}"),
@@ -483,28 +530,19 @@ fn recovery() {
 			r#"BinaryExpression { operator: Add, left: Identifier { name: "a" }, right: Identifier { name: "" } }"#
 				.into(),
 			5,
-			vec!["unexpected_token@5".into()],
 		)
 	);
 	// a missing closer: the expression fails, a placeholder stands for it, the host's token kept
 	assert_eq!(
 		expr("{f(a, }", "}"),
-		(
-			r#"Identifier { name: "" }"#.into(),
-			6,
-			vec!["unexpected_token@6".into()]
-		)
+		(r#"Identifier { name: "" }"#.into(), 6)
 	);
 	assert_eq!(
 		expr("{[f(a, ]}", "}"),
-		(
-			r#"Identifier { name: "" }"#.into(),
-			8,
-			vec!["unexpected_token@7".into()]
-		)
+		(r#"Identifier { name: "" }"#.into(), 8)
 	);
-	// nothing wrong: the strict tree, no errors
-	assert_eq!(expr("{a + b}", "}"), (super::tests::expr("a + b"), 6, vec![]));
+	// nothing wrong: the strict tree
+	assert_eq!(expr("{a + b}", "}"), (super::tests::expr("a + b"), 6));
 
 	// the host's declaration tag: `let` is a declaration in strict code, its name a placeholder
 	let (ast, roots, end) = JS.recovered("{let }", 1, Entry::Statement, module, "}");
@@ -512,17 +550,15 @@ fn recovery() {
 		dump(&ast, roots[0], &plain),
 		r#"VariableDeclaration { declarations: [VariableDeclarator { id: Identifier { name: "" }, init: None }], kind: Let }"#
 	);
-	assert_eq!((end, codes(&ast)), (5, vec!["unexpected_token@5".into()]));
+	assert_eq!(end, 5);
 	let (ast, roots, _) = JS.recovered("{const x}", 1, Entry::Statement, module, "}");
 	assert_eq!(
 		dump(&ast, roots[0], &plain),
 		r#"VariableDeclaration { declarations: [VariableDeclarator { id: Identifier { name: "x" }, init: None }], kind: Const }"#
 	);
-	assert_eq!(codes(&ast), ["unexpected_token@8"]);
 
 	// unterminated tokens run to the end of their line or of the source
 	let (ast, _, _) = JS.recovered("x = 'abc\ny = 1", 0, Entry::Program, module, "");
-	assert_eq!(codes(&ast), ["unterminated_string@4"]);
 	assert_eq!(
 		script_body(&ast),
 		[
@@ -531,16 +567,14 @@ fn recovery() {
 		]
 	);
 	let (ast, _, _) = JS.recovered("f(`abc${x} ", 0, Entry::Program, module, "");
-	assert_eq!(codes(&ast), ["unterminated_template@10", "unexpected_eof@11"]);
+	assert!(script_body(&ast).is_empty());
 	let (ast, _, _) = JS.recovered("/* c", 0, Entry::Program, module, "");
-	assert_eq!(codes(&ast), ["unterminated_comment@0"]);
 	assert_eq!(ast.comments.len(), 1);
 	// a character no token starts, inside an arrow's parameters: the arrow is read around it
 	let (ast, _, _) = JS.recovered("f((a, b = #) => a);", 0, Entry::Program, module, "");
-	assert_eq!(codes(&ast), ["unexpected_token@11", "unexpected_character@11"]);
 	assert!(script_body(&ast)[0].contains("ArrowFunctionExpression"));
 
-	// a missing semicolon is recorded and the statement kept; a statement that fails is skipped
+	// a statement missing its semicolon is kept; a statement that fails is skipped
 	// to `;`, the closing brace or a keyword on a new line
 	let (ast, _, _) = JS.recovered(
 		"let x = ;\nfoo bar baz;\nlet y = (\nz = 1",
@@ -549,25 +583,8 @@ fn recovery() {
 		module,
 		"",
 	);
-	assert_eq!(
-		codes(&ast),
-		[
-			"unexpected_token@8",
-			"unexpected_token@14",
-			"unexpected_token@18",
-			"unexpected_eof@38"
-		]
-	);
 	assert_eq!(script_body(&ast).len(), 4);
 	let (ast, _, _) = JS.recovered("f(;\nx = 1;\nlet y = )\nreturn", 0, Entry::Program, module, "");
-	assert_eq!(
-		codes(&ast),
-		[
-			"unexpected_token@2",
-			"unexpected_token@19",
-			"return_outside_function@21"
-		]
-	);
 	let body = script_body(&ast);
 	assert_eq!(body.len(), 2);
 	assert!(body[1].starts_with("VariableDeclaration"));
@@ -578,24 +595,22 @@ fn recovery() {
 	for src in ["namespace N {\n/", "interface I {\n/", "enum E {\n/"] {
 		TS.recovered(src, 0, Entry::Program, module, "");
 	}
-	assert_eq!(codes(&ast), ["unexpected_eof@26"]);
-	// a closer nothing opened is reported and skipped
+	assert!(script_body(&ast).is_empty());
+	// a closer nothing opened is skipped
 	let (ast, _, _) = JS.recovered("x; ) y", 0, Entry::Program, module, "");
-	assert_eq!(codes(&ast), ["unexpected_token@3"]);
 	assert_eq!(script_body(&ast).len(), 2);
 
 	// entries: what follows the root is the host's, as in strict mode; a parameter list that fails is empty
 	let (ast, roots, end) = JS.recovered("{a b}", 1, Entry::Expression, module, "}");
 	assert_eq!(
-		(dump(&ast, roots[0], &plain).as_str(), end, codes(&ast)),
-		(r#"Identifier { name: "a" }"#, 2, vec![])
+		(dump(&ast, roots[0], &plain).as_str(), end),
+		(r#"Identifier { name: "a" }"#, 2)
 	);
-	let (ast, roots, end) = JS.recovered("(a, , b)", 0, Entry::Params, module, "");
-	assert_eq!(roots.len(), 3);
-	assert_eq!((end, codes(&ast)), (8, vec!["unexpected_token@4".into()]));
+	let (_, roots, end) = JS.recovered("(a, , b)", 0, Entry::Params, module, "");
+	assert_eq!((roots.len(), end), (3, 8));
 	let (ast, roots, end) = JS.recovered("{#each xs as [a, }", 13, Entry::Pattern, module, "}");
 	assert_eq!(dump(&ast, roots[0], &plain), r#"Identifier { name: "" }"#);
-	assert_eq!((end, codes(&ast)), (17, vec!["unexpected_token@17".into()]));
+	assert_eq!(end, 17);
 
 	// a placeholder is neither a binding nor a reference
 	let (mut ast, roots, _) = JS.recovered("let = f(a, b)", 0, Entry::Program, module, "");
@@ -614,17 +629,16 @@ fn recovery() {
 
 	// a regular expression whose flags do not read is passed over as far as it was read
 	{
-		let (ast, _, end) = JS.recovered("/a/g\\u{1}", 0, Entry::Expression, module, "");
-		assert_eq!((end, codes(&ast)), (9, vec!["invalid_unicode_escape@4".to_string()]));
+		let (_, _, end) = JS.recovered("/a/g\\u{1}", 0, Entry::Expression, module, "");
+		assert_eq!(end, 9);
 	}
 
 	// TypeScript: a speculation fails as in strict mode, so `g<A, B` is a sequence; a missing type
 	// is a placeholder
 	{
-		let (ast, _, end) = TS.recovered("{g<A, B }", 1, Entry::Expression, module, "}");
-		assert_eq!((end, codes(&ast)), (7, vec![]));
+		let (_, _, end) = TS.recovered("{g<A, B }", 1, Entry::Expression, module, "}");
+		assert_eq!(end, 7);
 		let (ast, _, _) = TS.recovered("let x: = 1", 0, Entry::Program, module, "");
-		assert_eq!(codes(&ast), ["unexpected_token@7"]);
 		assert_eq!(ast.node(ast.last()).end, 10);
 	}
 }
@@ -709,8 +723,7 @@ fn undeclared_exports_can_be_allowed() {
 fn phases() {
 	use crate::Options;
 	use crate::estree::Writer;
-	use crate::lexer::Lexer;
-	use crate::lexer::token::TokenKind;
+	use crate::parser::{Kind, Lexer};
 	use crate::positions::Positions;
 	let Ok(path) = std::env::var("TEASEL_BENCH") else {
 		return;
@@ -735,12 +748,12 @@ fn phases() {
 	let mut tokens = 0;
 	let mut reached = 0;
 	best("lex every token", &mut || {
-		let mut lexer = Lexer::new(&source);
-		lexer.module = true;
+		let mut lexer = Lexer::new(&source, true, true);
 		tokens = 0;
-		while let Ok(token) = lexer.next_token() {
+		loop {
+			let token = lexer.next(false);
 			tokens += 1;
-			if token.kind == TokenKind::Eof {
+			if token.kind == Kind::Eof {
 				break;
 			}
 		}
@@ -818,7 +831,7 @@ fn phases() {
 	}
 	best("Json write", &mut || {
 		let _ = Writer::new(&ast, &source, &positions, options.with(Options::COMMENTS))
-			.answer(Entry::Program, Some(roots));
+			.answer(Entry::Program, Ok(roots));
 	});
 	eprintln!(
 		"nodes {} lists {} strings {} comments {}",
@@ -830,7 +843,7 @@ fn phases() {
 	eprintln!(
 		"node {} bytes, token {} bytes",
 		std::mem::size_of::<crate::ast::Node>(),
-		std::mem::size_of::<crate::lexer::token::Token>()
+		std::mem::size_of::<crate::parser::Token>()
 	);
 }
 
@@ -935,8 +948,8 @@ fn profile() {
 	eprintln!(
 		"samples {}, {cut} of them without their callers, sink {sink}, token {} bytes, result {} bytes",
 		stacks.len(),
-		std::mem::size_of::<crate::lexer::token::Token>(),
-		std::mem::size_of::<std::result::Result<crate::lexer::token::Token, Box<crate::error::SyntaxError>>>()
+		std::mem::size_of::<crate::parser::Token>(),
+		std::mem::size_of::<std::result::Result<crate::parser::Token, Box<crate::error::SyntaxError>>>()
 	);
 	let share = |count: usize| count as f64 * 100.0 / stacks.len() as f64;
 	let short = |name: &str| {
@@ -1208,17 +1221,17 @@ fn layout_sizes() {
 		size_of::<crate::ast::Node>(),
 		size_of::<crate::ast::NodeKind>(),
 		size_of::<Option<NodeId>>(),
-		size_of::<crate::lexer::token::Token>(),
-		size_of::<crate::lexer::token::TokenKind>()
+		size_of::<crate::parser::Token>(),
+		size_of::<crate::parser::Kind>()
 	);
 	eprintln!(
-		"Scope {} Binding {} Reference {} Comment {} Attached {} TokenSnapshot {}",
+		"Scope {} Binding {} Reference {} Comment {} Attached {} TokSnap {}",
 		size_of::<crate::scopes::Scope>(),
 		size_of::<crate::scopes::Binding>(),
 		size_of::<crate::scopes::Reference>(),
 		size_of::<crate::ast::Comment>(),
 		size_of::<crate::ast::Attached>(),
-		size_of::<super::TokenSnapshot>()
+		size_of::<super::ts::TokSnap>()
 	);
 }
 

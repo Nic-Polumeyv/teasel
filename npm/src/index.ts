@@ -1,13 +1,14 @@
 import type { Comment, Node, Program } from 'estree';
-import { decode, PARENT, REFERENCE, SCOPE } from './decode.ts';
-import type { Parsed, Recovered, Reference, Scope } from './types.ts';
+import { decode, failed, PARENT, REFERENCE, SCOPE } from './decode.ts';
+import { CODES } from './codes.ts';
+import type { Failed, Parsed, Reference, Scope } from './types.ts';
 import { flags, MODULE, OFFERED, OFFERED_CSS, type CssOptions, type Options } from './options.ts';
 import { engine } from '#engine';
 import { svelte as own } from './children.ts';
 import type { Root, StyleSheet, SvelteNode } from './svelte.ts';
 
 export type { CssOptions, Options } from './options.ts';
-export type { Arguments, Binding, Code, Comment, Declared, JsRoot, Kept, Parsed, Recovered, Reference, Scope, Span } from './types.ts';
+export type { Arguments, Binding, Code, Comment, Declared, Failed, JsRoot, Kept, Parsed, Reference, Scope, Span } from './types.ts';
 export type * as AST from './svelte.ts';
 
 // what the decoder hangs on a node, under keys JSON and enumeration skip
@@ -34,20 +35,15 @@ export { extras } from './children.ts';
 // the engine's numbers for what it reads
 const JAVASCRIPT = 0, CSS = 1, SVELTE = 2;
 
-function read<T>(text: string, word: number, language: number): Parsed<T> {
+function read<T>(text: string, word: number, language: number): Parsed<T> | Failed {
 	if (typeof text !== 'string') throw new TypeError('a parse takes a string');
-	const words = engine.parse(text, word, language);
-	let error: Omit<Recovered, 'line' | 'column'>;
 	try {
-		const parsed = decode(words, text, engine) as Parsed<T>;
-		if (parsed.node !== null) return parsed;
-		error = parsed.errors![0];
+		return decode(engine.parse(text, word, language), text, engine) as Parsed<T> | Failed;
 	} catch (thrown) {
-		// a tree deeper than the caller's stack has room for overflowed the decoder
+		// a tree deeper than the caller's stack has room for overflowed the decoder, or the WebAssembly engine
 		if (!(thrown instanceof RangeError)) throw thrown;
-		error = { code: 'nesting_depth', args: [], pos: 0, end: 0 };
+		return failed(CODES.find(([code]) => code === 'nesting_depth')!, [], 0, 0, text) as Failed;
 	}
-	throw Object.assign(new SyntaxError(error.args.reduce((text: string, arg) => `${text} '${arg}'`, error.code)), error);
 }
 
 /**
@@ -57,16 +53,16 @@ function read<T>(text: string, word: number, language: number): Parsed<T> {
  * U+FFFD, the way `TextEncoder` encodes it, so string values, template cooked and raw text and
  * regex patterns carry U+FFFD there while spans and `locate` are right.
  */
-export function parse(text: string, options?: Options): Parsed<Root> {
+export function parse(text: string, options?: Options): Parsed<Root> | Failed {
 	return read(text, flags(options, OFFERED), SVELTE);
 }
 
 /** JavaScript or TypeScript, the whole of `text` as a module: its `Program`. */
-export function parseModule(text: string, options?: Options): Parsed<Program> {
+export function parseModule(text: string, options?: Options): Parsed<Program> | Failed {
 	return read(text, flags(options, OFFERED) | MODULE, JAVASCRIPT);
 }
 
 /** CSS, the whole of `text` as a stylesheet: a `StyleSheet` of rules and at-rules with its comments listed, without the attributes and `content` a style element's has. */
-export function parseCss(text: string, options?: CssOptions): Parsed<Omit<StyleSheet, 'attributes' | 'content'>> {
+export function parseCss(text: string, options?: CssOptions): Parsed<Omit<StyleSheet, 'attributes' | 'content'>> | Failed {
 	return read(text, flags(options, OFFERED_CSS), CSS);
 }

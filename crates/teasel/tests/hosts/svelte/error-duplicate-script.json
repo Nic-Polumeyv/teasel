@@ -1,15 +1,9 @@
 {
 	"node": null,
-	"errors": [
-		{
-			"code": 5,
-			"args": [
-				"script"
-			],
-			"pos": 18,
-			"end": 19,
-			"line": 2,
-			"column": 0
-		}
-	]
+	"error": {
+		"code": "script_duplicate",
+		"args": [],
+		"pos": 18,
+		"end": 18
+	}
 }
