@@ -52,7 +52,7 @@ fn read<const TS: bool>(
 	let mut scratch = ast.spare.0.take().unwrap_or_default();
 	let roots = {
 		let mut parser = Parser::<TS>::open(src, start, options, stop, &mut ast, &mut scratch);
-		let roots = parser.read_roots(entry, false).map(|roots| {
+		let roots = parser.read_roots(entry).map(|roots| {
 			let end = if entry == Entry::Program {
 				end
 			} else {
@@ -80,7 +80,8 @@ pub(crate) fn walker_entry<const TS: bool>(
 	let mut scratch = ast.spare.0.take().unwrap_or_default();
 	let out = {
 		let mut parser = Parser::<TS>::open(src, at, options, stop, ast, &mut scratch);
-		let roots = parser.read_roots(entry, true);
+		parser.walker = true;
+		let roots = parser.read_roots(entry);
 		let end = parser.consumed_end();
 		let stopped = roots.is_ok() && parser.stopped();
 		parser.close();
@@ -95,6 +96,7 @@ pub(crate) fn walker_program<const TS: bool>(src: &str, start: u32, options: Opt
 	let mut scratch = ast.spare.0.take().unwrap_or_default();
 	let out = {
 		let mut parser = Parser::<TS>::open(src, start, options, "", ast, &mut scratch);
+		parser.walker = true;
 		parser.begin();
 		let program = parser.program_root();
 		parser.close();
@@ -266,9 +268,8 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		}
 	}
 
-	/// The roots of one `entry`; `walker` says the Svelte walker asks, whose placeholder under
-	/// recovery spans what was read.
-	pub(crate) fn read_roots(&mut self, entry: Entry, walker: bool) -> Result<List> {
+	/// The roots of one `entry`.
+	pub(crate) fn read_roots(&mut self, entry: Entry) -> Result<List> {
 		let first = self.tok.start;
 		self.begin();
 		if entry == Entry::Program {
@@ -285,7 +286,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 					Ok(List::EMPTY)
 				} else {
 					let name = self.ast.strings.intern("");
-					let (start, end) = if walker {
+					let (start, end) = if self.walker {
 						(first, self.consumed_end().max(first))
 					} else {
 						(at, at)

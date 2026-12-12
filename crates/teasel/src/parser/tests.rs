@@ -712,9 +712,10 @@ fn recovery_prefixes() {
 }
 
 #[test]
-fn undeclared_exports_can_be_allowed() {
-	let options = Options(Options::MODULE | Options::ALLOW_UNDECLARED_EXPORTS);
-	assert!(program("export { nope };", options).is_ok());
+fn a_component_may_export_what_its_markup_declares() {
+	assert!(program("export { nope };", Options(Options::MODULE)).is_err());
+	let (_, root) = crate::parse_at("<script>export { nope };</script>", 0, Entry::Svelte, Options::default(), "");
+	assert!(root.is_ok());
 }
 
 // TEASEL_BENCH=file cargo test --release phases -- --ignored --nocapture

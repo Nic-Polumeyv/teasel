@@ -158,6 +158,9 @@ pub(crate) struct Parser<'a, const TS: bool> {
 	/// The parameters about to be read are a class method's: they may be parameter properties.
 	pub(super) modifiers_ok: bool,
 	pub(super) options: crate::parser::Options,
+	/// The Svelte walker asks: the markup may declare what a script exports, and a placeholder
+	/// under recovery spans what was read.
+	pub(super) walker: bool,
 	/// Reading goes on past an error.
 	pub(super) recover: bool,
 	/// Inside an attempt, where a read fails as a strict one would.
@@ -331,6 +334,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			in_type: false,
 			modifiers_ok: false,
 			options,
+			walker: false,
 			recover: false,
 			speculating: 0,
 			track: false,

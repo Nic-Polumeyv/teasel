@@ -43,7 +43,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		if !self.error && TS && self.options.has(crate::parser::Options::ERASE) {
 			self.mark_type_exports(0);
 		}
-		if !self.error && self.module && !self.options.has(crate::parser::Options::ALLOW_UNDECLARED_EXPORTS) {
+		if !self.error && self.module && !self.walker {
 			self.check_exports();
 		}
 		if self.error || self.lexer.error.is_some() || self.lexer.escaped_keyword.is_some() {

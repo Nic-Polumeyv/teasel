@@ -159,9 +159,7 @@ impl<'a> Walker<'a> {
 	fn program_in<const TS: bool>(&mut self, start: u32, end: u32) -> Result<NodeId> {
 		let mut ast = self.ast.take().unwrap();
 		let src = &self.src[..end as usize];
-		// the markup may declare what the script exports
-		let options = self.options.with(Options::ALLOW_UNDECLARED_EXPORTS);
-		let program = crate::parser::entry::walker_program::<TS>(src, start, options, &mut ast);
+		let program = crate::parser::entry::walker_program::<TS>(src, start, self.options, &mut ast);
 		self.ast = Some(ast);
 		program
 	}

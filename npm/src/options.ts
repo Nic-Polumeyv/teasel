@@ -22,7 +22,6 @@ export interface Flags {
 	scopes?: boolean;
 	/** Mark a node the source wraps in parens with `parenthesized: true`, absent otherwise. */
 	parenthesized?: boolean;
-	allowUndeclaredExports?: boolean;
 	/**
 	 * Read on past syntax errors instead of failing at the first: a missing
 	 * operand, name or pattern is an `Identifier` named `''` of no width where it was expected,
@@ -45,7 +44,6 @@ const ACCEPTED: { [K in keyof Flags]-?: readonly NonNullable<Flags[K]>[] } = {
 	comments: [false, true],
 	scopes: [false, true],
 	parenthesized: [false, true],
-	allowUndeclaredExports: [false, true],
 	errorRecovery: [false, true],
 };
 /** Each option's slot in the engine's word: two bits holding the index of its value. */

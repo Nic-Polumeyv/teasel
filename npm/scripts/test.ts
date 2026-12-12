@@ -122,10 +122,8 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 	assert.equal(parse('super.x').node, null);
 	assert.equal(parse('export { x }').node, null);
 	// a text is always a module, and the engine's other dials are not the package's to offer
-	for (const option of ['sourceType', 'allowUndeclaredExports']) {
-		assert.throws(() => parse('x', { [option]: true } as Any), TypeError);
-		assert.throws(() => read('x', { [option]: true } as Any), TypeError);
-	}
+	assert.throws(() => parse('x', { sourceType: 'module' } as Any), TypeError);
+	assert.throws(() => read('x', { sourceType: 'module' } as Any), TypeError);
 	assert.throws(() => css('a {}', { comments: true } as Any), TypeError);
 	const ts = { typescript: true };
 	assert.doesNotThrow(() => parse('class C { @dec #x = 1; @dec declare y: number; m(@dec p) {} }', ts));
