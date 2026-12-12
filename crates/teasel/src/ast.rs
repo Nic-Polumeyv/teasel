@@ -1614,6 +1614,8 @@ impl Ast {
 			ExportDefaultDeclaration { declaration } => {
 				extras.export_kind == Some(Kind::Type) || self.erases(declaration)
 			}
+			// an item of a list only as TypeScript's parameter
+			Identifier { name } => self.str(name) == "this",
 			_ => false,
 		}
 	}

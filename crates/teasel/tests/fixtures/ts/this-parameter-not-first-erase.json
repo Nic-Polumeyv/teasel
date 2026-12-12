@@ -1,0 +1,266 @@
+{
+	"node": {
+		"type": "Program",
+		"start": 0,
+		"end": 129,
+		"scope": 0,
+		"body": [
+			{
+				"type": "FunctionDeclaration",
+				"start": 0,
+				"end": 36,
+				"scope": 1,
+				"defines": [
+					0,
+					1
+				],
+				"id": {
+					"type": "Identifier",
+					"start": 9,
+					"end": 10,
+					"declares": 0,
+					"name": "f"
+				},
+				"expression": false,
+				"generator": false,
+				"async": false,
+				"params": [
+					{
+						"type": "Identifier",
+						"start": 11,
+						"end": 20,
+						"declares": 1,
+						"name": "a"
+					}
+				],
+				"body": {
+					"type": "BlockStatement",
+					"start": 34,
+					"end": 36,
+					"body": []
+				}
+			},
+			{
+				"type": "ClassDeclaration",
+				"start": 37,
+				"end": 81,
+				"scope": 2,
+				"defines": [
+					2
+				],
+				"id": {
+					"type": "Identifier",
+					"start": 43,
+					"end": 44,
+					"declares": 2,
+					"name": "C"
+				},
+				"superClass": null,
+				"body": {
+					"type": "ClassBody",
+					"start": 45,
+					"end": 81,
+					"body": [
+						{
+							"type": "MethodDefinition",
+							"start": 48,
+							"end": 79,
+							"static": false,
+							"computed": false,
+							"key": {
+								"type": "Identifier",
+								"start": 48,
+								"end": 49,
+								"name": "m"
+							},
+							"kind": "method",
+							"value": {
+								"type": "FunctionExpression",
+								"start": 49,
+								"end": 79,
+								"scope": 3,
+								"defines": [
+									3,
+									4
+								],
+								"id": null,
+								"expression": false,
+								"generator": false,
+								"async": false,
+								"params": [
+									{
+										"type": "Identifier",
+										"start": 50,
+										"end": 59,
+										"declares": 3,
+										"name": "a"
+									},
+									{
+										"type": "AssignmentPattern",
+										"start": 70,
+										"end": 75,
+										"left": {
+											"type": "Identifier",
+											"start": 70,
+											"end": 71,
+											"declares": 4,
+											"name": "b"
+										},
+										"right": {
+											"type": "Identifier",
+											"start": 74,
+											"end": 75,
+											"reference": 0,
+											"name": "a"
+										}
+									}
+								],
+								"body": {
+									"type": "BlockStatement",
+									"start": 77,
+									"end": 79,
+									"body": []
+								}
+							}
+						}
+					]
+				}
+			},
+			{
+				"type": "VariableDeclaration",
+				"start": 82,
+				"end": 128,
+				"declarations": [
+					{
+						"type": "VariableDeclarator",
+						"start": 88,
+						"end": 127,
+						"defines": [
+							5
+						],
+						"id": {
+							"type": "Identifier",
+							"start": 88,
+							"end": 89,
+							"declares": 5,
+							"name": "g"
+						},
+						"init": {
+							"type": "FunctionExpression",
+							"start": 92,
+							"end": 127,
+							"scope": 4,
+							"defines": [
+								6
+							],
+							"id": null,
+							"expression": false,
+							"generator": false,
+							"async": false,
+							"params": [
+								{
+									"type": "Identifier",
+									"start": 102,
+									"end": 111,
+									"declares": 6,
+									"name": "a"
+								}
+							],
+							"body": {
+								"type": "BlockStatement",
+								"start": 125,
+								"end": 127,
+								"body": []
+							}
+						}
+					}
+				],
+				"kind": "const"
+			}
+		],
+		"sourceType": "module"
+	},
+	"comments": [],
+	"typescript": [],
+	"scopes": [
+		{
+			"kind": "module",
+			"parent": null,
+			"topLevelAwait": false
+		},
+		{
+			"kind": "function",
+			"parent": 0,
+			"topLevelAwait": false
+		},
+		{
+			"kind": "class",
+			"parent": 0,
+			"topLevelAwait": false
+		},
+		{
+			"kind": "function",
+			"parent": 2,
+			"topLevelAwait": false
+		},
+		{
+			"kind": "function",
+			"parent": 0,
+			"topLevelAwait": false
+		}
+	],
+	"bindings": [
+		{
+			"name": "f",
+			"kind": "function",
+			"scope": 0,
+			"write": true
+		},
+		{
+			"name": "a",
+			"kind": "param",
+			"scope": 1,
+			"write": true
+		},
+		{
+			"name": "C",
+			"kind": "class",
+			"scope": 0,
+			"write": true
+		},
+		{
+			"name": "a",
+			"kind": "param",
+			"scope": 3,
+			"write": true
+		},
+		{
+			"name": "b",
+			"kind": "param",
+			"scope": 3,
+			"write": true
+		},
+		{
+			"name": "g",
+			"kind": "const",
+			"scope": 0,
+			"write": true
+		},
+		{
+			"name": "a",
+			"kind": "param",
+			"scope": 4,
+			"write": true
+		}
+	],
+	"references": [
+		{
+			"scope": 3,
+			"binding": 3,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		}
+	]
+}
