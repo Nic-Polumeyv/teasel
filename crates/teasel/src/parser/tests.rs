@@ -252,7 +252,7 @@ fn a_language_is_one_of_its_numbers() {
 fn the_session_writes_the_same_words_again() {
 	use crate::Options;
 	use crate::engine::parse;
-	let options = Options(Options::MODULE | Options::COMMENTS | Options::SCOPES);
+	let options = Options(Options::MODULE);
 	let source = "let x = /* a */ 1; function f(y) { return x + y; } // b";
 	let words = || crate::engine::words(|words| words.to_vec());
 	// a failed parse answers words too, flagged as such; its first one settles the error buffer
@@ -336,7 +336,7 @@ fn deep_trees() {
 		// a level of recursion a link would take more than this
 		std::thread::Builder::new().stack_size(1 << 20).spawn(move || {
 			for recover in [0, Options::ERROR_RECOVERY] {
-				let options = Options(Options::MODULE | Options::COMMENTS | Options::SCOPES | recover);
+				let options = Options(Options::MODULE | recover);
 				crate::engine::read(&source, options, Entry::Program, 0, |ast, roots, _, _| {
 					assert!(roots.is_ok());
 					let scopes = ast.scopes.as_ref().unwrap();
@@ -353,15 +353,12 @@ fn deep_trees() {
 	std::thread::Builder::new()
 		.stack_size(64 << 20)
 		.spawn(move || {
-			let answer = |bits: u32| crate::estree::parse(&source, Entry::Program, 0, Options(Options::MODULE | bits));
 			let sentence = Code::NestingDepth.sentence().unwrap();
 			let failed = format!(r#"{{"node":null,"error":{{"code":"js_parse_error","args":["{sentence}"],"pos":14,"end":14}}}}"#);
-			for bits in [0, Options::COMMENTS, Options::SCOPES] {
-				assert_eq!(answer(bits), failed);
-			}
+			assert_eq!(crate::estree::parse(&source, Entry::Program, 0, Options(Options::MODULE)), failed);
 			// the facts of an erased wrapper whose child the count left out go on no other node
 			let cut = format!("x = ((v = w as any){}){};", ".b".repeat(5_000), ".b".repeat(5_235));
-			let bits = Options::MODULE | Options::TYPESCRIPT | Options::ERASE | Options::SCOPES | Options::ERROR_RECOVERY;
+			let bits = Options::MODULE | Options::TYPESCRIPT | Options::ERASE | Options::ERROR_RECOVERY;
 			let recovered = crate::estree::parse(&cut, Entry::Program, 0, Options(bits));
 			assert!(recovered.contains(r#""right":null}"#) && !recovered.contains(r#""writes":[1]"#));
 		})
@@ -805,33 +802,18 @@ fn phases() {
 	});
 	let (mut ast, roots) = whole(&source, options);
 	crate::comments::attach(&mut ast, &source, roots, 0);
-	{
-		let options = Options(Options::MODULE | Options::COMMENTS);
-		best("whole parse: positions, parse, comments, encode, finish", &mut || {
-			crate::engine::parse(&source, options, Entry::Program);
-		});
-		let options = Options(Options::MODULE | Options::COMMENTS | Options::SCOPES);
-		best("whole parse with scopes", &mut || {
-			crate::engine::parse(&source, options, Entry::Program);
-		});
-	}
+	best("whole parse: positions, parse, comments, scopes, encode, finish", &mut || {
+		crate::engine::parse(&source, Options(Options::MODULE), Entry::Program);
+	});
 	let document = format!(
 		"<script>let items = [1,2,3];</script>\n{}",
 		"{#each items as item}<p class=\"row\" onclick={() => f(item)}>{item + 1}</p>{/each}\n".repeat(200)
 	);
-	for (flags, label) in [
-		(Options::MODULE, "module"),
-		(
-			Options::MODULE | Options::SCOPES | Options::COMMENTS,
-			"module scopes comments",
-		),
-	] {
-		best(&format!("svelte: 200 each blocks, {label}"), &mut || {
-			crate::engine::parse(&document, Options(flags), Entry::Svelte);
-		});
-	}
+	best("svelte: 200 each blocks", &mut || {
+		crate::engine::parse(&document, Options(Options::MODULE), Entry::Svelte);
+	});
 	best("Json write", &mut || {
-		let _ = Writer::new(&ast, &source, &positions, options.with(Options::COMMENTS))
+		let _ = Writer::new(&ast, &source, &positions, options)
 			.answer(Entry::Program, Ok(roots));
 	});
 	eprintln!(

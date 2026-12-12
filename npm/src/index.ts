@@ -18,11 +18,11 @@ const slot = (node: object | null | undefined, key: symbol) => (node as Record<s
 export function parentOf(node: Node | SvelteNode | Comment | null | undefined): Node | SvelteNode | undefined {
 	return slot(node, PARENT);
 }
-/** With `scopes`: the scope `node` opens, when it opens one. */
+/** The scope `node` opens, when it opens one. */
 export function scopeOf(node: Node | SvelteNode | null | undefined): Scope | undefined {
 	return slot(node, SCOPE);
 }
-/** With `scopes`: the reference an identifier makes, the binding itself for the identifier that declares it; a global's too, which no binding lists. Undefined when the identifier names no value, a property key say. */
+/** The reference an identifier makes, the binding itself for the identifier that declares it; a global's too, which no binding lists. Undefined when the identifier names no value, a property key say. */
 export function referenceOf(node: Node | null | undefined): Reference | undefined {
 	return slot(node, REFERENCE);
 }
@@ -58,11 +58,11 @@ export function parse(text: string, options?: Options): Parsed<Root> | Failed {
 }
 
 /** JavaScript or TypeScript, the whole of `text` as a module: its `Program`. */
-export function parseModule(text: string, options?: Options): Parsed<Program> | Failed {
+export function parseModule(text: string, options?: Options): Omit<Parsed<Program>, 'roots'> | Failed {
 	return read(text, flags(options, OFFERED) | MODULE, JAVASCRIPT);
 }
 
-/** CSS, the whole of `text` as a stylesheet: a `StyleSheet` of rules and at-rules with its comments listed, without the attributes and `content` a style element's has. */
-export function parseCss(text: string, options?: CssOptions): Parsed<Omit<StyleSheet, 'attributes' | 'content'>> | Failed {
+/** CSS, the whole of `text` as a stylesheet: a `StyleSheet` of rules and at-rules with its comments listed, without the attributes and `content` a style element's has. A stylesheet binds nothing. */
+export function parseCss(text: string, options?: CssOptions): Pick<Parsed<Omit<StyleSheet, 'attributes' | 'content'>>, 'node' | 'locate'> | Failed {
 	return read(text, flags(options, OFFERED_CSS), CSS);
 }

@@ -94,7 +94,7 @@ impl<'a> Writer<'a> {
 				self.json.null();
 				self.error(&error);
 			}
-			Ok(()) => self.trailers(),
+			Ok(()) => self.trailers(entry),
 		}
 		self.json.end();
 		self.json.finish()
@@ -272,16 +272,17 @@ impl<'a> Writer<'a> {
 		self.json.end();
 	}
 
-	/// What the options add after a root: every comment, what erasure kept, the scopes.
-	fn trailers(&mut self) {
-		if self.options.has(Options::COMMENTS) {
+	/// What follows a root: every comment, what erasure kept, the scopes; a stylesheet lists its
+	/// comments itself and has no scopes.
+	fn trailers(&mut self, entry: Entry) {
+		if entry != Entry::StyleSheet {
 			self.key("comments");
 			self.comment_list(0..self.ast.comments.len() as u32);
 		}
 		if self.options.has(Options::ERASE) {
 			self.all_kept();
 		}
-		if self.options.has(Options::SCOPES) {
+		if entry != Entry::StyleSheet {
 			self.all_scopes();
 		}
 	}

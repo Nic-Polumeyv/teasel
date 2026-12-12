@@ -152,7 +152,7 @@ export interface Failed {
 	locate(offset: number): Position;
 }
 
-/** What a parse that can answer returns: the node, and what the options add; a key is there exactly when its option is on. */
+/** What a parse that can answer returns. */
 export interface Parsed<T> {
 	node: T;
 	/**
@@ -164,16 +164,16 @@ export interface Parsed<T> {
 	 * text's length throws a `RangeError`.
 	 */
 	locate(offset: number): Position;
-	/** Every comment read, in source order; with `comments`. */
-	comments?: Comment[];
+	/** Every comment read, in source order: the objects the nodes hold as `leadingComments`, `trailingComments` and `innerComments`. */
+	comments: Comment[];
 	/** What erasure left in place; with `typescript: 'erase'`. */
 	typescript?: Kept[];
-	/** With `scopes`. */
-	scopes?: Scope[];
-	bindings?: Binding[];
-	references?: Reference[];
-	/** With `scopes`, for a Svelte component: its pieces of JavaScript in the order a walk over the tree meets them. */
-	roots?: JsRoot[];
+	/** TypeScript type positions bind nothing. */
+	scopes: Scope[];
+	bindings: Binding[];
+	references: Reference[];
+	/** A Svelte component's pieces of JavaScript in the order a walk over the tree meets them. */
+	roots: JsRoot[];
 }
 
 /** What a parse error names in `code`; what each means is at Error codes. */

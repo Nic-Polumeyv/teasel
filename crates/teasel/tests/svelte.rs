@@ -28,7 +28,7 @@ fn components() {
 	for file in common::inputs(&dir) {
 		let stem = file.file_stem().unwrap().to_str().unwrap();
 		let source = fs::read_to_string(&file).unwrap();
-		let mut flags = Options::MODULE | Options::COMMENTS | Options::SCOPES;
+		let mut flags = Options::MODULE;
 		for (word, bit) in [("erase", Options::ERASE), ("recover", Options::ERROR_RECOVERY)] {
 			if stem.contains(word) {
 				flags |= bit;
@@ -58,7 +58,7 @@ fn every_prefix_answers() {
 				let recovery = if recover { Options::ERROR_RECOVERY } else { 0 };
 				svelte(
 					&source[..end],
-					Options::MODULE | Options::COMMENTS | Options::SCOPES | recovery,
+					Options::MODULE | recovery,
 				);
 			}
 		}
@@ -96,13 +96,7 @@ fn svelte_tests() {
 		eprintln!("skipped: no tests/svelte");
 		return;
 	}
-	let sets = [
-		0,
-		Options::COMMENTS | Options::SCOPES,
-		Options::ERROR_RECOVERY | Options::COMMENTS | Options::SCOPES,
-		Options::ERASE | Options::COMMENTS | Options::SCOPES,
-		Options::PARENTHESIZED | Options::SCOPES,
-	];
+	let sets = [0, Options::ERROR_RECOVERY, Options::ERASE, Options::PARENTHESIZED];
 	let mut list = Vec::new();
 	files(&root, &root, &mut list);
 	let mut lines = Vec::new();
@@ -169,7 +163,7 @@ fn batch_headers() {
 fn unfinished_input() {
 	let parse = |source: &str, recover: bool| {
 		let recovery = if recover { Options::ERROR_RECOVERY } else { 0 };
-		svelte(source, Options::MODULE | Options::COMMENTS | recovery)
+		svelte(source, Options::MODULE | recovery)
 	};
 	assert!(parse("<a x=\"", true).contains("\"type\":\"Root\""));
 	let comment = parse("<a /*xx", true);
@@ -446,20 +440,20 @@ fn the_first_chunk_of_this_names_a_dynamic_element() {
 	};
 	assert_eq!(
 		tag("<svelte:element this=\"h{n}\" />"),
-		r#"{"type":"Literal","start":22,"end":23,"value":"h","raw":"h"}"#
+		r#"{"type":"Literal","start":22,"end":23,"root":0,"value":"h","raw":"h"}"#
 	);
 	assert_eq!(
 		tag("<svelte:element this=\"&amp;{n}\" />"),
-		r#"{"type":"Literal","start":22,"end":27,"value":"&","raw":"&amp;"}"#
+		r#"{"type":"Literal","start":22,"end":27,"root":0,"value":"&","raw":"&amp;"}"#
 	);
 	assert_eq!(
 		tag("<svelte:element this=\"{a}{b}\" />"),
-		r#"{"type":"Identifier","start":23,"end":24,"name":"a"}"#
+		r#"{"type":"Identifier","start":23,"end":24,"reference":0,"root":0,"name":"a"}"#
 	);
 	// the parts left out are in no scope and referenced by nothing
 	let scoped = svelte(
 		"<script>let a, b;</script><svelte:element this=\"{a}{b}\" />",
-		Options::MODULE | Options::SCOPES,
+		Options::MODULE,
 	);
 	assert!(
 		scoped.contains("\"binding\":0,") && !scoped.contains("\"binding\":1,"),
@@ -470,7 +464,7 @@ fn the_first_chunk_of_this_names_a_dynamic_element() {
 	assert!(svelte(broken, Options::MODULE).starts_with("{\"node\":null,"));
 	let recovered = svelte(broken, Options::MODULE | Options::ERROR_RECOVERY);
 	assert!(
-		recovered.contains(r#""tag":{"type":"Literal","start":22,"end":23,"value":"h","raw":"h"}"#),
+		recovered.contains(r#""tag":{"type":"Literal","start":22,"end":23,"root":0,"value":"h","raw":"h"}"#),
 		"{recovered}"
 	);
 	for source in [
@@ -499,7 +493,7 @@ fn an_unread_field_is_null_or_absent() {
 // Svelte's own rules: void elements, where a tag may stand, what a directive says, what may not repeat
 #[test]
 fn svelte_rules() {
-	let parse = |text: &str| svelte(text, Options::MODULE | Options::SCOPES);
+	let parse = |text: &str| svelte(text, Options::MODULE);
 	let code =
 		|answer: &str, code: Code, args: &str| answer.contains(&format!(r#""code":"{}","args":[{args}]"#, code.name()));
 	let answer = parse("<br><!DOCTYPE html><div></div>");
@@ -618,7 +612,7 @@ fn a_repeating_branch_is_listed() {
 // it stands, a body after the fields of its scope, a list where its branch stands
 #[test]
 fn a_block_has_one_shape() {
-	let parse = |source: &str| svelte(source, Options::MODULE | Options::SCOPES);
+	let parse = |source: &str| svelte(source, Options::MODULE);
 	let ordered = |answer: &str, keys: &[&str]| {
 		let at = |key: &str| {
 			answer
@@ -678,7 +672,7 @@ fn component_phases() {
 		for (flags, label) in [
 			(Options::MODULE, "module"),
 			(
-				Options::MODULE | Options::SCOPES | Options::COMMENTS,
+				Options::MODULE,
 				"module scopes comments",
 			),
 		] {

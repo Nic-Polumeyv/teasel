@@ -380,13 +380,15 @@ fn a_generic_head_checks_its_defaults() {
 fn erase(src: &str) -> (String, String) {
 	let options = Options(Options::MODULE | Options::TYPESCRIPT | Options::ERASE);
 	let json = crate::estree::parse(src, Entry::Program, 0, options);
-	let (tree, kept) = json.split_once(",\"typescript\":").unwrap_or_else(|| panic!("{json}"));
+	let (tree, rest) = json.split_once(",\"comments\":").unwrap_or_else(|| panic!("{json}"));
+	let (_, rest) = rest.split_once(",\"typescript\":").unwrap();
+	let (kept, _) = rest.split_once(",\"scopes\":").unwrap();
 	let types: Vec<&str> = tree
 		.split("\"type\":\"")
 		.skip(1)
 		.map(|part| &part[..part.find('"').unwrap()])
 		.collect();
-	(types.join(" "), kept.trim_end_matches('}').to_owned())
+	(types.join(" "), kept.to_owned())
 }
 
 #[test]

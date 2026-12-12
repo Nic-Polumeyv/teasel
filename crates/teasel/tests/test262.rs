@@ -95,7 +95,7 @@ fn pinned_answers() {
 	for dir in ["pass", "pass-explicit"] {
 		for (path, source) in files(&root, dir) {
 			let module = if is_module(&path) { Options::MODULE } else { 0 };
-			let options = Options(module | Options::COMMENTS | Options::SCOPES);
+			let options = Options(module);
 			lines.push(format!(
 				"{path} {:016x}",
 				hash(&parse(&source, Entry::Program, 0, options))

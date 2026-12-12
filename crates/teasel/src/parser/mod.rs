@@ -40,16 +40,13 @@ impl Options {
 	pub const TYPESCRIPT: u32 = Self::at(1, 1);
 	/// TypeScript, erased on output: what erasure cannot express is listed as `typescript`.
 	pub const ERASE: u32 = Self::at(1, 2);
-	pub const COMMENTS: u32 = Self::at(2, 1);
-	/// Scope analysis on the answer.
-	pub const SCOPES: u32 = Self::at(3, 1);
 	/// The fact `parenthesized` on a node the source wraps in parens, instead of a wrapper node.
-	pub const PARENTHESIZED: u32 = Self::at(4, 1);
+	pub const PARENTHESIZED: u32 = Self::at(2, 1);
 	/// An error does not end the parse: a missing operand, name or pattern is an empty
 	/// `Identifier` of no width where it was expected, and a statement or entry that cannot be
 	/// read is skipped to the next stop token or unmatched closer, an empty `Identifier`
 	/// standing for it.
-	pub const ERROR_RECOVERY: u32 = Self::at(5, 1);
+	pub const ERROR_RECOVERY: u32 = Self::at(3, 1);
 
 	/// Whether any of `bits` is on.
 	pub const fn has(self, bits: u32) -> bool {

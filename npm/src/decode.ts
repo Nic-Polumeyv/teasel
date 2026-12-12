@@ -1090,7 +1090,7 @@ const filled = (tree: Tree, words: Uint32Array, lens: number, at: number) => (wo
 
 // `words[lens]`: the options the answer was read with, as `flags` packed them, TypeScript on when a component's script tag said so, and whether the parse failed; each view's length follows it, then where the tree's buffers sit
 const slot = (key: keyof Flags, index = 3) => index << (2 * SLOT[key]);
-const FAILED = 1 << 31, TS_OPTION = slot('typescript'), ERASED = slot('typescript', 2), COMMENTS = slot('comments');
+const FAILED = 1 << 31, TS_OPTION = slot('typescript'), ERASED = slot('typescript', 2);
 
 function table(S: State, tree: Tree, words: Uint32Array, lens: number, rows: Rows, at: number): Decoded[] {
 	const build = rows.build;
@@ -1265,7 +1265,8 @@ export function decode(words: Uint32Array, source: string, engine: Views): Decod
 	let answer: Decoded;
 	try {
 		answer = new Answer(build(S, words[1], undefined), source);
-		if ((what & COMMENTS) !== 0) answer.comments = comments(S, undefined);
+		// a stylesheet lists its comments itself and binds nothing
+		if (scoped) answer.comments = comments(S, undefined);
 		if (erase) answer.typescript = kept(S);
 		if (scoped) {
 			answer.scopes = S.scopes;

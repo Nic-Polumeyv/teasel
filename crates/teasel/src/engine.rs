@@ -343,8 +343,7 @@ pub fn parse(source: &str, options: Options, entry: Entry) {
 	let positions = Positions::new(source);
 	read(source, options, entry, 0, |ast, parsed, options, words| {
 		let failed = parsed.is_err();
-		let markup = matches!(entry, Entry::Svelte | Entry::StyleSheet);
-		prepare(ast, &positions, options, failed, markup);
+		prepare(ast, &positions, options, failed);
 		// the roots by number, the options the answer was read with, each view's length, where the
 		// tree's buffers sit folded into two words: the decoder keeps its views while that holds;
 		// then a failed parse's error: its code, its span as JavaScript counts it, its two
@@ -454,17 +453,15 @@ pub(crate) fn read<R>(
 			Ok((roots, _)) => Ok(roots),
 			Err(error) => Err(*error),
 		};
-		if let Ok(roots) = parsed {
-			if options.has(Options::COMMENTS) {
-				attach(&mut ast, source, roots, offset);
-			}
-			if options.has(Options::SCOPES) {
-				scopes::analyze(&mut ast, entry, roots);
-				if let Some(error) = ast.scopes.as_mut().unwrap().error.take()
-					&& !options.has(Options::ERROR_RECOVERY)
-				{
-					parsed = Err(error);
-				}
+		if let Ok(roots) = parsed
+			&& entry != Entry::StyleSheet
+		{
+			attach(&mut ast, source, roots, offset);
+			scopes::analyze(&mut ast, entry, roots);
+			if let Some(error) = ast.scopes.as_mut().unwrap().error.take()
+				&& !options.has(Options::ERROR_RECOVERY)
+			{
+				parsed = Err(error);
 			}
 		}
 		if options.has(Options::ERASE) && parsed.is_ok() {
@@ -481,9 +478,9 @@ pub(crate) fn read<R>(
 /// What the decoder reading the tree in place needs beside it: every node's span as JavaScript
 /// counts it, the nodes erasure leaves out, the comments and the strings' UTF-16 starts; a failed
 /// parse has no tree to prepare.
-fn prepare(ast: &mut Ast, positions: &Positions, options: Options, failed: bool, markup: bool) {
+fn prepare(ast: &mut Ast, positions: &Positions, options: Options, failed: bool) {
 	if !failed {
-		prepare_tree(ast, positions, options, markup);
+		prepare_tree(ast, positions, options);
 	}
 	ast.units.clear();
 	let (text, starts, _) = ast.strings.buffers();
@@ -503,7 +500,7 @@ fn prepare(ast: &mut Ast, positions: &Positions, options: Options, failed: bool,
 	}
 }
 
-fn prepare_tree(ast: &mut Ast, positions: &Positions, options: Options, markup: bool) {
+fn prepare_tree(ast: &mut Ast, positions: &Positions, options: Options) {
 	positions.map_nodes(&ast.nodes, &mut ast.spans);
 	let (mut rare, mut late) = (std::mem::take(&mut ast.rare), std::mem::take(&mut ast.late));
 	rare.reset(ast.nodes.len());
@@ -515,14 +512,11 @@ fn prepare_tree(ast: &mut Ast, positions: &Positions, options: Options, markup: 
 	if options.has(Options::ERASE) {
 		ast.decorated(&mut rare);
 	}
-	if let Some(scopes) = &ast.scopes
-		&& options.has(Options::SCOPES)
-	{
+	// a stylesheet's tree has the tables of the parse before it, emptied
+	if let Some(scopes) = &ast.scopes {
 		scopes.mark(ast, &mut rare, &mut late);
 	}
 	(ast.rare, ast.late) = (rare, late);
 	positions.map_slices(&mut ast.slices);
-	if options.has(Options::COMMENTS) || markup {
-		positions.map_comments(&ast.comments, &mut ast.comment_rows);
-	}
+	positions.map_comments(&ast.comments, &mut ast.comment_rows);
 }

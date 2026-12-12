@@ -48,9 +48,8 @@ fn recovery_changes_nothing_that_parses() {
 	let Some(root) = suite() else { return };
 	let mut differ = Vec::new();
 	for (path, source, module) in parsing(&root) {
-		let flags = Options::COMMENTS | Options::SCOPES;
-		let strict = read(&source, Entry::Program, 0, module, flags);
-		let recovered = read(&source, Entry::Program, 0, module, Options::ERROR_RECOVERY | flags);
+		let strict = read(&source, Entry::Program, 0, module, 0);
+		let recovered = read(&source, Entry::Program, 0, module, Options::ERROR_RECOVERY);
 		if strict != recovered {
 			differ.push(path);
 		}
@@ -81,6 +80,56 @@ fn node_of(answer: &str) -> Option<&str> {
 	}
 }
 
+/// An answer without what depends on the text around a node: its scope facts and the comments
+/// attached to it.
+fn bare(answer: &str) -> String {
+	const KEYS: [&str; 9] = [
+		"scope",
+		"declares",
+		"reference",
+		"root",
+		"defines",
+		"writes",
+		"leadingComments",
+		"trailingComments",
+		"innerComments",
+	];
+	let bytes = answer.as_bytes();
+	let mut out = String::with_capacity(answer.len());
+	let mut i = 0;
+	'text: while i < bytes.len() {
+		if bytes[i] == b',' && bytes.get(i + 1) == Some(&b'"') {
+			for key in KEYS {
+				if answer[i + 2..].starts_with(key) && answer[i + 2 + key.len()..].starts_with("\":") {
+					// the value: a number, or a list, strings passed over
+					let mut j = i + 4 + key.len();
+					let (mut depth, mut quoted) = (0, false);
+					loop {
+						match bytes[j] {
+							b'\\' if quoted => j += 1,
+							b'"' => quoted = !quoted,
+							b'[' | b'{' if !quoted => depth += 1,
+							b']' | b'}' if !quoted && depth > 0 => depth -= 1,
+							b',' | b']' | b'}' if !quoted && depth == 0 => break,
+							_ => {}
+						}
+						j += 1;
+						if depth == 0 && !quoted && matches!(bytes[j - 1], b']' | b'}') {
+							break;
+						}
+					}
+					i = j;
+					continue 'text;
+				}
+			}
+		}
+		let next = i + answer[i..].chars().next().unwrap().len_utf8();
+		out.push_str(&answer[i..next]);
+		i = next;
+	}
+	out
+}
+
 /// The byte offset of a UTF-16 offset, which is how the answers count.
 fn byte_at(source: &str, utf16: u32) -> u32 {
 	let mut units = 0u32;
@@ -98,10 +147,10 @@ fn an_entry_reads_what_the_program_read() {
 	let Some(root) = suite() else { return };
 	let mut differ = Vec::new();
 	for (path, source, module) in parsing(&root) {
-		let program = read(&source, Entry::Program, 0, module, 0);
+		let program = bare(&read(&source, Entry::Program, 0, module, 0));
 		let mut at = 0u32;
 		while (at as usize) < source.len() {
-			let answer = read(&source, Entry::Statement, at, module, 0);
+			let answer = bare(&read(&source, Entry::Statement, at, module, 0));
 			let Some(node) = node_of(&answer) else { break };
 			// the next statement is read from where this one ends
 			let from = node.find(",\"end\":").unwrap() + 7;
@@ -110,7 +159,7 @@ fn an_entry_reads_what_the_program_read() {
 			// a directive is what a statement is in the prologue: the entry cannot know that
 			let prologue = &node[..node.len() - 1];
 			if !program.contains(node) && !program.contains(&format!("{prologue},\"directive\":")) {
-				differ.push(format!("{path} at {at}: {}", &node[..node.len().min(120)]));
+				differ.push(format!("{path} at {at}: {}", node.chars().take(120).collect::<String>()));
 			}
 			let next = byte_at(&source, end);
 			if next <= at {
@@ -137,7 +186,7 @@ fn a_file_cut_anywhere_is_read_without_a_panic() {
 				continue;
 			}
 			let cut = &source[..i];
-			for flags in [0, Options::ERROR_RECOVERY | Options::COMMENTS | Options::SCOPES] {
+			for flags in [0, Options::ERROR_RECOVERY] {
 				let read = std::panic::catch_unwind(|| read(cut, Entry::Program, 0, module, flags));
 				if read.is_err() {
 					panicked.push(format!("{path} cut at {i} with {flags:?}"));

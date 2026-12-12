@@ -63,10 +63,13 @@ parseCss('a { color: red }').node;                           // a StyleSheet
 
 ## The answer
 
-Each of the three returns an object, the answer. Its `node` is the tree, or `null` when the text cannot be read: see Errors. Every other key is there only when its option is on:
+Each of the three returns an object, the answer. Its `node` is the tree, or `null` when the text cannot be read: see Errors. Beside the tree, a component's answer and a module's have:
 
-- `comments`: `comments` lists every comment in source order, and the same objects go in `leadingComments`, `trailingComments` and `innerComments` on the nodes. A component's `Root` lists its scripts' comments whatever the option.
-- `scopes`: `scopes`, `bindings` and `references`, and for a component `roots`. See below.
+- `comments`: every comment in source order. The same objects go in `leadingComments`, `trailingComments` and `innerComments` on the nodes.
+- `scopes`, `bindings` and `references`, and for a component `roots`. See Scopes.
+
+A stylesheet's answer has its `node` alone. The options:
+
 - `errorRecovery`: a tree where a parse would fail. See below.
 - `typescript: true` reads TypeScript, in the TS-ESTree shape. `typescript: 'erase'` reads it and removes the types in the same pass, and adds `typescript`, the list of what could not be removed because it does something at runtime: enums, namespaces with values, parameter properties, `export =`, `import =`, decorators and accessor fields.
 - `parenthesized` puts `parenthesized: true` on every node written in parentheses.
@@ -86,12 +89,12 @@ A line ends at `\n`, `\r\n`, a lone `\r`, U+2028 or U+2029. Calls in source orde
 
 ## Scopes
 
-With `scopes` on, an identifier can tell you what it refers to. The tree stays plain: the facts are reached through three functions.
+An identifier can tell you what it refers to. The tree stays plain: the facts are reached through three functions.
 
 ```js
 import { parse, referenceOf, scopeOf, parentOf } from '@teasel/parser';
 
-const answer = parse(source, { scopes: true });
+const answer = parse(source);
 const [, button] = answer.node.fragment.nodes;
 const tag = button.fragment.nodes[0];
 
@@ -102,7 +105,7 @@ parentOf(tag);                       // the Fragment that lists it
 
 - `referenceOf(identifier)`: the reference it makes, with the `binding` it resolves to, `null` for a global; for the identifier that declares a name, the binding itself. A reference says whether it `read`s, `write`s or `mutate`s, and `writeExpr` is what a write assigns.
 - `scopeOf(node)`: the scope the node opens, when it opens one. A component's `Root` opens the module scope, each script its own, and every fragment a scope of its own, so a block's body sees what the block declares.
-- `parentOf(node)`: the node it hangs from; it works without `scopes`.
+- `parentOf(node)`: the node it hangs from.
 
 What the markup declares, an `{#each}` context or a snippet's parameters, is a binding of kind `pattern`. The answer's `roots` lists each piece of JavaScript in the component, the scripts and every expression of the markup, with the scopes, bindings and references made inside it. The facts sit on the nodes under symbol keys: a spread copies them, `structuredClone` and JSON drop them, and they belong to the answer they came with.
 
@@ -137,11 +140,11 @@ The crate has no dependencies.
 use teasel::{Entry, Options};
 
 let (ast, parsed) = teasel::parse_at(source, 0, Entry::Svelte, Options::default(), "");
-let json = teasel::estree::parse(source, Entry::Svelte, 0, Options(Options::SCOPES));
+let json = teasel::estree::parse(source, Entry::Svelte, 0, Options::default());
 ```
 
 ```
-teasel --svelte --scopes App.svelte
+teasel --svelte App.svelte
 teasel --typescript --module file.ts
 teasel --stylesheet style.css
 ```

@@ -93,7 +93,7 @@ const AMBIENT_BLOCK = /\bdeclare\s+(global|module)\b/;
 /** teasel's erased tree, with what TypeScript drops beyond erasure taken out: an import no value reads, and a clause written empty. */
 function erased(src: string): { body: any[]; written_empty: number } | { skipped: string } {
 	if (AMBIENT_BLOCK.test(src)) return { skipped: 'an ambient block' };
-	const answer = parseModule(src, { typescript: 'erase', scopes: true });
+	const answer = parseModule(src, { typescript: 'erase' });
 	if (answer.node === null) return { skipped: 'teasel refuses' };
 	if (answer.typescript?.length) return { skipped: 'erasure keeps ' + answer.typescript[0].type };
 	const read = new Set(answer.references!.map((reference) => reference.binding));

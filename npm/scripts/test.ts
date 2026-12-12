@@ -40,15 +40,14 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 {
 	const parse = (source: string, options?: Options): Any => js(source, options);
 	const program = (source: string, options?: Options): Any => parse(source, options).node;
-	const typed = parse('let x: number = 1; // done', { typescript: true, comments: true });
+	const typed = parse('let x: number = 1; // done', { typescript: true });
 	assert.equal(typed.node.sourceType, 'module');
 	assert.equal(typed.node.body[0].declarations[0].id.typeAnnotation.typeAnnotation.type, 'TSNumberKeyword');
 	assert.equal(typed.node.body[0].trailingComments[0].value, ' done');
 	assert.equal(typed.comments.length, 1);
-	assert.deepEqual(Object.keys(typed), ['node', 'comments']);
+	assert.deepEqual(Object.keys(typed), ['node', 'comments', 'scopes', 'bindings', 'references']);
 	assert.deepEqual(typed.locate(26), { line: 1, column: 26 });
 	assert.equal('loc' in typed.node.body[0] || 'loc' in typed.comments[0], false);
-	assert.deepEqual(Object.keys(parse('x')), ['node']);
 	assert.equal(read('x').node.type, 'Root');
 	assert.equal(read('x').node.fragment.nodes[0].data, 'x');
 
@@ -84,16 +83,16 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 	assert.deepEqual(JSON.parse(JSON.stringify(declaration.declarations[0].id)), { type: 'Identifier', start: 5, end: 5, name: '' });
 	const broken = parse('x = "abc\ny = ', { errorRecovery: true });
 	assert.deepEqual(broken.node.body.map((statement: Any) => [statement.type, statement.end]), [['ExpressionStatement', 8], ['ExpressionStatement', 13]]);
-	const sentence = (source: string, options: Options) => {
+	const sentence = (source: string, options?: Options) => {
 		const { error } = parse(source, options);
 		assert.deepEqual([error.code, error.end], ['js_parse_error', error.pos]);
 		return error.args[0];
 	};
-	assert.equal(sentence('let a; let a;', {}), "Identifier 'a' has already been declared");
-	assert.equal(sentence('/a{2,1}/u;', {}), 'Invalid regular expression: Numbers out of order in quantifier');
-	assert.equal(sentence('eval = 1;', {}), 'Binding or assigning to eval in strict mode');
+	assert.equal(sentence('let a; let a;'), "Identifier 'a' has already been declared");
+	assert.equal(sentence('/a{2,1}/u;'), 'Invalid regular expression: Numbers out of order in quantifier');
+	assert.equal(sentence('eval = 1;'), 'Binding or assigning to eval in strict mode');
 	assert.equal(sentence('class C { static public x }', { typescript: true }), "'public' modifier must precede 'static' modifier");
-	const scoped = parse('let = f(a, b)', { errorRecovery: true, scopes: true });
+	const scoped = parse('let = f(a, b)', { errorRecovery: true });
 	assert.equal(scoped.bindings.length, 0);
 	assert.equal(referenceOf(scoped.node.body[0].declarations[0].id), undefined);
 	assert.equal(referenceOf(scoped.node.body[0].declarations[0].init.callee).binding, null);
@@ -124,7 +123,7 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 	// a text is always a module, and the engine's other dials are not the package's to offer
 	assert.throws(() => parse('x', { sourceType: 'module' } as Any), TypeError);
 	assert.throws(() => read('x', { sourceType: 'module' } as Any), TypeError);
-	assert.throws(() => css('a {}', { comments: true } as Any), TypeError);
+	assert.throws(() => css('a {}', { parenthesized: true } as Any), TypeError);
 	const ts = { typescript: true };
 	assert.doesNotThrow(() => parse('class C { @dec #x = 1; @dec declare y: number; m(@dec p) {} }', ts));
 	assert.doesNotThrow(() => parse('const D = @dec class { @dec #x = 1 }', ts));
@@ -132,7 +131,7 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 	assert.doesNotThrow(() => parse('class C { m(@dec p) {} }', ts));
 	{
 		// a component's answer lists each piece of JavaScript it holds, with its share of the tables
-		const answer = read('<script>let a = 1;</script>{a + b}', { scopes: true });
+		const answer = read('<script>let a = 1;</script>{a + b}');
 		const [script, expression] = answer.roots;
 		assert.equal(answer.roots.length, 2);
 		assert.equal(script.node.type, 'Program');
@@ -146,7 +145,7 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 		assert.equal(referenceOf(expression.node.left), expression.references[0]);
 	}
 	{
-		const answer = parse('let x = 1; function f(y) { x = y; }', { scopes: true });
+		const answer = parse('let x = 1; function f(y) { x = y; }');
 		const tree = answer.node;
 		const [x, f, y] = answer.bindings;
 		assert.equal(scopeOf(tree), answer.scopes[0]);
@@ -171,7 +170,7 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 		assert.deepEqual([y.write, y.writeExpr], [true, null]);
 		assert.equal(written.writeExpr, reads[0].node);
 		assert.equal(answer.scopes[0].topLevelAwait, false);
-		const top = parse('g = await 1; g++;', { scopes: true });
+		const top = parse('g = await 1; g++;');
 		assert.equal(top.scopes[0].topLevelAwait, true);
 		const [assigned, updated] = top.node.body.map((s: Any) => referenceOf(s.expression.left ?? s.expression.argument));
 		assert.equal(assigned.writeExpr, top.node.body[0].expression.right);
@@ -183,11 +182,11 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 		assert.equal(parentOf(assigned.node), top.node.body[0].expression);
 		assert.equal(parentOf(top.node.body[0]), top.node);
 		assert.equal(parentOf(top.node), undefined);
-		const commented = parse('/* a */ x', { comments: true });
+		const commented = parse('/* a */ x');
 		assert.equal(commented.comments[0], commented.node.body[0].leadingComments[0]);
 		assert.equal(parentOf(commented.comments[0]), commented.node.body[0]);
 		assert.equal(parentOf(program('`x${1}`').body[0].expression.quasis[0].value), undefined);
-		const literal = program('let r = /a/g, t = `x${1}y`;', { scopes: true }).body[0].declarations;
+		const literal = program('let r = /a/g, t = `x${1}y`;').body[0].declarations;
 		assert.equal(Object.getPrototypeOf(literal[0].init.regex), Object.prototype);
 		assert.deepEqual([literal[0].init.value instanceof RegExp, String(literal[0].init.value)], [true, '/a/g']);
 		const big = program('0x1_Fn').body[0].expression;
@@ -197,7 +196,7 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 		assert.equal('scope' in tree, false);
 		assert.equal('binding' in x.node, false);
 		// an expression of the markup reads in the fragment's scope, a name declared nowhere a global
-		const fragment = read('{a + b}', { scopes: true });
+		const fragment = read('{a + b}');
 		const sum = fragment.node.fragment.nodes[0].expression;
 		assert.equal(referenceOf(sum.left).binding, null);
 		assert.equal(referenceOf(sum), undefined);
@@ -206,7 +205,7 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 		assert.doesNotThrow(() => JSON.stringify(tree.body));
 		assert.deepEqual(Object.keys(x.node), ['type', 'start', 'end', 'name']);
 		assert.equal(scopeOf(tree.body[1]).kind, 'function');
-		const mutated = parse('let o = {}; o.x = 1; g = 2; h.k = 3;', { scopes: true });
+		const mutated = parse('let o = {}; o.x = 1; g = 2; h.k = 3;');
 		const [o] = mutated.bindings;
 		const [of_o] = mutated.references.filter((r: Any) => r.binding === o);
 		assert.deepEqual([o.write, o.writeExpr], [true, mutated.node.body[0].declarations[0].init]);
@@ -218,7 +217,7 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 		assert.equal(referenceOf(mutated.node.body[3].expression.left.object).mutate, true);
 		assert.equal(referenceOf(o.node), o);
 		// declared again: a reference that writes, the binding staying the first declaration
-		const twice = parse('function f() { var x; var x = 1; function x() {} }', { scopes: true });
+		const twice = parse('function f() { var x; var x = 1; function x() {} }');
 		const [, again] = twice.bindings;
 		assert.equal(twice.bindings.length, 2);
 		assert.deepEqual([again.write, again.writeExpr], [false, null]);
@@ -226,20 +225,20 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 		assert.equal(referenceOf(twice.node.body[0].body.body[1].declarations[0].id).binding, again);
 		assert.equal(referenceOf(null), undefined);
 		// what the markup declares is a `pattern`, no declaration of JavaScript's naming it
-		const context = last('{#each xs as [a, b]}{/each}', { scopes: true }).context;
+		const context = last('{#each xs as [a, b]}{/each}').context;
 		assert.deepEqual([referenceOf(context.elements[0]).binding.kind, referenceOf(context.elements[0]).binding.declaration], ['pattern', null]);
 	}
 	{
 		// a namespace declared twice reopens its scope: both read it, and it names the last
-		const [first, second] = js('namespace A { let a; } namespace A { let b; }', { typescript: true, scopes: true }).node.body;
+		const [first, second] = js('namespace A { let a; } namespace A { let b; }', { typescript: true }).node.body;
 		assert.equal(scopeOf(first), scopeOf(second));
 		assert.equal(scopeOf(second).node, second);
 	}
 	assert.throws(() => parse('x', { typescript: 'nonsense' } as Any), TypeError);
 
 	// positions are UTF-16 offsets into the whole component
-	const braces = '{a} {"é"} {b /* c */}', located: Options = { comments: true };
-	const spaced = read(braces, located);
+	const braces = '{a} {"é"} {b /* c */}';
+	const spaced = read(braces);
 	assert.deepEqual(spaced.node.fragment.nodes.map((n: Any) => [n.type, n.start, n.end]), [['ExpressionTag', 0, 3], ['Text', 3, 4], ['ExpressionTag', 4, 9], ['Text', 9, 10], ['ExpressionTag', 10, 21]]);
 	assert.equal(spaced.comments[0].start, 13);
 	assert.deepEqual(spaced.locate(13), { line: 1, column: 13 });
@@ -378,7 +377,7 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 // a component: its markup's nodes around the JavaScript ones, one tree
 {
 	const source = '<script lang="ts">\n\tlet items: string[] = [];\n</script>\n\n{#each items as item, i (item)}\n\t<p class:odd={i % 2} on:click={() => item}>{item}</p>\n{:else}\n\tnone\n{/each}\n';
-	const doc = read(source, { scopes: true, comments: true });
+	const doc = read(source);
 	const root = doc.node;
 	assert.equal(root.type, 'Root');
 	assert.equal(root.end, source.length);
@@ -425,7 +424,7 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 // unfinished input under recovery is an answer, never a panic; a strict error is a SyntaxError
 {
 	for (const text of ['<a x="', '<a /*', '<script>"</script>', '{#if', '<div class="{a']) {
-		assert.equal(read(text, { errorRecovery: true, comments: true, scopes: true }).node.type, 'Root', `${name} ${text}`);
+		assert.equal(read(text, { errorRecovery: true }).node.type, 'Root', `${name} ${text}`);
 	}
 	// JavaScript that fails on its first token
 	refused(read('<a on:x={)}/>'), (e: Any) => e.code === 'js_parse_error' && e.pos === 9);
@@ -449,11 +448,11 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 		for (const key of Object.keys(value)) walk(node ? value : holder, value[key], key === 'comments');
 	};
 	const decoder = readFileSync(new URL('../src/decode.ts', import.meta.url), 'utf8');
-	for (const typescript of [true, 'erase'] as const) walk(undefined, js(decoder, { typescript, comments: true, scopes: true }).node);
-	walk(undefined, js('[1, , 3]; function f(this: T, a: number, b?: string) {} /* c */ // d', { typescript: 'erase', comments: true }).node);
+	for (const typescript of [true, 'erase'] as const) walk(undefined, js(decoder, { typescript }).node);
+	walk(undefined, js('[1, , 3]; function f(this: T, a: number, b?: string) {} /* c */ // d', { typescript: 'erase' }).node);
 	const dir = new URL('../../crates/teasel/tests/hosts/svelte/', import.meta.url);
 	for (const file of readdirSync(dir).filter((f) => !f.endsWith('.json'))) {
-		walk(undefined, read(readFileSync(new URL(file, dir), 'utf8'), { comments: true, scopes: true, errorRecovery: true }).node);
+		walk(undefined, read(readFileSync(new URL(file, dir), 'utf8'), { errorRecovery: true }).node);
 	}
 	assert.deepEqual(wrong, [], `${name} parents`);
 }
@@ -475,7 +474,7 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 		['a\nb\nc\nd\ne', js],
 	];
 	for (const [text, language] of texts) {
-		const answer = language(text, language === css ? {} : { comments: true });
+		const answer = language(text);
 		const offsets: number[] = [];
 		const visit = (value: Any) => {
 			if (value === null || typeof value !== 'object') return;
@@ -526,15 +525,13 @@ assert.equal(read('<x:foo></x:foo>').node.fragment.nodes[0].type, 'RegularElemen
 	// walks over it loop down and the decoder has no room for here
 	let chains = 'a /* c */';
 	for (let i = 0; i < 5; i++) chains = `(${chains}${'.b'.repeat(3_000)})`;
-	for (const scopes of [false, true]) {
-		refused(js('a' + '.b'.repeat(9_999), { scopes }), deep);
-		refused(js(chains, { scopes, comments: true }), deep);
-		refused(js('x = ' + 'class extends '.repeat(40_000) + 'a' + ' {}'.repeat(40_000), { scopes }), { ...deep, pos: 13962 });
-		refused(js('new '.repeat(9_999) + 'x', { scopes }), deep);
-		refused(js('type A = ' + 'B<'.repeat(999) + 'C' + '>'.repeat(999), { scopes, typescript: true }), deep);
-		refused(read('<a>'.repeat(40_000) + '</a>'.repeat(40_000), { scopes }), deep);
-		assert.equal(js('x', { scopes }).node.body.length, 1);
-	}
+	refused(js('a' + '.b'.repeat(9_999)), deep);
+	refused(js(chains), deep);
+	refused(js('x = ' + 'class extends '.repeat(40_000) + 'a' + ' {}'.repeat(40_000)), { ...deep, pos: 13962 });
+	refused(js('new '.repeat(9_999) + 'x'), deep);
+	refused(js('type A = ' + 'B<'.repeat(999) + 'C' + '>'.repeat(999), { typescript: true }), deep);
+	refused(read('<a>'.repeat(40_000) + '</a>'.repeat(40_000)), deep);
+	assert.equal(js('x').node.body.length, 1);
 	// tried: 501 rules deep in each sheet, a tree the decoder without code generation holds only once V8 has optimized it
 	const sheets = `<style>${'a {'.repeat(1000)}</style><style>a {}</style>`;
 	const deep_sheets = read(sheets, { errorRecovery: true }).node;
@@ -636,11 +633,11 @@ if (name !== 'native') {
 		seen.clear();
 		listed.clear();
 	};
-	for (const text of files('fixtures/js/', '.js')) observe(js(text, { comments: true, errorRecovery: true }).node);
+	for (const text of files('fixtures/js/', '.js')) observe(js(text, { errorRecovery: true }).node);
 	check(tables.children, 'js fixtures');
-	for (const text of files('fixtures/ts/', '.ts')) observe(js(text, { typescript: true, comments: true, errorRecovery: true }).node);
+	for (const text of files('fixtures/ts/', '.ts')) observe(js(text, { typescript: true, errorRecovery: true }).node);
 	check(tables.children, 'ts fixtures');
-	for (const text of files('hosts/svelte/', '.svelte')) observe(read(text, { comments: true, scopes: true, errorRecovery: true }).node);
+	for (const text of files('hosts/svelte/', '.svelte')) observe(read(text, { errorRecovery: true }).node);
 	// a stylesheet read on its own is walked by the same table
 	for (const text of files('fixtures/css/', '.css')) observe(css(text).node);
 	check(m.children, 'svelte and css fixtures', true);
@@ -652,15 +649,16 @@ if (name !== 'native') {
 	assert.equal(cut.typeParams, 'T,');
 }
 
-// every node of a type has the same keys in the same order, but for what acorn adds where it applies and, erasing, a decorator
+// every node of a type has the same keys in the same order, but for the comments attached to it, what acorn adds where it applies and, erasing, a decorator
 {
 	const fixtures = new URL('../../crates/teasel/tests/fixtures/', import.meta.url);
 	const sources = (dir: string) => readdirSync(new URL(dir, fixtures)).filter((file) => !file.endsWith('.json')).map((file) => readFileSync(new URL(`${dir}${file}`, fixtures), 'utf8'));
-	const acorn = ['regex', 'bigint', 'directive'];
+	const comments = ['leadingComments', 'trailingComments', 'innerComments'];
+	const acorn = [...comments, 'regex', 'bigint', 'directive'];
 	for (const [dir, options, where] of [
-		['js/', { scopes: true }, acorn],
-		['ts/', { typescript: true, scopes: true }, ['regex', 'bigint']],
-		['ts/', { typescript: 'erase', scopes: true }, [...acorn, 'decorators']],
+		['js/', {}, acorn],
+		['ts/', { typescript: true }, [...comments, 'regex', 'bigint']],
+		['ts/', { typescript: 'erase' }, [...acorn, 'decorators']],
 	] as const) {
 		const shapes = new Map<string, string>();
 		const walk = (value: Any) => {
@@ -715,7 +713,7 @@ function types(text: string) {
 	expect<Equal<AST.Script['content'], Program>>();
 
 	// a component, a module and a stylesheet, each by its function
-	const doc = m.parse(text, {});
+	const doc = m.parse(text);
 	expect<Equal<typeof doc.node, AST.Root | null>>();
 	const program = m.parseModule(text);
 	expect<Equal<typeof program.node, Program | null>>();
@@ -733,6 +731,6 @@ function types(text: string) {
 	m.parentOf(doc.node.instance!.content)?.type === 'Script';
 	// @ts-expect-error a component is always a module
 	m.parse(text, { sourceType: 'module' });
-	// @ts-expect-error a stylesheet has no comments to attach
-	m.parseCss(text, { comments: true });
+	// @ts-expect-error a stylesheet takes no option of a component's
+	m.parseCss(text, { parenthesized: true });
 }

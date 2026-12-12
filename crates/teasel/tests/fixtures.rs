@@ -60,7 +60,7 @@ fn files() {
 			let name = file.file_name().unwrap().to_str().unwrap();
 			let stem = name.split('.').next().unwrap();
 			let source = fs::read_to_string(&file).unwrap();
-			let mut flags = Options::COMMENTS | Options::SCOPES;
+			let mut flags = 0;
 			if !name.contains(".script.") {
 				flags |= Options::MODULE;
 			}

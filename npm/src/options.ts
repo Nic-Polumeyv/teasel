@@ -12,14 +12,6 @@ export interface Flags {
 	 * value name goes with the names; one written empty stays.
 	 */
 	typescript?: boolean | 'erase';
-	/** Attach `leadingComments`, `trailingComments` and `innerComments` to nodes, and list every comment read as `comments` on the answer. */
-	comments?: boolean;
-	/**
-	 * Scope analysis: the answer lists `scopes`, `bindings` and `references`, and `scopeOf` and
-	 * `referenceOf` answer for a node. The tree itself carries nothing, and a copy of a node
-	 * carries no facts. TypeScript type positions bind nothing.
-	 */
-	scopes?: boolean;
 	/** Mark a node the source wraps in parens with `parenthesized: true`, absent otherwise. */
 	parenthesized?: boolean;
 	/**
@@ -33,7 +25,7 @@ export interface Flags {
 }
 
 /** What `parse` and `parseModule` take. */
-export type Options = Pick<Flags, 'typescript' | 'comments' | 'scopes' | 'parenthesized' | 'errorRecovery'>;
+export type Options = Pick<Flags, 'typescript' | 'parenthesized' | 'errorRecovery'>;
 /** What `parseCss` takes. */
 export type CssOptions = Pick<Flags, 'errorRecovery'>;
 
@@ -41,8 +33,6 @@ export type CssOptions = Pick<Flags, 'errorRecovery'>;
 const ACCEPTED: { [K in keyof Flags]-?: readonly NonNullable<Flags[K]>[] } = {
 	sourceType: ['script', 'module'],
 	typescript: [false, true, 'erase'],
-	comments: [false, true],
-	scopes: [false, true],
 	parenthesized: [false, true],
 	errorRecovery: [false, true],
 };
@@ -51,7 +41,7 @@ export const SLOT = Object.fromEntries(Object.keys(ACCEPTED).map((key, slot) => 
 const known = (key: string): key is keyof Flags => Object.hasOwn(ACCEPTED, key);
 /** The word of JavaScript read as a module, which `parseModule` always asks for; a component's scripts are modules to the engine. */
 export const MODULE = 1 << (2 * SLOT.sourceType);
-export const OFFERED: readonly (keyof Flags)[] = ['typescript', 'comments', 'scopes', 'parenthesized', 'errorRecovery'];
+export const OFFERED: readonly (keyof Flags)[] = ['typescript', 'parenthesized', 'errorRecovery'];
 export const OFFERED_CSS: readonly (keyof Flags)[] = ['errorRecovery'];
 
 /** The options that are on, as the word the engine takes; of `offered` alone, when a function of the package asks. */
