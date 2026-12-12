@@ -22,9 +22,6 @@ export interface Flags {
 	scopes?: boolean;
 	/** Mark a node the source wraps in parens with `parenthesized: true`, absent otherwise. */
 	parenthesized?: boolean;
-	allowReturnOutsideFunction?: boolean;
-	allowAwaitOutsideFunction?: boolean;
-	allowSuperOutsideMethod?: boolean;
 	allowUndeclaredExports?: boolean;
 	/**
 	 * Read on past syntax errors instead of failing at the first: a missing
@@ -48,9 +45,6 @@ const ACCEPTED: { [K in keyof Flags]-?: readonly NonNullable<Flags[K]>[] } = {
 	comments: [false, true],
 	scopes: [false, true],
 	parenthesized: [false, true],
-	allowReturnOutsideFunction: [false, true],
-	allowAwaitOutsideFunction: [false, true],
-	allowSuperOutsideMethod: [false, true],
 	allowUndeclaredExports: [false, true],
 	errorRecovery: [false, true],
 };

@@ -207,9 +207,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		parser.stops = stop;
 		parser.track = parser.recover || !(stop.is_empty() || stop == "}");
 		parser.tree_limit = 16 * src.len() + 256;
-		if options.has(Options::ALLOW_AWAIT_OUTSIDE_FUNCTION) {
-			parser.ctx.can_await = true;
-		}
 		parser
 	}
 

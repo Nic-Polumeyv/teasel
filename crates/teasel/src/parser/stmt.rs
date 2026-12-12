@@ -370,9 +370,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			}
 			Kind::If => self.if_statement(start),
 			Kind::Return => {
-				if !self.in_function()
-					&& !(self.options.has(crate::parser::Options::ALLOW_RETURN_OUTSIDE_FUNCTION) && self.at_top_scope())
-				{
+				if !self.in_function() {
 					return self.raise(start, Code::ReturnOutsideFunction);
 				}
 				self.bump(true);

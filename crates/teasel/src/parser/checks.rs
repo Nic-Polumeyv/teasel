@@ -370,11 +370,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		self.treat_functions_as_var_in(flags)
 	}
 
-	/// Whether the nearest scope that holds `var`s is the top one.
-	pub(super) fn at_top_scope(&self) -> bool {
-		self.current_var_flags() & SCOPE_TOP != 0
-	}
-
 	pub(super) fn in_function(&self) -> bool {
 		self.current_var_flags() & SCOPE_FUNCTION != 0
 	}
@@ -396,12 +391,11 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				return scope.flags & SCOPE_ASYNC != 0;
 			}
 		}
-		self.module || self.options.has(crate::parser::Options::ALLOW_AWAIT_OUTSIDE_FUNCTION)
+		self.module
 	}
 
 	pub(super) fn allow_super(&self) -> bool {
 		self.current_this_flags() & SCOPE_SUPER != 0
-			|| self.options.has(crate::parser::Options::ALLOW_SUPER_OUTSIDE_METHOD)
 	}
 
 	pub(super) fn allow_direct_super(&self) -> bool {

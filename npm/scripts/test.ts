@@ -122,7 +122,7 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 	assert.equal(parse('super.x').node, null);
 	assert.equal(parse('export { x }').node, null);
 	// a text is always a module, and the engine's other dials are not the package's to offer
-	for (const option of ['sourceType', 'allowReturnOutsideFunction', 'allowAwaitOutsideFunction', 'allowSuperOutsideMethod', 'allowUndeclaredExports']) {
+	for (const option of ['sourceType', 'allowUndeclaredExports']) {
 		assert.throws(() => parse('x', { [option]: true } as Any), TypeError);
 		assert.throws(() => read('x', { [option]: true } as Any), TypeError);
 	}
