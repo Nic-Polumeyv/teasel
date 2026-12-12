@@ -849,8 +849,9 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			if self.depth > MAX_DEPTH {
 				return self.raise(self.tok.start, Code::NestingDepth);
 			}
+			let floor = if kind == Kind::QuestionQuestion { PREC[Kind::AmpAmp as usize] } else { prec };
 			let right = if self.operator_follows() {
-				self.binary(operand, right_start, prec)
+				self.binary(operand, right_start, floor)
 			} else {
 				operand
 			};
@@ -1036,14 +1037,11 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	#[inline(always)]
 	pub(super) fn suffixes(&mut self, mut base: NodeId, start: u32, calls: bool) -> NodeId {
 		let mut chained = false;
-		// decided once, for the name `async` with its `(` on the same line; the answer holds for
-		// every call of the chain, so `async.x(a) => b` is an arrow function
-		let maybe_arrow = calls
+		let mut maybe_arrow = calls
+			&& self.tok.kind == Kind::ParenL
 			&& self.arrow_at == start
 			&& !self.newline()
-			&& !matches!(self.tok.kind, Kind::Eof | Kind::BraceR)
 			&& self.prev_end - start == 5
-			&& matches!(self.tok.kind, Kind::ParenL | Kind::Dot | Kind::BracketL | Kind::QuestionDot | Kind::Template | Kind::TemplateHead)
 			&& self.is_async(base);
 		let mut links = 0;
 		loop {
@@ -1103,7 +1101,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				Kind::ParenL if calls => {
 					let open = self.tok.start;
 					self.bump(true);
-					if maybe_arrow {
+					if std::mem::take(&mut maybe_arrow) {
 						if let Some(arrow) = self.decided_arrow(start, open, true) {
 							return arrow;
 						}
@@ -2844,10 +2842,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	#[cold]
 	#[inline(never)]
 	fn construct(&mut self, start: u32) -> NodeId {
-		// `new` is read as a name is: spelled with an escape it is no error
-		if self.tok.flags & ESCAPED != 0 {
-			self.named(self.tok);
-		}
 		self.bump(true);
 		if self.tok.kind == Kind::Dot {
 			let name = self.ast.strings.intern("new");

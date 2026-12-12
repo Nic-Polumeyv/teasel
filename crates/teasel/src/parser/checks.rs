@@ -468,19 +468,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		}
 	}
 
-	pub(super) fn rebinds_catch_param(&self, name: StrId) -> bool {
-		let checks = &self.scratch.checks;
-		for (scope, names) in checks.scopes.iter().zip(&checks.names).rev() {
-			if scope.flags & SCOPE_SIMPLE_CATCH != 0 && names.first() == Some(name) {
-				return true;
-			}
-			if scope.flags & SCOPE_VAR != 0 {
-				return false;
-			}
-		}
-		false
-	}
-
 	pub(super) fn declares_export(&self, name: StrId) -> bool {
 		if TS && self.exports_in_script() {
 			return true;
