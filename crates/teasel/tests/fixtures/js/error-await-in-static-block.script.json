@@ -1,16 +1,11 @@
 {
 	"node": null,
-	"end": 19,
-	"errors": [
-		{
-			"code": 70,
-			"args": [
-				"await"
-			],
-			"pos": 19,
-			"end": 19,
-			"line": 1,
-			"column": 19
-		}
-	]
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"Cannot use await in class static initialization block"
+		],
+		"pos": 19,
+		"end": 19
+	}
 }

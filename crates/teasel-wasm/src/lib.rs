@@ -1,8 +1,9 @@
+use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use teasel::Options;
 
 thread_local! {
-	static TEXT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+	static TEXT: RefCell<Cow<'static, str>> = const { RefCell::new(Cow::Borrowed("")) };
 	/// The count of the tree's buffers, then each one's address, room in bytes and element size; all zero before any parse.
 	static TREE: Cell<[u32; 148]> = const { Cell::new([0; 148]) };
 }
@@ -21,58 +22,22 @@ pub extern "C" fn alloc(len: u32) -> *mut u8 {
 }
 
 /// # Safety
-/// `ptr` is `capacity` bytes from `alloc`, `len` of them a host language's grammar as JSON;
-/// they are taken over here. The handle is 0 when the grammar cannot be read, what is wrong at
-/// `text_ptr`.
+/// `ptr` is `capacity` bytes from `alloc`, `len` of them the source, taken over here. `flags` is
+/// the option word and `language` the engine's number for one. 0: words at `words_ptr`; 1: what
+/// is wrong with the call at `text_ptr`, for JavaScript to throw.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn grammar_new(ptr: *mut u8, len: u32, capacity: u32) -> u32 {
-	let grammar = unsafe { Vec::from_raw_parts(ptr, len as usize, capacity as usize) };
-	let grammar = std::str::from_utf8(&grammar).map_err(|_| "the grammar is not UTF-8".to_string());
-	match grammar.and_then(teasel::engine::grammar) {
-		Ok(grammar) => grammar,
-		Err(message) => {
-			text(message);
-			0
-		}
-	}
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn grammar_about(handle: u32) {
-	text(teasel::engine::grammar_at(handle).map_or_else(String::new, teasel::engine::about));
-}
-
-/// # Safety
-/// `ptr` is `capacity` bytes from `alloc`, `len` of them the source, and `stop_ptr` is
-/// `stop_capacity` bytes from `alloc`, `stop_len` of them the stop tokens; both are taken over
-/// here. `flags` is the option word; `grammar` is a handle from `grammar_new`, or 0. 0: words at
-/// `words_ptr`; 1: what is wrong with the call at `text_ptr`, for JavaScript to throw.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn parse(
-	ptr: *mut u8,
-	len: u32,
-	capacity: u32,
-	flags: u32,
-	entry: f64,
-	offset: f64,
-	stop_ptr: *mut u8,
-	stop_len: u32,
-	stop_capacity: u32,
-	grammar: u32,
-) -> u32 {
+pub unsafe extern "C" fn parse(ptr: *mut u8, len: u32, capacity: u32, flags: u32, language: f64) -> u32 {
 	let source = unsafe { Vec::from_raw_parts(ptr, len as usize, capacity as usize) };
-	let stop = unsafe { Vec::from_raw_parts(stop_ptr, stop_len as usize, stop_capacity as usize) };
-	let grammar = teasel::engine::grammar_at(grammar);
 	let source = std::str::from_utf8(&source).map_err(|_| "the source is not UTF-8".to_string());
-	let stop = std::str::from_utf8(&stop).map_err(|_| "the stop tokens are not UTF-8".to_string());
 	let parsed = source.and_then(|source| {
-		let entry = teasel::engine::entry(entry)?;
-		teasel::engine::parse(source, Options(flags), entry, offset, stop?, grammar)
+		let entry = teasel::engine::entry(language)?;
+		teasel::engine::parse(source, Options(flags), entry);
+		Ok(())
 	});
 	match parsed {
 		Ok(()) => 0,
 		Err(message) => {
-			text(message);
+			TEXT.set(Cow::Owned(message));
 			1
 		}
 	}
@@ -98,20 +63,12 @@ pub extern "C" fn text_len() -> u32 {
 	TEXT.with(|t| t.borrow().len() as u32)
 }
 
-fn text(json: String) {
-	TEXT.with(|t| {
-		let mut t = t.borrow_mut();
-		t.clear();
-		t.extend_from_slice(json.as_bytes());
-	});
-}
-
 // the count of views, then each view's address, its room in bytes and its elements' size; zero before any parse
 #[unsafe(no_mangle)]
 pub extern "C" fn tree() -> *const u32 {
 	let mut out = [0u32; 148];
 	let mut count = 0;
-	let found = teasel::engine::tree(&mut |_, buffer| {
+	let found = teasel::engine::tree(&mut |buffer| {
 		if let Some(buffer) = buffer {
 			out[1 + 3 * count..][..3].copy_from_slice(&[
 				buffer.as_ptr() as u32,
@@ -130,5 +87,5 @@ pub extern "C" fn tree() -> *const u32 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn layout() {
-	text(teasel::engine::layout_json());
+	TEXT.set(Cow::Borrowed(teasel::engine::layout_json()));
 }

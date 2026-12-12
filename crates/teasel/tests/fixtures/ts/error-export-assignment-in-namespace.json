@@ -1,14 +1,11 @@
 {
 	"node": null,
-	"end": 14,
-	"errors": [
-		{
-			"code": 141,
-			"args": [],
-			"pos": 14,
-			"end": 14,
-			"line": 1,
-			"column": 14
-		}
-	]
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"An export assignment cannot be used in a namespace"
+		],
+		"pos": 14,
+		"end": 14
+	}
 }

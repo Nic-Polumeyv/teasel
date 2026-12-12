@@ -23,7 +23,7 @@ impl Positions {
 		let mut gap = 0u32;
 		let mut i = if bytes.is_ascii() { bytes.len() } else { 0 };
 		while i < bytes.len() {
-			i = crate::lexer::scan::find(bytes, i, [], true);
+			i = crate::parser::scan::find(bytes, i, [], true);
 			let Some(&b) = bytes.get(i) else { break };
 			let len = if b >= 0xf0 {
 				4
@@ -42,52 +42,15 @@ impl Positions {
 		}
 	}
 
-	/// The byte offset of a UTF-16 offset, or why there is none; a position inside a surrogate
-	/// pair maps to the byte after the character's first, which is not a character boundary.
-	pub(crate) fn byte_offset(&self, utf16: f64) -> Result<u32, String> {
-		if !(utf16 >= 0.0 && utf16.fract() == 0.0 && utf16 <= u32::MAX as f64) {
-			return Err(format!("offset {utf16} is not a valid position"));
-		}
-		let target = utf16 as u32;
-		let total_gap = self.gaps.last().map_or(0, |g| g.1);
-		if target > self.len - total_gap {
-			return Err(format!("offset {target} is past the end of the source"));
-		}
-		let i = self.gaps.partition_point(|g| g.0 - g.1 <= target);
-		Ok(target + if i == 0 { 0 } else { self.gaps[i - 1].1 })
-	}
-
-	pub(crate) fn map_values(&self, values: &mut [crate::ast::Value]) {
+	pub(crate) fn map_slices(&self, slices: &mut [crate::ast::Span]) {
 		if self.gaps.is_empty() {
 			return;
 		}
 		let mut cursor = Cursor::default();
-		for value in values {
-			if let crate::ast::Value::Slice(start, end) = value {
-				*start = self.offset(&mut cursor, *start);
-				*end = self.offset(&mut cursor, *end);
-			}
+		for slice in slices {
+			slice.start = self.offset(&mut cursor, slice.start);
+			slice.end = self.offset(&mut cursor, slice.end);
 		}
-	}
-
-	/// The UTF-16 offset each line of `source` starts at, the first line's 0: a line ends at
-	/// `\n`, at `\r` not before `\n`, and at U+2028 and U+2029.
-	fn lines<'a>(&'a self, source: &'a str) -> impl Iterator<Item = u32> + 'a {
-		let bytes = source.as_bytes();
-		let mut cursor = Cursor::default();
-		let mut next = Some(0);
-		std::iter::from_fn(move || {
-			let start = next?;
-			let end = start + crate::lexer::scan::line_end(&bytes[start..]);
-			next = bytes.get(end).map(|&b| {
-				end + match b {
-					b'\r' if bytes.get(end + 1) == Some(&b'\n') => 2,
-					b'\n' | b'\r' => 1,
-					_ => 3,
-				}
-			});
-			Some(self.offset(&mut cursor, start as u32))
-		})
 	}
 
 	/// Every node's span as UTF-16 offsets into `spans`, when the source has gaps.
@@ -109,26 +72,6 @@ impl Positions {
 		cursor.gap = gap;
 		let (to, _) = self.offset_from(gap, end);
 		Span { start: from, end: to }
-	}
-
-	/// Where each error is, as JavaScript counts: `pos`, `end`, and the line and column of `pos`,
-	/// from the lines up to the last of them.
-	pub(crate) fn of_errors(&self, source: &str, errors: &[crate::SyntaxError]) -> Vec<[u32; 4]> {
-		let Some(last) = errors.iter().map(|e| e.pos.max(e.end)).max() else {
-			return Vec::new();
-		};
-		let upto = source.ceil_char_boundary(last as usize);
-		let lines: Vec<u32> = self.lines(&source[..upto]).collect();
-		let mut cursor = Cursor::default();
-		errors
-			.iter()
-			.map(|error| {
-				let pos = self.offset(&mut cursor, error.pos);
-				let end = self.offset(&mut cursor, error.end);
-				let line = lines.partition_point(|&start| start <= pos);
-				[pos, end, line as u32, pos - lines[line - 1]]
-			})
-			.collect()
 	}
 
 	/// Each comment's row.
@@ -174,27 +117,4 @@ fn locate<T>(items: &[T], hint: usize, byte: u32, key: impl Fn(&T) -> u32) -> us
 		}
 	}
 	items.partition_point(|item| key(item) <= byte)
-}
-
-#[cfg(test)]
-mod tests {
-	use super::Positions;
-
-	#[test]
-	fn byte_offsets() {
-		let positions = Positions::new("aé𝒳b");
-		let bytes: Vec<_> = (0..=6).map(|n| positions.byte_offset(n as f64).ok()).collect();
-		assert_eq!(bytes, [Some(0), Some(1), Some(3), Some(4), Some(7), Some(8), None]);
-		assert!(positions.byte_offset(-1.0).is_err());
-		assert!(positions.byte_offset(1.5).is_err());
-		assert_eq!(Positions::new("abc").byte_offset(3.0), Ok(3));
-	}
-
-	#[test]
-	fn lines() {
-		let lines = |text: &str| Positions::new(text).lines(text).collect::<Vec<_>>();
-		assert_eq!(lines("a\nb\r\nc\rd\u{2028}e\u{2029}f𝒳\ng"), [0, 2, 5, 7, 9, 11, 15]);
-		assert_eq!(lines(""), [0]);
-		assert_eq!(lines("\r\n\r"), [0, 2, 3]);
-	}
 }

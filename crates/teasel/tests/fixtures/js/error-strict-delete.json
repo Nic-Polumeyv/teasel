@@ -1,14 +1,11 @@
 {
 	"node": null,
-	"end": 14,
-	"errors": [
-		{
-			"code": 35,
-			"args": [],
-			"pos": 14,
-			"end": 14,
-			"line": 1,
-			"column": 14
-		}
-	]
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"Deleting local variable in strict mode"
+		],
+		"pos": 14,
+		"end": 14
+	}
 }

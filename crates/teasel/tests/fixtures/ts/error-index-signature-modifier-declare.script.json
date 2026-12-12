@@ -1,0 +1,11 @@
+{
+	"node": null,
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"Index signatures cannot have the 'declare' modifier"
+		],
+		"pos": 10,
+		"end": 10
+	}
+}

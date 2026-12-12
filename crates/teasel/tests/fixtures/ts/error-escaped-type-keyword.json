@@ -1,16 +1,11 @@
 {
 	"node": null,
-	"end": 7,
-	"errors": [
-		{
-			"code": 11,
-			"args": [
-				"string"
-			],
-			"pos": 7,
-			"end": 18,
-			"line": 1,
-			"column": 7
-		}
-	]
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"Escape sequence in keyword string"
+		],
+		"pos": 7,
+		"end": 7
+	}
 }

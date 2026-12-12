@@ -1,16 +1,9 @@
 {
 	"node": null,
-	"end": 0,
-	"errors": [
-		{
-			"code": 1,
-			"args": [
-				"a valid CSS identifier"
-			],
-			"pos": 0,
-			"end": 0,
-			"line": 1,
-			"column": 0
-		}
-	]
+	"error": {
+		"code": "css_expected_identifier",
+		"args": [],
+		"pos": 0,
+		"end": 0
+	}
 }

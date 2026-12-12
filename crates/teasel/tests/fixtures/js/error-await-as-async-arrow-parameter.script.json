@@ -1,0 +1,11 @@
+{
+	"node": null,
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"Cannot use 'await' as identifier inside an async function"
+		],
+		"pos": 6,
+		"end": 6
+	}
+}

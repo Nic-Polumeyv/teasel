@@ -67,34 +67,7 @@
 		],
 		"sourceType": "module"
 	},
-	"end": 46,
 	"comments": [],
-	"errors": [
-		{
-			"code": 0,
-			"args": [],
-			"pos": 14,
-			"end": 15,
-			"line": 1,
-			"column": 14
-		},
-		{
-			"code": 0,
-			"args": [],
-			"pos": 24,
-			"end": 25,
-			"line": 2,
-			"column": 8
-		},
-		{
-			"code": 0,
-			"args": [],
-			"pos": 31,
-			"end": 32,
-			"line": 3,
-			"column": 5
-		}
-	],
 	"scopes": [
 		{
 			"kind": "module",

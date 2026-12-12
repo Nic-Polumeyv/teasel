@@ -1,14 +1,11 @@
 {
 	"node": null,
-	"end": 2001,
-	"errors": [
-		{
-			"code": 12,
-			"args": [],
-			"pos": 2001,
-			"end": 2002,
-			"line": 1,
-			"column": 2001
-		}
-	]
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"Maximum nesting depth exceeded"
+		],
+		"pos": 2001,
+		"end": 2001
+	}
 }

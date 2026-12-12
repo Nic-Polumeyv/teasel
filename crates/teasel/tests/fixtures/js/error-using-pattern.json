@@ -1,16 +1,11 @@
 {
 	"node": null,
-	"end": 27,
-	"errors": [
-		{
-			"code": 91,
-			"args": [
-				"using"
-			],
-			"pos": 27,
-			"end": 27,
-			"line": 1,
-			"column": 27
-		}
-	]
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"'using' declarations may not have binding patterns"
+		],
+		"pos": 27,
+		"end": 27
+	}
 }

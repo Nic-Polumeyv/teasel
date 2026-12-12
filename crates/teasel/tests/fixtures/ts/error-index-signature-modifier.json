@@ -1,16 +1,11 @@
 {
 	"node": null,
-	"end": 10,
-	"errors": [
-		{
-			"code": 118,
-			"args": [
-				"public"
-			],
-			"pos": 10,
-			"end": 10,
-			"line": 1,
-			"column": 10
-		}
-	]
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"Index signatures cannot have the 'public' modifier"
+		],
+		"pos": 10,
+		"end": 10
+	}
 }

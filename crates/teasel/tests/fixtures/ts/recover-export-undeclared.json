@@ -51,18 +51,7 @@
 		],
 		"sourceType": "module"
 	},
-	"end": 46,
 	"comments": [],
-	"errors": [
-		{
-			"code": 48,
-			"args": [],
-			"pos": 18,
-			"end": 18,
-			"line": 1,
-			"column": 18
-		}
-	],
 	"scopes": [
 		{
 			"kind": "module",

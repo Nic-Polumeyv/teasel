@@ -1,14 +1,11 @@
 {
 	"node": null,
-	"end": 7,
-	"errors": [
-		{
-			"code": 78,
-			"args": [],
-			"pos": 7,
-			"end": 8,
-			"line": 1,
-			"column": 7
-		}
-	]
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"Optional chaining cannot appear in the tag of tagged template expressions"
+		],
+		"pos": 7,
+		"end": 7
+	}
 }

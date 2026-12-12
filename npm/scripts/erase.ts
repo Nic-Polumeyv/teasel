@@ -7,7 +7,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
-import { parse, referenceOf } from '../dist/index.js';
+import { parseModule, referenceOf } from '../dist/index.js';
 
 const args = process.argv.slice(2);
 const at = args.indexOf('--tsc');
@@ -93,12 +93,8 @@ const AMBIENT_BLOCK = /\bdeclare\s+(global|module)\b/;
 /** teasel's erased tree, with what TypeScript drops beyond erasure taken out: an import no value reads, and a clause written empty. */
 function erased(src: string): { body: any[]; written_empty: number } | { skipped: string } {
 	if (AMBIENT_BLOCK.test(src)) return { skipped: 'an ambient block' };
-	let answer;
-	try {
-		answer = parse(src, { sourceType: 'module', typescript: 'erase', scopes: true });
-	} catch {
-		return { skipped: 'teasel refuses' };
-	}
+	const answer = parseModule(src, { typescript: 'erase', scopes: true });
+	if (answer.node === null) return { skipped: 'teasel refuses' };
 	if (answer.typescript?.length) return { skipped: 'erasure keeps ' + answer.typescript[0].type };
 	const read = new Set(answer.references!.map((reference) => reference.binding));
 	let written_empty = 0;
@@ -126,11 +122,8 @@ function emitted(src: string): { body: any[] } | { skipped: string } {
 		return { skipped: 'TypeScript throws' };
 	}
 	if (result.diagnostics?.length) return { skipped: 'TypeScript refuses' };
-	try {
-		return { body: parse(result.outputText, { sourceType: 'module' }).node.body };
-	} catch {
-		return { skipped: 'TypeScript emits what is not JavaScript' };
-	}
+	const output = parseModule(result.outputText).node;
+	return output === null ? { skipped: 'TypeScript emits what is not JavaScript' } : { body: output.body };
 }
 
 let inputs = 0, compared = 0, written_empty = 0;

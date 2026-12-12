@@ -1,0 +1,11 @@
+{
+	"node": null,
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"Duplicate export 'a69'"
+		],
+		"pos": 1335,
+		"end": 1335
+	}
+}

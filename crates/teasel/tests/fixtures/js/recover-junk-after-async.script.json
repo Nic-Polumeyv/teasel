@@ -51,20 +51,7 @@
 		],
 		"sourceType": "script"
 	},
-	"end": 27,
 	"comments": [],
-	"errors": [
-		{
-			"code": 8,
-			"args": [
-				"@"
-			],
-			"pos": 6,
-			"end": 6,
-			"line": 1,
-			"column": 6
-		}
-	],
 	"scopes": [
 		{
 			"kind": "script",

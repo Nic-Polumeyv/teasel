@@ -1,6 +1,6 @@
 use crate::handed::{Handed, Raw};
 use crate::interner::{Interner, StrId, Surrogate};
-use crate::layout::{Field, Ty, tag};
+use crate::layout::{Field, Ty, holds, tag};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(C)]
@@ -52,6 +52,11 @@ impl NodeId {
 		self.0.get() - 1
 	}
 }
+
+/// A slice of the source in `Ast::slices`, by its index plus one so an `Option<SliceId>` is the
+/// same four bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SliceId(std::num::NonZero<u32>);
 
 /// A bit per node.
 #[derive(Debug, Default)]
@@ -151,6 +156,10 @@ impl<T: Copy + 'static> Slots<T> {
 		&self.owners
 	}
 
+	pub fn records(&self) -> &[T] {
+		&self.list
+	}
+
 	pub fn is_empty(&self) -> bool {
 		self.list.is_empty()
 	}
@@ -164,14 +173,9 @@ impl<T: Copy + 'static> Slots<T> {
 		self.owners.truncate(len);
 	}
 
-	pub fn views(
-		&mut self,
-		name: &'static str,
-		records: &'static str,
-		out: &mut impl FnMut(&'static str, Option<&mut dyn Raw>),
-	) {
-		out(name, Some(&mut self.slots));
-		out(records, Some(&mut self.list));
+	pub fn views(&mut self, out: &mut impl FnMut(Option<&mut dyn Raw>)) {
+		out(Some(&mut self.slots));
+		out(Some(&mut self.list));
 	}
 }
 
@@ -211,81 +215,6 @@ pub struct Node {
 // the extras record
 const _: () = assert!(size_of::<Node>() == 32);
 
-/// The scopes a host node opens: the patterns it declares around itself, and its groups, a run
-/// of `Ast::host_groups`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Opens {
-	pub outside: List,
-	pub groups: (u32, u32),
-}
-
-/// One scope a host node opens over a run of its fields: the patterns declared in it, the
-/// fields inside it, and the node the scope belongs to when it is not the host node itself, a
-/// body's fragment say.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct HostGroup {
-	pub inside: List,
-	pub from: u32,
-	pub until: u32,
-	pub node: Option<NodeId>,
-}
-
-/// A host node's field, in `Ast::host_vals` as it is: its tag, then the two words it may use.
-#[derive(Clone, Copy, Debug, PartialEq)]
-#[repr(C, u32)]
-pub enum Value {
-	Node(NodeId),
-	Nodes(List),
-	/// An interned string.
-	Str(StrId),
-	/// A slice of the source.
-	Slice(u32, u32),
-	/// Interned strings, a run of `Ast::host_strings`.
-	Strs(u32, u32),
-	Bool(bool),
-	Int(u32),
-	Null,
-	/// Every comment read, as the answer lists them.
-	Comments,
-}
-
-/// How the decoder reads a `Value`, the tag's names in the order of its variants.
-pub const VALUE_FIELDS: &[Field] = &[
-	Field {
-		name: "tag",
-		at: 0,
-		ty: Ty::Enum(&[
-			"node", "nodes", "str", "slice", "strs", "bool", "int", "null", "comments",
-		]),
-	},
-	Field {
-		name: "value",
-		at: size_of::<u32>(),
-		ty: Ty::Pair,
-	},
-];
-
-crate::layout::record! {
-	/// A node of a host's grammar, its type and its fields named by their numbers in the grammar's
-	/// names.
-	#[derive(Clone, Copy, Debug)]
-	pub struct HostRow {
-		/// Its type, `Name::NONE` for an object of the host's without one.
-		pub ty: u32,
-		/// Its fields, in `Ast::host_keys` and `Ast::host_vals`.
-		pub fields: Run,
-		/// The number of its shape in the grammar's `Shapes`.
-		pub shape: u32,
-	}
-}
-
-impl HostRow {
-	/// A fragment has no span, and only teasel makes one.
-	pub fn spanned(&self) -> bool {
-		self.ty != crate::host::grammar::own::Fragment.0
-	}
-}
-
 crate::layout::record! {
 	/// Where something starts and ends, in UTF-16 offsets.
 	#[derive(Clone, Copy, Debug, Default)]
@@ -305,28 +234,10 @@ crate::layout::record! {
 	}
 }
 
-crate::layout::record! {
-	#[derive(Clone, Copy, Debug)]
-	pub struct ErrorRow {
-		/// Its number in `Code`.
-		pub code: u32,
-		pub first: Option<StrId>,
-		pub second: Option<StrId>,
-		pub pos: u32,
-		pub end: u32,
-		/// The line and column of `pos`.
-		pub line: u32,
-		pub column: u32,
-	}
-}
-
 /// Every record the decoder reads beside the nodes and the tables, by the name of its view.
 pub const RECORDS: &[(&str, usize, &[Field])] = &[
 	("comments", size_of::<CommentRow>(), CommentRow::FIELDS),
 	("attached", size_of::<Attached>(), Attached::FIELDS),
-	("errors", size_of::<ErrorRow>(), ErrorRow::FIELDS),
-	("hosts", size_of::<HostRow>(), HostRow::FIELDS),
-	("host_vals", size_of::<Value>(), VALUE_FIELDS),
 	("spans", size_of::<Span>(), Span::FIELDS),
 	("marks", size_of::<Surrogate>(), Surrogate::FIELDS),
 ];
@@ -337,13 +248,17 @@ pub struct Ast {
 	/// The values of the number literals, by `NumberLiteral::value`.
 	pub numbers: Handed<f64>,
 	pub lists: Handed<Option<NodeId>>,
-	pub host_strings: Handed<StrId>,
-	pub host_groups: Vec<HostGroup>,
+	/// The modifiers of every directive, each directive's a run of them.
+	pub modifiers: Handed<StrId>,
+	/// The slices of the source a node holds that are not its own text, in bytes until the answer
+	/// maps them.
+	pub slices: Handed<Span>,
 	pub strings: Interner,
 	pub comments: Vec<Comment>,
 	pub comment_rows: Handed<CommentRow>,
 	/// Comments attached to nodes by `comments::attach`, as indices into `comments`.
 	pub attached: Slots<Attached>,
+	pub(crate) attaching: crate::comments::Spare,
 	/// The items of lists erasure leaves out, when the answer erases TypeScript.
 	pub erased: NodeSet,
 	/// Nodes with what few have, for the decoder that builds the rest in one piece: parentheses,
@@ -356,20 +271,10 @@ pub struct Ast {
 	pub spans: Handed<Span>,
 	/// Where each interned string starts in UTF-16 units, when the text has characters past ASCII.
 	pub units: Handed<u32>,
-	pub error_rows: Handed<ErrorRow>,
-	pub host_rows: Handed<HostRow>,
-	/// Each host field's name by its number, and its value; a slice of the source in bytes until
-	/// the answer maps it.
-	pub host_keys: Handed<u32>,
-	pub host_vals: Handed<Value>,
-	/// The scope each host node opens, when it opens one.
-	pub host_scopes: Vec<Option<Opens>>,
 	/// The buffers the last parse worked in, for the next one.
-	pub spare: crate::parser::Spare,
+	pub spare: crate::parser::entry::Spare,
 	/// The scope analysis, when `scopes::analyze` ran.
 	pub scopes: Option<crate::scopes::Scopes>,
-	/// What went wrong, in source order, when errors are recovered from instead of thrown.
-	pub errors: Vec<crate::SyntaxError>,
 	/// Whether a node was written in parentheses, when `Options::parenthesized` asks.
 	pub parenthesized: NodeSet,
 	/// The keys TypeScript adds to a node, by the node; empty in a JavaScript tree.
@@ -387,8 +292,7 @@ crate::layout::record! {
 }
 
 crate::layout::record! {
-	/// `len` items from `start` on: a node takes each of its comments one after the other, a host
-	/// node its fields.
+	/// `len` items from `start` on: a node takes each of its comments one after the other.
 	#[derive(Debug, Default, Clone, Copy)]
 	pub struct Run {
 		pub start: u32,
@@ -426,9 +330,8 @@ pub(crate) struct Mark {
 impl Ast {
 	/// Empties the tree for the next parse; the room stays allocated.
 	pub fn clear(&mut self) {
-		self.host_scopes.clear();
-		self.host_strings.clear();
-		self.host_groups.clear();
+		self.modifiers.clear();
+		self.slices.clear();
 		self.nodes.clear();
 		self.numbers.clear();
 		self.lists.clear();
@@ -438,18 +341,13 @@ impl Ast {
 		if let Some(scopes) = &mut self.scopes {
 			scopes.clear(0);
 		}
-		self.errors.clear();
 		self.parenthesized.clear();
 		self.erased.clear();
 		self.rare.clear();
 		self.late.clear();
 		self.comment_rows.clear();
-		self.error_rows.clear();
 		self.spans.clear();
 		self.units.clear();
-		self.host_rows.clear();
-		self.host_keys.clear();
-		self.host_vals.clear();
 		self.extras.clear();
 	}
 
@@ -483,97 +381,133 @@ impl Ast {
 		}
 	}
 
-	/// The tree's buffers the decoder reads in place, by the names `engine::layout_json` lists; a
+	/// The tree's buffers the decoder reads in place, in the order `VIEWS` names them; a
 	/// TypeScript tree's tables last.
-	pub fn views(&mut self, typescript: bool, out: &mut impl FnMut(&'static str, Option<&mut dyn Raw>)) {
-		out("nodes", Some(&mut self.nodes));
-		out("lists", Some(&mut self.lists));
-		out("numbers", Some(&mut self.numbers));
+	pub fn views(&mut self, typescript: bool, out: &mut impl FnMut(Option<&mut dyn Raw>)) {
+		out(Some(&mut self.nodes));
+		out(Some(&mut self.lists));
+		out(Some(&mut self.numbers));
 		let (text, starts, marks) = self.strings.buffers();
-		out("text", Some(text));
-		out("starts", Some(starts));
-		out("marks", Some(marks));
-		out("units", Some(&mut self.units));
-		out("spans", Some(&mut self.spans));
-		out("parenthesized", Some(self.parenthesized.words()));
-		out("erased", Some(self.erased.words()));
-		out("rare", Some(self.rare.words()));
-		out("late", Some(self.late.words()));
-		out("comments", Some(&mut self.comment_rows));
-		self.attached.views("attached_slots", "attached", out);
-		out("errors", Some(&mut self.error_rows));
-		out("hosts", Some(&mut self.host_rows));
-		out("host_keys", Some(&mut self.host_keys));
-		out("host_vals", Some(&mut self.host_vals));
-		out("host_strings", Some(&mut self.host_strings));
+		out(Some(text));
+		out(Some(starts));
+		out(Some(marks));
+		out(Some(&mut self.units));
+		out(Some(&mut self.spans));
+		out(Some(self.parenthesized.words()));
+		out(Some(self.erased.words()));
+		out(Some(self.rare.words()));
+		out(Some(self.late.words()));
+		out(Some(&mut self.comment_rows));
+		self.attached.views(out);
+		out(Some(&mut self.modifiers));
+		out(Some(&mut self.slices));
 		match &mut self.scopes {
-			Some(scopes) => scopes.views(out),
-			None => crate::scopes::Scopes::no_views(out),
+			Some(scopes) => scopes.views().into_iter().for_each(|view| out(Some(view))),
+			None => (0..crate::scopes::Scopes::VIEWS).for_each(|_| out(None)),
 		}
 		if typescript {
-			self.extras.views("extras_slots", "extras", out);
+			self.extras.views(out);
 		}
 	}
 }
+
+/// The names of the buffers `Ast::views` visits, in its order, which the decoder reads them by;
+/// a JavaScript tree has the first `JS_VIEWS` of them.
+pub const VIEWS: [&str; 30] = [
+	"nodes",
+	"lists",
+	"numbers",
+	"text",
+	"starts",
+	"marks",
+	"units",
+	"spans",
+	"parenthesized",
+	"erased",
+	"rare",
+	"late",
+	"comments",
+	"attached_slots",
+	"attached",
+	"modifiers",
+	"slices",
+	"scopes",
+	"bindings",
+	"references",
+	"roots",
+	"of_node",
+	"of_identifier",
+	"root_of",
+	"declared_by",
+	"declared_by_at",
+	"writes_of",
+	"writes_of_at",
+	"extras_slots",
+	"extras",
+];
+
+pub const JS_VIEWS: usize = VIEWS.len() - 2;
 
 impl Ast {
 	/// Appends the children of `id` in source order.
 	pub fn children(&self, id: NodeId, out: &mut Vec<NodeId>) {
 		let from = out.len();
 		let kind = &self.node(id).kind;
-		match *kind {
-			NodeKind::Host(index) => self.host_children(index, out),
-			_ => {
-				let base = kind as *const NodeKind as *const u8;
-				self.held(base, node_layout::VARIANTS[tag(base)].fields, out);
-			}
+		let base = kind as *const NodeKind as *const u8;
+		self.held(base, node_layout::HELD[tag(base)], out);
+		if kind.is_svelte() {
+			self.through_fragments(from, out);
 		}
 		if let Some(extras) = self.extras.get(id) {
-			self.held(extras as *const Extras as *const u8, Extras::FIELDS, out);
+			self.held(extras as *const Extras as *const u8, Extras::HELD, out);
 		}
 		if !out[from..].is_sorted_by_key(|&child| self.node(child).start) {
 			out[from..].sort_unstable_by_key(|&child| self.node(child).start);
 		}
 	}
 
-	/// The nodes the fields of the record at `base` hold.
-	fn held(&self, base: *const u8, fields: &[Field], out: &mut Vec<NodeId>) {
-		for field in fields {
-			let at = unsafe { base.add(field.at) };
-			match field.ty {
-				Ty::Node => out.push(unsafe { at.cast::<NodeId>().read_unaligned() }),
-				Ty::OptNode => out.extend(unsafe { at.cast::<Option<NodeId>>().read_unaligned() }),
-				Ty::List => out.extend(
+	/// The nodes the record at `base` holds at `places`, as `layout::held` gives them. The reads
+	/// rely on `base` being a record of the type `places` was made from.
+	fn held(&self, base: *const u8, places: &[u32], out: &mut Vec<NodeId>) {
+		for &place in places {
+			let at = unsafe { base.add(place as usize >> 2) };
+			match place & 3 {
+				holds::NODE => out.push(unsafe { at.cast::<NodeId>().read_unaligned() }),
+				holds::OPT_NODE => out.extend(unsafe { at.cast::<Option<NodeId>>().read_unaligned() }),
+				holds::LIST => out.extend(
 					self.list(unsafe { at.cast::<List>().read_unaligned() })
 						.iter()
 						.flatten(),
 				),
-				Ty::OptList => {
+				holds::OPT_LIST.. => {
 					if let Some(list) = unsafe { at.cast::<Option<List>>().read_unaligned() } {
 						out.extend(self.list(list).iter().flatten());
 					}
 				}
-				Ty::Struct(inner) => self.held(at, inner, out),
-				_ => {}
 			}
 		}
 	}
 
-	/// The nodes under a host node's fields; a child that is a fragment, a node without a span
-	/// of its own, is walked through, so a document's nodes come in source order around its scripts.
-	fn host_children(&self, index: u32, out: &mut Vec<NodeId>) {
-		for i in self.host_rows[index as usize].fields.indices() {
-			match self.host_vals[i as usize] {
-				Value::Node(child) => match self.node(child).kind {
-					NodeKind::Host(inner) if !self.host_rows[inner as usize].spanned() => {
-						self.host_children(inner, out)
-					}
-					_ => out.push(child),
-				},
-				Value::Nodes(children) => out.extend(self.list(children).iter().flatten()),
-				_ => {}
+	/// A child that is a fragment, a node without a span of its own, gives way to its nodes.
+	fn through_fragments(&self, from: usize, out: &mut Vec<NodeId>) {
+		let mut i = from;
+		while i < out.len() {
+			if let NodeKind::Fragment { nodes } = self.node(out[i]).kind {
+				out.splice(i..=i, self.list(nodes).iter().flatten().copied());
+			} else {
+				i += 1;
 			}
 		}
+	}
+
+	/// Keeps a slice of the source for a node to hold.
+	pub fn slice(&mut self, start: u32, end: u32) -> SliceId {
+		self.slices.push(Span { start, end });
+		SliceId(std::num::NonZero::new(self.slices.len() as u32).unwrap())
+	}
+
+	pub fn slice_of(&self, id: SliceId) -> Span {
+		self.slices[id.0.get() as usize - 1]
 	}
 
 	pub fn node(&self, id: NodeId) -> &Node {
@@ -944,8 +878,6 @@ crate::layout::kinds! {
 			source: NodeId,
 			attributes: List,
 		},
-		/// A node of the host's grammar, indexed into `Ast::hosts`.
-		Host(u32),
 
 		// Types
 		TypeAnnotation {
@@ -1183,6 +1115,272 @@ crate::layout::kinds! {
 		Decorator {
 			expression: NodeId,
 		},
+
+		// Svelte, every kind from here on
+		/// The nodes of a body; it has no span in the answer.
+		Fragment {
+			nodes: List,
+		},
+		/// Text whose `data` is its source.
+		Text,
+		/// Text whose character references were decoded.
+		TextDecoded {
+			data: StrId,
+		},
+		MarkupComment,
+		ExpressionTag {
+			expression: NodeId,
+		},
+		HtmlTag {
+			expression: NodeId,
+		},
+		RenderTag {
+			expression: NodeId,
+		},
+		AttachTag {
+			expression: NodeId,
+		},
+		SpreadAttribute {
+			expression: NodeId,
+		},
+		ConstTag {
+			declaration: NodeId,
+		},
+		DeclarationTag {
+			declaration: NodeId,
+		},
+		DebugTag {
+			identifiers: List,
+		},
+		/// An attribute whose value is text and tags.
+		Attribute {
+			name: StrId,
+			value: List,
+		},
+		/// An attribute whose value is one tag.
+		AttributeTag {
+			name: StrId,
+			value: NodeId,
+		},
+		/// An attribute without a value.
+		AttributeFlag {
+			name: StrId,
+		},
+		StyleDirective {
+			name: StrId,
+			value: List,
+			/// A run of `Ast::modifiers`: where it starts and how many.
+			modifiers: [u32; 2],
+		},
+		StyleDirectiveTag {
+			name: StrId,
+			value: NodeId,
+			modifiers: [u32; 2],
+		},
+		StyleDirectiveFlag {
+			name: StrId,
+			modifiers: [u32; 2],
+		},
+		Directive {
+			name: StrId,
+			expression: Option<NodeId>,
+			modifiers: [u32; 2],
+			ty: DirectiveType,
+		},
+		TransitionDirective {
+			name: StrId,
+			expression: Option<NodeId>,
+			modifiers: [u32; 2],
+			intro: bool,
+			outro: bool,
+		},
+		Element {
+			name: StrId,
+			attributes: List,
+			fragment: NodeId,
+			ty: ElementType,
+		},
+		SvelteElement {
+			name: StrId,
+			tag: NodeId,
+			attributes: List,
+			fragment: NodeId,
+		},
+		SvelteComponent {
+			name: StrId,
+			expression: NodeId,
+			attributes: List,
+			fragment: NodeId,
+		},
+		Script {
+			content: NodeId,
+			attributes: List,
+			module: bool,
+		},
+		IfBlock {
+			test: NodeId,
+			consequent: NodeId,
+			/// Its `{:else if}` nodes.
+			branches: List,
+			alternate: Option<NodeId>,
+		},
+		ElseIf {
+			test: NodeId,
+			consequent: NodeId,
+		},
+		EachBlock {
+			expression: NodeId,
+			/// Its context, index, key and fallback, each when written.
+			parts: List,
+			body: NodeId,
+		},
+		AwaitBlock {
+			expression: NodeId,
+			/// Its value, then, error, catch and pending, each when written.
+			parts: List,
+		},
+		KeyBlock {
+			expression: NodeId,
+			fragment: NodeId,
+		},
+		SnippetBlock {
+			expression: NodeId,
+			type_params: Option<SliceId>,
+			parameters: List,
+			fragment: NodeId,
+		},
+		Root {
+			css: Option<NodeId>,
+			/// Its module script and its instance script, each when written.
+			scripts: List,
+			fragment: NodeId,
+		},
+
+		// CSS, every kind from `StyleSheet` on
+		/// A style element's sheet: the element's attributes and where its content is, around the
+		/// sheet read there.
+		StyleElement {
+			attributes: List,
+			sheet: NodeId,
+			content: SliceId,
+		},
+		StyleSheet {
+			children: List,
+			comments: List,
+		},
+		CssComment,
+		/// A comment a value was read around, at that many characters of the value.
+		CssCommentAt {
+			position: u32,
+		},
+		Atrule {
+			name: StrId,
+			prelude: StrId,
+			block: Option<NodeId>,
+		},
+		CssRule {
+			prelude: NodeId,
+			block: NodeId,
+		},
+		SelectorList {
+			children: List,
+		},
+		ComplexSelector {
+			children: List,
+		},
+		RelativeSelector {
+			combinator: Option<NodeId>,
+			selectors: List,
+		},
+		NamedSelector {
+			name: StrId,
+			ty: SelectorType,
+		},
+		TypeSelector {
+			name: StrId,
+		},
+		TypeSelectorIn {
+			name: StrId,
+			namespace: StrId,
+		},
+		PseudoClassSelector {
+			name: StrId,
+			args: Option<NodeId>,
+		},
+		PseudoElementSelector {
+			name: StrId,
+		},
+		PseudoElementSelectorOf {
+			name: StrId,
+			args: NodeId,
+		},
+		AttributeSelector {
+			name: StrId,
+			matcher: Option<SliceId>,
+			value: Option<StrId>,
+			flags: Option<SliceId>,
+		},
+		Nth,
+		Percentage,
+		CssBlock {
+			children: List,
+		},
+		Declaration {
+			property: SliceId,
+			value: StrId,
+		},
+	}
+}
+
+crate::layout::names! {
+	/// The type of a selector that is its name and no more.
+	#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+	pub enum SelectorType {
+		Nesting = "NestingSelector",
+		Id = "IdSelector",
+		Class = "ClassSelector",
+		Combinator = "Combinator",
+	}
+}
+
+crate::layout::names! {
+	/// An element's type; the first two hold what their `this` attribute gave beside the rest.
+	#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+	pub enum ElementType {
+		SvelteElement = "SvelteElement",
+		SvelteComponent = "SvelteComponent",
+		SvelteSelf = "SvelteSelf",
+		SvelteWindow = "SvelteWindow",
+		SvelteDocument = "SvelteDocument",
+		SvelteBody = "SvelteBody",
+		SvelteHead = "SvelteHead",
+		SvelteOptions = "SvelteOptions",
+		SvelteFragment = "SvelteFragment",
+		SvelteBoundary = "SvelteBoundary",
+		TitleElement = "TitleElement",
+		SlotElement = "SlotElement",
+		RegularElement = "RegularElement",
+		Component = "Component",
+	}
+}
+
+crate::layout::names! {
+	/// The type of a directive that holds an expression and no more.
+	#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+	pub enum DirectiveType {
+		Bind = "BindDirective",
+		On = "OnDirective",
+		Use = "UseDirective",
+		Class = "ClassDirective",
+		Animate = "AnimateDirective",
+		Let = "LetDirective",
+	}
+}
+
+impl NodeKind {
+	/// A node of Svelte's markup, not of JavaScript.
+	pub fn is_svelte(&self) -> bool {
+		tag((self as *const NodeKind).cast()) >= node_layout::Tag::Fragment as usize
 	}
 }
 
@@ -1492,6 +1690,8 @@ crate::layout::record! {
 }
 
 impl Extras {
+	pub const HELD: &[u32] = &crate::layout::held::<{ crate::layout::holding(Self::FIELDS) }>(Self::FIELDS);
+
 	pub(crate) fn set(&self) -> impl Iterator<Item = &'static Field> {
 		let base = self as *const Extras as *const u8;
 		Extras::FIELDS.iter().filter(move |field| unsafe {

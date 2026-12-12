@@ -1,14 +1,11 @@
 {
 	"node": null,
-	"end": 9,
-	"errors": [
-		{
-			"code": 137,
-			"args": [],
-			"pos": 9,
-			"end": 14,
-			"line": 1,
-			"column": 9
-		}
-	]
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"'infer' declarations are only permitted in the 'extends' clause of a conditional type"
+		],
+		"pos": 9,
+		"end": 9
+	}
 }

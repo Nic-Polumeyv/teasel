@@ -1,14 +1,11 @@
 {
 	"node": null,
-	"end": 26,
-	"errors": [
-		{
-			"code": 97,
-			"args": [],
-			"pos": 26,
-			"end": 27,
-			"line": 1,
-			"column": 26
-		}
-	]
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"setter should have exactly one param"
+		],
+		"pos": 26,
+		"end": 26
+	}
 }
