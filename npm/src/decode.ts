@@ -479,7 +479,7 @@ export const holds_nodes = (op: Op) =>
 	(op.op === 'object' && op.inner.some(holds_nodes));
 
 /** An operation every node of the kind has: its value. */
-function value<E, St>(B: Spelling<E, St>, op: Op, none: Missing, erase: boolean): E {
+function value<E, St>(B: Spelling<E, St>, op: Op, none: Missing): E {
 	switch (op.op) {
 		case 'node':
 			return child(B, B.word(op.at));
@@ -504,7 +504,7 @@ function value<E, St>(B: Spelling<E, St>, op: Op, none: Missing, erase: boolean)
 		case 'extra': {
 			const own = [B.word, B.byte];
 			[B.word, B.byte] = [B.extra, B.extrabyte];
-			const out = value(B, { ...op, op: 'maybe' }, none, erase);
+			const out = value(B, { ...op, op: 'maybe' }, none);
 			[B.word, B.byte] = own;
 			return out;
 		}
@@ -557,7 +557,7 @@ function value<E, St>(B: Spelling<E, St>, op: Op, none: Missing, erase: boolean)
 		case 'emptylist':
 			return B.empty();
 		case 'object':
-			return B.object(op.inner.map((inner) => [inner.key, value(B, inner, none, erase)]));
+			return B.object(op.inner.map((inner) => [inner.key, value(B, inner, none)]));
 		case 'othername': {
 			const w = B.hold(B.word(op.at));
 			return B.othername(B.eq(w, B.word(op.at2)), B.dec(w));
@@ -719,7 +719,7 @@ function program(ops: Op[], none: Missing, typescript: boolean): Program {
 		if (sometimes(op, typescript)) {
 			const set = conditional(B, op, none, true);
 			if (set !== undefined) body.push(set);
-		} else body.push(B.set(key_of(op), value(B, op, none, true)));
+		} else body.push(B.set(key_of(op), value(B, op, none)));
 	}
 	return (made[+typescript] = { slots: B.slots, lead: B.lead, body, size, extras: -1 });
 }
@@ -931,7 +931,7 @@ function generate(C: Compiled, G: Language, config: number, ops: Op[], adds: Op[
 	const fill = (op: Op) => {
 		const lead = B.lead;
 		B.lead = tail;
-		const v = value(B, op, none, erase);
+		const v = value(B, op, none);
 		B.lead = lead;
 		tail.push(B.set(key_of(op), v));
 	};
@@ -943,7 +943,7 @@ function generate(C: Compiled, G: Language, config: number, ops: Op[], adds: Op[
 			if (holds_nodes(op)) {
 				props.push(`${JSON.stringify(key_of(op))}: undefined`);
 				fill(op);
-			} else props.push(`${JSON.stringify(key_of(op))}: ${value(B, op, none, erase)}`);
+			} else props.push(`${JSON.stringify(key_of(op))}: ${value(B, op, none)}`);
 		}
 		[B.word, B.byte] = own;
 	}
@@ -956,7 +956,7 @@ function generate(C: Compiled, G: Language, config: number, ops: Op[], adds: Op[
 		} else if (holds_nodes(ops[at])) {
 			props.push(`${JSON.stringify(key_of(ops[at]))}: undefined`);
 			fill(ops[at]);
-		} else props.push(`${JSON.stringify(key_of(ops[at]))}: ${value(B, ops[at], none, erase)}`);
+		} else props.push(`${JSON.stringify(key_of(ops[at]))}: ${value(B, ops[at], none)}`);
 	}
 	for (; at < ops.length; at++) {
 		const op = ops[at];
@@ -1039,11 +1039,11 @@ function row(C: Compiled, name: Table, ops: Op[], linked: Linked): Row {
 	const none = C.layout.none;
 	const props = ops.map((op) => {
 		const key = JSON.stringify(op.key), into = linked.into[op.key];
-		if (into === undefined) return `${key}: ${value(B, op, none, false)}`;
+		if (into === undefined) return `${key}: ${value(B, op, none)}`;
 		const t = into === name ? 'T' : `S.${into}`;
 		if (op.op === 'pair') return `${key}: ${t}.slice(${B.word(op.at)}, ${B.word(op.at + 4)})`;
 		if (op.op === 'int') return `${key}: ${t}[${B.word(op.at)}]`;
-		const v = B.hold(value(B, op, none, false));
+		const v = B.hold(value(B, op, none));
 		return `${key}: ${v} === null ? null : ${t}[${v}]`;
 	});
 	for (const key in linked.held) props.push(`${JSON.stringify(key)}: ${JSON.stringify(linked.held[key])}`);
