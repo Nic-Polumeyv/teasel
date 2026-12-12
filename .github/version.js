@@ -46,7 +46,8 @@ const line = ({ file, summary }) => {
 	const body = [first, ...rest.map((l) => `  ${l}`)].join('\n');
 	if (!sha) return `- ${body}`;
 	const commit = `[\`${sha.slice(0, 7)}\`](https://github.com/${repo}/commit/${sha})`;
-	const [pull] = api(`repos/${repo}/commits/${sha}/pulls`);
+	const pulls = api(`repos/${repo}/commits/${sha}/pulls`);
+	const pull = pulls.find((p) => p.merge_commit_sha === sha) ?? pulls[0];
 	if (!pull) return `- ${commit} - ${body}`;
 	return `- [#${pull.number}](${pull.html_url}) ${commit} Thanks [@${pull.user.login}](${pull.user.html_url})! - ${body}`;
 };
