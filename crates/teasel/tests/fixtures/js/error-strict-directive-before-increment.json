@@ -3,9 +3,9 @@
 	"error": {
 		"code": "js_parse_error",
 		"args": [
-			"'with' in strict mode"
+			"Illegal 'use strict' directive in function with non-simple parameter list"
 		],
-		"pos": 18,
-		"end": 18
+		"pos": 0,
+		"end": 0
 	}
 }

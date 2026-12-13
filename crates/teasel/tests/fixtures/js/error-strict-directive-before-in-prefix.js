@@ -1,5 +1,4 @@
-function f() {
+function f(a = 1) {
 	"use strict"
 	index;
-	with (o) {}
 }

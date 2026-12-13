@@ -1,3 +1,4 @@
-"use strict"
-++x;
-with (o) {}
+function f(a = 1) {
+	"use strict"
+	++x;
+}
