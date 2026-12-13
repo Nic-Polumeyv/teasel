@@ -27,14 +27,12 @@ pub(crate) fn element_size(kind: i32) -> usize {
 	}
 }
 
-// a Windows DLL cannot leave an import unresolved, so there `load` looks each function up in node.exe or libnode.dll
-macro_rules! api {
-	($(fn $name:ident($($arg:ident: $ty:ty),*) -> Status;)*) => {
-		#[cfg(not(windows))]
-		unsafe extern "C" {
-			$(pub(crate) fn $name($($arg: $ty),*) -> Status;)*
-		}
+pub(crate) type Result<T> = std::result::Result<T, String>;
 
+// each function as Rust would declare it: Node-API's status is the error and its last pointer the value.
+// A Windows DLL cannot leave an import unresolved, so there `load` looks each function up in node.exe or libnode.dll
+macro_rules! api {
+	($(fn $name:ident($($arg:ident: $ty:ty),*) $(-> $out:ty)?;)*) => {
 		#[cfg(windows)]
 		#[expect(non_upper_case_globals)]
 		mod symbols {
@@ -43,11 +41,20 @@ macro_rules! api {
 		}
 
 		$(
-			#[cfg(windows)]
-			pub(crate) unsafe fn $name($($arg: $ty),*) -> Status {
-				let at = symbols::$name.load(std::sync::atomic::Ordering::Relaxed);
-				let f: unsafe extern "C" fn($($ty),*) -> Status = unsafe { std::mem::transmute(at) };
-				unsafe { f($($arg),*) }
+			#[allow(unused_mut, unused_parens)]
+			pub(crate) unsafe fn $name($($arg: $ty),*) -> Result<($($out)?)> {
+				#[cfg(not(windows))]
+				unsafe extern "C" {
+					fn $name($($arg: $ty,)* $(out: *mut $out)?) -> Status;
+				}
+				#[cfg(windows)]
+				let $name: unsafe extern "C" fn($($ty,)* $(*mut $out)?) -> Status =
+					unsafe { std::mem::transmute(symbols::$name.load(std::sync::atomic::Ordering::Relaxed)) };
+				let mut out = ($(unsafe { std::mem::zeroed::<$out>() })?);
+				match unsafe { $name($($arg,)* $(&mut out as *mut $out)?) } {
+					OK => Ok(out),
+					status => Err(format!("{}: Node-API status {status}", stringify!($name))),
+				}
 			}
 		)*
 
@@ -83,20 +90,20 @@ unsafe extern "system" {
 }
 
 api! {
-	fn napi_create_function(env: Env, name: *const c_char, length: usize, cb: Callback, data: *mut c_void, result: *mut Value) -> Status;
-	fn napi_set_named_property(env: Env, object: Value, name: *const c_char, value: Value) -> Status;
-	fn napi_get_cb_info(env: Env, info: CallbackInfo, argc: *mut usize, argv: *mut Value, this: *mut Value, data: *mut *mut c_void) -> Status;
-	fn napi_get_typedarray_info(env: Env, array: Value, kind: *mut i32, length: *mut usize, data: *mut *mut c_void, buffer: *mut Value, offset: *mut usize) -> Status;
-	fn napi_get_value_double(env: Env, value: Value, result: *mut f64) -> Status;
-	fn napi_create_buffer(env: Env, bytes: usize, data: *mut *mut c_void, result: *mut Value) -> Status;
-	fn napi_add_env_cleanup_hook(env: Env, hook: unsafe extern "C" fn(*mut c_void), data: *mut c_void) -> Status;
-	fn napi_create_typedarray(env: Env, kind: i32, length: usize, buffer: Value, offset: usize, result: *mut Value) -> Status;
-	fn napi_create_reference(env: Env, value: Value, count: u32, result: *mut Ref) -> Status;
-	fn napi_delete_reference(env: Env, reference: Ref) -> Status;
-	fn napi_get_reference_value(env: Env, reference: Ref, result: *mut Value) -> Status;
-	fn napi_create_string_utf8(env: Env, text: *const c_char, length: usize, result: *mut Value) -> Status;
-	fn napi_create_array_with_length(env: Env, length: usize, result: *mut Value) -> Status;
-	fn napi_set_element(env: Env, array: Value, index: u32, value: Value) -> Status;
-	fn napi_throw_error(env: Env, code: *const c_char, message: *const c_char) -> Status;
-	fn napi_get_undefined(env: Env, result: *mut Value) -> Status;
+	fn napi_create_function(env: Env, name: *const c_char, length: usize, cb: Callback, data: *mut c_void) -> Value;
+	fn napi_set_named_property(env: Env, object: Value, name: *const c_char, value: Value);
+	fn napi_get_cb_info(env: Env, info: CallbackInfo, argc: *mut usize, argv: *mut Value, this: *mut Value, data: *mut *mut c_void);
+	fn napi_get_typedarray_info(env: Env, array: Value, kind: *mut i32, length: *mut usize, data: *mut *mut c_void, buffer: *mut Value, offset: *mut usize);
+	fn napi_get_value_double(env: Env, value: Value) -> f64;
+	fn napi_create_buffer(env: Env, bytes: usize, data: *mut *mut c_void) -> Value;
+	fn napi_add_env_cleanup_hook(env: Env, hook: unsafe extern "C" fn(*mut c_void), data: *mut c_void);
+	fn napi_create_typedarray(env: Env, kind: i32, length: usize, buffer: Value, offset: usize) -> Value;
+	fn napi_create_reference(env: Env, value: Value, count: u32) -> Ref;
+	fn napi_delete_reference(env: Env, reference: Ref);
+	fn napi_get_reference_value(env: Env, reference: Ref) -> Value;
+	fn napi_create_string_utf8(env: Env, text: *const c_char, length: usize) -> Value;
+	fn napi_create_array_with_length(env: Env, length: usize) -> Value;
+	fn napi_set_element(env: Env, array: Value, index: u32, value: Value);
+	fn napi_throw_error(env: Env, code: *const c_char, message: *const c_char);
+	fn napi_get_undefined(env: Env) -> Value;
 }

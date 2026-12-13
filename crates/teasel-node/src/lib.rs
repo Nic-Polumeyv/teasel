@@ -7,7 +7,7 @@ use std::cell::Cell;
 use std::ffi::{CString, c_void};
 use std::ptr::null_mut;
 
-use node_api::{CallbackInfo, Env, OK, Ref, Status, Value};
+use node_api::{CallbackInfo, Env, Ref, Result, Value};
 use teasel::Options;
 use teasel::engine;
 use teasel::handed::{Allocation, Element, Raw};
@@ -23,28 +23,10 @@ thread_local! {
 	static VIEW: Cell<(Env, [Ref; VIEWS])> = const { Cell::new((null_mut(), [null_mut(); VIEWS])) };
 }
 
-type Result<T> = std::result::Result<T, String>;
-
-fn check(status: Status, what: &str) -> Result<()> {
-	if status == OK {
-		Ok(())
-	} else {
-		Err(format!("{what}: Node-API status {status}"))
-	}
-}
-
-fn out<T>(mut slot: T, what: &str, f: impl FnOnce(*mut T) -> Status) -> Result<T> {
-	check(f(&mut slot), what)?;
-	Ok(slot)
-}
-
 fn args<const N: usize>(env: Env, info: CallbackInfo) -> Result<[Value; N]> {
 	let mut argv = [null_mut(); N];
 	let mut argc = N;
-	check(
-		unsafe { node_api::napi_get_cb_info(env, info, &mut argc, argv.as_mut_ptr(), null_mut(), null_mut()) },
-		"arguments",
-	)?;
+	unsafe { node_api::napi_get_cb_info(env, info, &mut argc, argv.as_mut_ptr(), null_mut(), null_mut()) }?;
 	if argc < N {
 		return Err(format!("{N} arguments expected"));
 	}
@@ -53,12 +35,9 @@ fn args<const N: usize>(env: Env, info: CallbackInfo) -> Result<[Value; N]> {
 
 fn bytes<'a>(env: Env, value: Value) -> Result<&'a [u8]> {
 	let (mut kind, mut length, mut data) = (0, 0, null_mut());
-	check(
-		unsafe {
-			node_api::napi_get_typedarray_info(env, value, &mut kind, &mut length, &mut data, null_mut(), null_mut())
-		},
-		"a Uint8Array",
-	)?;
+	unsafe {
+		node_api::napi_get_typedarray_info(env, value, &mut kind, &mut length, &mut data, null_mut(), null_mut())
+	}?;
 	if kind != node_api::UINT8_ARRAY {
 		return Err("a Uint8Array expected".into());
 	}
@@ -73,21 +52,7 @@ fn source_text<'a>(env: Env, value: Value) -> Result<&'a str> {
 }
 
 fn number(env: Env, value: Value) -> Result<f64> {
-	out(0.0, "a number", |r| unsafe {
-		node_api::napi_get_value_double(env, value, r)
-	})
-}
-
-fn text(env: Env, text: &str) -> Result<Value> {
-	out(null_mut(), "a string", |r| unsafe {
-		node_api::napi_create_string_utf8(env, text.as_ptr().cast(), text.len(), r)
-	})
-}
-
-fn undefined(env: Env) -> Result<Value> {
-	out(null_mut(), "undefined", |r| unsafe {
-		node_api::napi_get_undefined(env, r)
-	})
+	unsafe { node_api::napi_get_value_double(env, value) }
 }
 
 unsafe extern "C" fn parse(env: Env, info: CallbackInfo) -> Value {
@@ -117,32 +82,20 @@ unsafe extern "C" fn tree(env: Env, _: CallbackInfo) -> Value {
 				count += 1;
 			});
 			if !found {
-				return undefined(env);
+				return unsafe { node_api::napi_get_undefined(env) };
 			}
 			let (_, mut refs) = VIEW.get();
-			let mut array = null_mut();
-			if refs[1].is_null() {
-				check(
-					unsafe { node_api::napi_create_array_with_length(env, count as usize, &mut array) },
-					"an array",
-				)?;
-				check(
-					unsafe { node_api::napi_create_reference(env, array, 1, &mut refs[1]) },
-					"keeping the views",
-				)?;
+			let array = if refs[1].is_null() {
+				let array = unsafe { node_api::napi_create_array_with_length(env, count as usize) }?;
+				refs[1] = unsafe { node_api::napi_create_reference(env, array, 1) }?;
 				VIEW.set((env, refs));
+				array
 			} else {
-				check(
-					unsafe { node_api::napi_get_reference_value(env, refs[1], &mut array) },
-					"the views",
-				)?;
-			}
+				unsafe { node_api::napi_get_reference_value(env, refs[1]) }?
+			};
 			for (i, value) in moved {
 				if let Some(value) = value? {
-					check(
-						unsafe { node_api::napi_set_element(env, array, i, value) },
-						"an element",
-					)?;
+					unsafe { node_api::napi_set_element(env, array, i, value) }?;
 				}
 			}
 			Ok(array)
@@ -159,7 +112,10 @@ fn kind_of(element: Element) -> i32 {
 }
 
 unsafe extern "C" fn layout(env: Env, _: CallbackInfo) -> Value {
-	guard(env, || text(env, &teasel::engine::layout_json()))
+	guard(env, || {
+		let text = teasel::engine::layout_json();
+		unsafe { node_api::napi_create_string_utf8(env, text.as_ptr().cast(), text.len()) }
+	})
 }
 
 // a panic must not cross into the host; it and any error become a thrown Error
@@ -182,7 +138,7 @@ fn guard(env: Env, f: impl FnOnce() -> Result<Value> + std::panic::UnwindSafe) -
 		Ok(value) => value,
 		Err(message) => {
 			let message = CString::new(message.replace('\0', " ")).unwrap();
-			unsafe { node_api::napi_throw_error(env, std::ptr::null(), message.as_ptr()) };
+			let _ = unsafe { node_api::napi_throw_error(env, std::ptr::null(), message.as_ptr()) };
 			null_mut()
 		}
 	}
@@ -192,31 +148,15 @@ fn allocate(layout: std::alloc::Layout) -> Allocation {
 	let (env, _) = VIEW.get();
 	assert!(!env.is_null(), "buffer allocation needs a live environment");
 	let result = (|| {
-		let (mut data, mut buffer) = (null_mut(), null_mut());
-		check(
-			unsafe { node_api::napi_create_buffer(env, layout.size(), &mut data, &mut buffer) },
-			"allocating a buffer",
-		)?;
+		let mut data = null_mut();
+		let buffer = unsafe { node_api::napi_create_buffer(env, layout.size(), &mut data) }?;
 		let ptr = std::ptr::NonNull::new(data.cast::<u8>()).ok_or("null buffer allocation")?;
 		let (mut array, mut offset) = (null_mut(), 0);
-		check(
-			unsafe {
-				node_api::napi_get_typedarray_info(
-					env,
-					buffer,
-					null_mut(),
-					null_mut(),
-					null_mut(),
-					&mut array,
-					&mut offset,
-				)
-			},
-			"the buffer's backing store",
-		)?;
+		unsafe {
+			node_api::napi_get_typedarray_info(env, buffer, null_mut(), null_mut(), null_mut(), &mut array, &mut offset)
+		}?;
 		assert_eq!(offset, 0, "a buffer must cover its backing store");
-		let reference = out(null_mut(), "keeping a buffer", |r| unsafe {
-			node_api::napi_create_reference(env, array, 1, r)
-		})?;
+		let reference = unsafe { node_api::napi_create_reference(env, array, 1) }?;
 		Ok(Allocation {
 			ptr,
 			token: std::ptr::NonNull::new(reference).ok_or("null buffer reference")?,
@@ -230,59 +170,33 @@ fn allocate(layout: std::alloc::Layout) -> Allocation {
 
 // a session never mixes environments (`fresh` resets it first), so the token's is the current one
 fn release(reference: std::ptr::NonNull<c_void>) {
-	unsafe { node_api::napi_delete_reference(VIEW.get().0, reference.as_ptr()) };
+	let _ = unsafe { node_api::napi_delete_reference(VIEW.get().0, reference.as_ptr()) };
 }
 
 fn buffer_view(env: Env, buffer: &mut dyn Raw) -> Result<Option<Value>> {
 	let Some(reference) = buffer.allocation() else {
 		return Ok(None);
 	};
-	let mut array = null_mut();
-	check(
-		unsafe { node_api::napi_get_reference_value(env, reference.as_ptr(), &mut array) },
-		"the view's buffer",
-	)?;
-	let mut value = null_mut();
+	let array = unsafe { node_api::napi_get_reference_value(env, reference.as_ptr()) }?;
 	let kind = kind_of(buffer.element());
-	check(
-		unsafe {
-			node_api::napi_create_typedarray(
-				env,
-				kind,
-				buffer.capacity_bytes() / node_api::element_size(kind),
-				array,
-				0,
-				&mut value,
-			)
-		},
-		"the view",
-	)?;
-	Ok(Some(value))
+	let length = buffer.capacity_bytes() / node_api::element_size(kind);
+	Ok(Some(unsafe {
+		node_api::napi_create_typedarray(env, kind, length, array, 0)
+	}?))
 }
 
 fn view_of(env: Env, buffer: &mut dyn Raw) -> Result<Value> {
 	let (_, mut refs) = VIEW.get();
-	let mut value = null_mut();
-	if let Some(next) = buffer_view(env, buffer)? {
-		if !refs[0].is_null() {
-			let old = std::mem::replace(&mut refs[0], null_mut());
-			VIEW.set((env, refs));
-			check(unsafe { node_api::napi_delete_reference(env, old) }, "the old view")?;
-		}
-		value = next;
-		let mut reference = null_mut();
-		check(
-			unsafe { node_api::napi_create_reference(env, value, 1, &mut reference) },
-			"keeping the view",
-		)?;
-		refs[0] = reference;
+	let Some(value) = buffer_view(env, buffer)? else {
+		return unsafe { node_api::napi_get_reference_value(env, refs[0]) };
+	};
+	if !refs[0].is_null() {
+		let old = std::mem::replace(&mut refs[0], null_mut());
 		VIEW.set((env, refs));
-	} else {
-		check(
-			unsafe { node_api::napi_get_reference_value(env, refs[0], &mut value) },
-			"the view",
-		)?;
+		unsafe { node_api::napi_delete_reference(env, old) }?;
 	}
+	refs[0] = unsafe { node_api::napi_create_reference(env, value, 1) }?;
+	VIEW.set((env, refs));
 	Ok(value)
 }
 
@@ -304,7 +218,7 @@ fn fresh(env: Env) {
 		teasel::engine::reset_session();
 		for reference in refs {
 			if !reference.is_null() {
-				unsafe { node_api::napi_delete_reference(view_env, reference) };
+				let _ = unsafe { node_api::napi_delete_reference(view_env, reference) };
 			}
 		}
 		VIEW.set((env, [null_mut(); VIEWS]));
@@ -333,33 +247,16 @@ pub unsafe extern "C" fn napi_register_module_v1(env: Env, exports: Value) -> Va
 		return null_mut();
 	}
 	guard(env, || {
-		check(
-			unsafe { node_api::napi_add_env_cleanup_hook(env, cleanup, env.cast()) },
-			"environment cleanup",
-		)?;
+		unsafe { node_api::napi_add_env_cleanup_hook(env, cleanup, env.cast()) }?;
 		for (name, callback) in [
 			(c"parse", parse as unsafe extern "C" fn(Env, CallbackInfo) -> Value),
 			(c"tree", tree),
 			(c"layout", layout),
 		] {
-			let mut function = null_mut();
-			check(
-				unsafe {
-					node_api::napi_create_function(
-						env,
-						name.as_ptr(),
-						name.count_bytes(),
-						Some(callback),
-						null_mut(),
-						&mut function,
-					)
-				},
-				"a function",
-			)?;
-			check(
-				unsafe { node_api::napi_set_named_property(env, exports, name.as_ptr(), function) },
-				"an export",
-			)?;
+			let function = unsafe {
+				node_api::napi_create_function(env, name.as_ptr(), name.count_bytes(), Some(callback), null_mut())
+			}?;
+			unsafe { node_api::napi_set_named_property(env, exports, name.as_ptr(), function) }?;
 		}
 		Ok(exports)
 	})
