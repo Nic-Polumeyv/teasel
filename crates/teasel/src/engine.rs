@@ -339,15 +339,12 @@ pub fn parse(source: &str, options: Options, entry: Entry) {
 	read(source, options, entry, |ast, parsed, options, words| {
 		let failed = parsed.is_err();
 		prepare(ast, &positions, options, failed);
-		// how many roots, one or none, and the root by number, the options the answer was read with,
+		// the root by number, 0 for a failed parse, the options the answer was read with,
 		// each view's length, where the tree's buffers sit folded into two words: the decoder keeps
 		// its views while that holds; then a failed parse's error: its code, its span as JavaScript
 		// counts it, its two arguments as strings of the tree, `u32::MAX` for one it does not have
 		words.clear();
-		words.push(u32::from(!failed));
-		if let Ok(root) = parsed {
-			words.push(root.index());
-		}
+		words.push(parsed.as_ref().map_or(0, |root| root.index()));
 		words.push((options.0 & !FAILED) | if failed { FAILED } else { 0 });
 		let mut sits = 0u64;
 		let mut note = |buffer: Option<&mut dyn Raw>| {

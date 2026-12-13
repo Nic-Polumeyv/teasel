@@ -261,7 +261,7 @@ const NO_OPS: Op[] = [];
 const NO_STRINGS: string[] = [];
 
 // the tree's interned strings, by their number
-function strings(C: Compiled, tree: Tree, words: Uint32Array, lens: number, at: At, only?: number[]): string[] {
+function strings(C: Compiled, tree: Tree, words: Uint32Array, at: At, only?: number[]): string[] {
 	const count = words[lens + at.starts] - 1;
 	const bytes = tree[at.text] as Uint8Array, length = words[lens + at.text];
 	const out = new Array<string>(count);
@@ -1077,14 +1077,15 @@ function comments(S: State, parent: Decoded | undefined): Decoded[] {
 	return out;
 }
 
-const filled = (tree: Tree, words: Uint32Array, lens: number, at: number) => (words[lens + at] === 0 ? null : (tree[at] as Uint32Array).subarray(0, words[lens + at]));
+const filled = (tree: Tree, words: Uint32Array, at: number) => (words[lens + at] === 0 ? null : (tree[at] as Uint32Array).subarray(0, words[lens + at]));
 
-// `words[lens - 1]`: the options the answer was read with, TypeScript on when a component's script tag said so and erasure off where nothing is TypeScript, and whether the parse failed; each view's length follows it, then where the tree's buffers sit
+const lens = 2;
+// `words[0]`: the root by number. `words[lens - 1]`: the options the answer was read with, TypeScript on when a component's script tag said so and erasure off where nothing is TypeScript, and whether the parse failed; each view's length follows it, then where the tree's buffers sit
 /** The engine's option word bit by bit, as `Options` in parser/mod.rs has it. */
 export const WORD = { typescript: 1, erase: 2, errorRecovery: 4 } as const;
 const FAILED = 1 << 31;
 
-function table(S: State, tree: Tree, words: Uint32Array, lens: number, rows: Rows, at: number): Decoded[] {
+function table(S: State, tree: Tree, words: Uint32Array, rows: Rows, at: number): Decoded[] {
 	const build = rows.build;
 	const size = rows.words;
 	const view = tree[at] as Uint32Array;
@@ -1096,10 +1097,10 @@ function table(S: State, tree: Tree, words: Uint32Array, lens: number, rows: Row
 const NONE = 0xffff_ffff;
 
 // a parse that failed: its error after the words every answer has, the code, the span and the two arguments as strings of the tree
-function failure(C: Compiled, tree: Tree, words: Uint32Array, lens: number, at: At, source: string): Decoded {
+function failure(C: Compiled, tree: Tree, words: Uint32Array, at: At, source: string): Decoded {
 	const e = lens + at.sits + 2;
 	const ids = [words[e + 3], words[e + 4]].filter((id) => id !== NONE);
-	const told = strings(C, tree, words, lens, at, ids);
+	const told = strings(C, tree, words, at, ids);
 	const args = ids.map((id) => told[id]);
 	return failed(CODES[words[e]], args, words[e + 1], words[e + 2], source);
 }
@@ -1158,12 +1159,11 @@ class Answer {
 }
 
 /**
- * The answer of the last parse: `words` are the roots by number, the options it was read
+ * The answer of the last parse: `words` are the root by number, the options it was read
  * with and each view's length; the tree itself is read in place.
  */
 export function decode(words: Uint32Array, source: string, engine: Views): Decoded {
 	const C = compile(engine);
-	const lens = 2 + words[0];
 	const what = words[lens - 1];
 	const typescript = (what & WORD.typescript) !== 0;
 	const G = typescript ? (C.ts ??= language(C.layout, true)) : C.js;
@@ -1176,7 +1176,7 @@ export function decode(words: Uint32Array, source: string, engine: Views): Decod
 	if ((what & FAILED) !== 0) {
 		// the addon sets moved views in the array it keeps, which the state would not see change
 		if (moved) C.state = undefined;
-		return failure(C, tree, words, lens, at, source);
+		return failure(C, tree, words, at, source);
 	}
 	const erase = (what & WORD.erase) !== 0;
 	const spans = words[lens + at.spans] !== 0;
@@ -1233,31 +1233,31 @@ export function decode(words: Uint32Array, source: string, engine: Views): Decod
 	S.G = G;
 	S.erase = erase;
 	S.J = B;
-	S.strings = strings(C, tree, words, lens, at);
+	S.strings = strings(C, tree, words, at);
 	S.P = spans ? (tree[at.spans] as Uint32Array) : S.N;
 	S.ps = spans ? C.R.span.words : C.words;
 	S.po = spans ? C.R.span.start : C.layout.node.start >> 2;
-	S.parenthesized = filled(tree, words, lens, at.parenthesized);
-	S.erased = erase ? filled(tree, words, lens, at.erased) : null;
+	S.parenthesized = filled(tree, words, at.parenthesized);
+	S.erased = erase ? filled(tree, words, at.erased) : null;
 	const count = words[lens + at.comments] / C.R.comment.words;
 	S.made = count === 0 ? NO_ROWS : new Array(count);
-	S.attached_slots = filled(tree, words, lens, at.attached_slots);
+	S.attached_slots = filled(tree, words, at.attached_slots);
 	S.of_node = scoped ? (tree[at.of_node] as Uint32Array) : null;
-	S.extras_slots = typescript ? filled(tree, words, lens, at.extras_slots) : null;
+	S.extras_slots = typescript ? filled(tree, words, at.extras_slots) : null;
 	S.name_only = false;
 	S.pending = null;
 	S.adopted.length = 0;
 	S.kept.length = 0;
 	if (scoped) {
 		const rows = C.rows ?? tables(C);
-		S.scopes = table(S, tree, words, lens, rows.scopes, at.scopes);
-		S.bindings = table(S, tree, words, lens, rows.bindings, at.bindings);
-		S.references = table(S, tree, words, lens, rows.references, at.references);
-		S.roots = table(S, tree, words, lens, rows.roots, at.roots);
+		S.scopes = table(S, tree, words, rows.scopes, at.scopes);
+		S.bindings = table(S, tree, words, rows.bindings, at.bindings);
+		S.references = table(S, tree, words, rows.references, at.references);
+		S.roots = table(S, tree, words, rows.roots, at.roots);
 	}
 	let answer: Decoded;
 	try {
-		answer = new Answer(build(S, words[1], undefined), source);
+		answer = new Answer(build(S, words[0], undefined), source);
 		// a stylesheet lists its comments itself and binds nothing
 		if (scoped) answer.comments = comments(S, undefined);
 		if (erase) answer.typescript = kept(S);
@@ -1266,7 +1266,7 @@ export function decode(words: Uint32Array, source: string, engine: Views): Decod
 			answer.bindings = S.bindings;
 			answer.references = S.references;
 			// a component's answer lists the roots of its scopes
-			if (S.N[words[1] * C.words + (C.kind >> 2)] >= C.markup) answer.roots = S.roots;
+			if (S.N[words[0] * C.words + (C.kind >> 2)] >= C.markup) answer.roots = S.roots;
 		}
 	} finally {
 		// the state outlives the answer and any decode the stack cut short, so it lets go of what they hold
