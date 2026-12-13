@@ -502,15 +502,10 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			self.raise_name(start, Code::InvalidInStaticBlock, name);
 		} else if flags & word::KEYWORD != 0 {
 			self.raise_name(start, Code::UnexpectedKeyword, name);
+		} else if flags & word::AWAIT != 0 {
+			self.raise(start, Code::AwaitOutsideAsync);
 		} else if self.is_reserved_word(flags) {
-			if !self.in_async() && flags & word::AWAIT != 0 {
-				self.raise(start, Code::AwaitOutsideAsync);
-			} else {
-				self.raise_name(start, Code::ReservedWord, name);
-			}
-		}
-		if flags & word::AWAIT != 0 && self.await_ident_pos == 0 {
-			self.await_ident_pos = start;
+			self.raise_name(start, Code::ReservedWord, name);
 		}
 	}
 

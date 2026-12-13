@@ -131,10 +131,9 @@ pub(crate) struct Parser<'a, const TS: bool> {
 	pub(super) scratch: &'a mut Scratch,
 	/// Where the assignment expression being read starts: an arrow function can start only there.
 	pub(super) arrow_at: u32,
-	/// Where the first `yield`, `await` and name `await` stand in the parameters being read.
+	/// Where the first `yield` and `await` stand in the parameters being read.
 	pub(super) yield_pos: u32,
 	pub(super) await_pos: u32,
-	pub(super) await_ident_pos: u32,
 	/// The node just read is an arrow function not in parentheses: nothing continues it.
 	pub(super) bare_arrow: bool,
 	/// A list's one bracket item is being read once: a list in it that may be parameters gives
@@ -313,7 +312,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			arrow_at: u32::MAX,
 			yield_pos: 0,
 			await_pos: 0,
-			await_ident_pos: 0,
 			bare_arrow: false,
 			covering: false,
 			lists_forgotten: false,
@@ -1576,7 +1574,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	/// TypeScript a return type or a body; else an error at the `)`.
 	fn empty_list(&mut self, start: u32) -> NodeId {
 		let close = self.tok;
-		let outer = (self.yield_pos, self.await_pos, self.await_ident_pos);
+		let outer = (self.yield_pos, self.await_pos);
 		self.bump(false);
 		if self.tok.kind == Kind::Arrow || (TS && matches!(self.tok.kind, Kind::Colon | Kind::BraceL)) {
 			(self.yield_pos, self.await_pos) = (0, 0);
@@ -1585,7 +1583,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			if self.error {
 				return NodeId::at(0);
 			}
-			self.check_arrow_head(base, false, outer);
+			self.check_arrow_head(base, outer);
 			if self.error {
 				return NodeId::at(0);
 			}
@@ -1636,13 +1634,13 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		if plain {
 			self.bump(false);
 			if self.tok.kind == Kind::Arrow && !self.newline() {
-				let outer = (self.yield_pos, self.await_pos, self.await_ident_pos);
+				let outer = (self.yield_pos, self.await_pos);
 				(self.yield_pos, self.await_pos) = (0, 0);
 				self.close_arrow_head();
 				if self.error {
 					return Some(NodeId::at(0));
 				}
-				self.check_arrow_head(base, false, outer);
+				self.check_arrow_head(base, outer);
 				if self.error {
 					return Some(NodeId::at(0));
 				}
@@ -1689,7 +1687,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	/// its `(`.
 	// the tokens alone, a scan to the `)` of every such list: test262 266.5 -> 283.6 per token
 	fn bracket_item(&mut self, start: u32) -> Option<NodeId> {
-		let outer = (self.yield_pos, self.await_pos, self.await_ident_pos);
+		let outer = (self.yield_pos, self.await_pos);
 		(self.yield_pos, self.await_pos) = (0, 0);
 		let base = self.scratch.items.len();
 		let read = self.attempt(|p| {
@@ -1730,7 +1728,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			if self.error {
 				return Some(NodeId::at(0));
 			}
-			self.check_arrow_head(base, false, outer);
+			self.check_arrow_head(base, outer);
 			if self.error {
 				return Some(NodeId::at(0));
 			}
@@ -1824,7 +1822,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	/// A list that may be an arrow's parameters, its `(` at `at` read: the arrow when it is one.
 	/// `is_async`: the list follows `async`, where it may be a call's arguments.
 	pub(super) fn decided_arrow(&mut self, start: u32, at: u32, is_async: bool) -> Option<NodeId> {
-		let outer = (self.yield_pos, self.await_pos, self.await_ident_pos);
+		let outer = (self.yield_pos, self.await_pos);
 		let colon = match self.list_role(at, is_async) {
 			Role::Parameters => None,
 			Role::Expression => return None,
@@ -1838,11 +1836,11 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			}
 			return arrow;
 		}
-		let base = self.read_arrow_params(is_async);
+		let base = self.read_arrow_params();
 		if self.error {
 			return Some(NodeId::at(0));
 		}
-		self.check_arrow_head(base, is_async, outer);
+		self.check_arrow_head(base, outer);
 		if self.error {
 			return Some(NodeId::at(0));
 		}
@@ -1874,14 +1872,14 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			return None;
 		}
 		let before = spine.then(|| self.snapshot());
-		let outer = (self.yield_pos, self.await_pos, self.await_ident_pos);
+		let outer = (self.yield_pos, self.await_pos);
 		let mut head = self.attempt(|p| {
 			if !(TS && generic) {
-				return (None, p.read_arrow_params(is_async));
+				return (None, p.read_arrow_params());
 			}
 			let type_parameters = p.parse_type_parameters(super::ts::TypeParameterModifiers::Const);
 			p.expect(Kind::ParenL, true);
-			(Some(type_parameters), p.read_arrow_params(is_async))
+			(Some(type_parameters), p.read_arrow_params())
 		});
 		if self.error {
 			return None;
@@ -1906,7 +1904,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			self.scratch.not_arrow.insert((at, spine));
 			return None;
 		};
-		self.check_arrow_head(base, is_async, outer);
+		self.check_arrow_head(base, outer);
 		if self.error {
 			return None;
 		}
@@ -1922,11 +1920,8 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 
 	/// An arrow's parameters after their `(`, through `=>`, read as bindings: where they start
 	/// among the items.
-	fn read_arrow_params(&mut self, is_async: bool) -> usize {
+	fn read_arrow_params(&mut self) -> usize {
 		(self.yield_pos, self.await_pos) = (0, 0);
-		if is_async {
-			self.await_ident_pos = 0;
-		}
 		let base = self.scratch.items.len();
 		let held = !matches!(self.tok.kind, Kind::ParenR | Kind::Ellipsis);
 		if held {
@@ -1966,24 +1961,12 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 
 	/// What an arrow's parameters, the items from `base` on, may not hold, checked once its head
 	/// is read.
-	pub(super) fn check_arrow_head(
-		&mut self,
-		base: usize,
-		is_async: bool,
-		(yield_pos, await_pos, await_ident_pos): (u32, u32, u32),
-	) {
+	pub(super) fn check_arrow_head(&mut self, base: usize, (yield_pos, await_pos): (u32, u32)) {
 		self.check_yield_await_in_default_params();
 		if self.error {
 			return;
 		}
-		if is_async && self.await_ident_pos > 0 {
-			self.raise(self.await_ident_pos, Code::AwaitAsIdentifier);
-			return;
-		}
 		(self.yield_pos, self.await_pos) = (yield_pos, await_pos);
-		if is_async {
-			self.await_ident_pos = await_ident_pos;
-		}
 		if TS {
 			for i in base..self.scratch.items.len() {
 				if let Some(param) = self.scratch.items[i]
@@ -2035,14 +2018,14 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		node
 	}
 
-	pub(super) fn take_yield_await(&mut self) -> (u32, u32, u32) {
-		let old = (self.yield_pos, self.await_pos, self.await_ident_pos);
-		(self.yield_pos, self.await_pos, self.await_ident_pos) = (0, 0, 0);
+	pub(super) fn take_yield_await(&mut self) -> (u32, u32) {
+		let old = (self.yield_pos, self.await_pos);
+		(self.yield_pos, self.await_pos) = (0, 0);
 		old
 	}
 
-	pub(super) fn restore_yield_await(&mut self, (yield_pos, await_pos, await_ident_pos): (u32, u32, u32)) {
-		(self.yield_pos, self.await_pos, self.await_ident_pos) = (yield_pos, await_pos, await_ident_pos);
+	pub(super) fn restore_yield_await(&mut self, (yield_pos, await_pos): (u32, u32)) {
+		(self.yield_pos, self.await_pos) = (yield_pos, await_pos);
 	}
 
 	// ── the role of a list, told by its tokens

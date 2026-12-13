@@ -2189,7 +2189,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		generator: bool,
 		declaration: bool,
 		outer: Ctx,
-		old: (u32, u32, u32),
+		old: (u32, u32),
 	) -> NodeId {
 		use super::ts::FunctionKind;
 		let kind = if declaration {

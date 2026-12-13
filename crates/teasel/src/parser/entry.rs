@@ -126,7 +126,6 @@ pub(super) struct Met {
 	prev_end: u32,
 	yield_pos: u32,
 	await_pos: u32,
-	await_ident_pos: u32,
 	in_type: bool,
 	brackets: Brackets,
 	/// Where the lexer stood: after the token at the cursor, or inside a token it gave up on.
@@ -145,7 +144,6 @@ impl Default for Met {
 			prev_end: 0,
 			yield_pos: 0,
 			await_pos: 0,
-			await_ident_pos: 0,
 			in_type: false,
 			brackets: Brackets::default(),
 			lexed: 0,
@@ -368,7 +366,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	/// A parenthesized parameter list on its own, read as an arrow function's would be, in the
 	/// enclosing scope.
 	fn params_root(&mut self) -> List {
-		let outer = (self.yield_pos, self.await_pos, self.await_ident_pos);
+		let outer = (self.yield_pos, self.await_pos);
 		// a binding follows: no regular expression starts there
 		self.expect(Kind::ParenL, false);
 		if self.error {
@@ -380,7 +378,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			self.scratch.items.truncate(base);
 			return List::EMPTY;
 		}
-		self.check_arrow_head(base, false, outer);
+		self.check_arrow_head(base, outer);
 		self.enter_scope(super::checks::function_flags(false, false) | super::checks::SCOPE_ARROW);
 		let list = self.list(base);
 		self.check_params(list);
@@ -631,7 +629,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			prev_end: self.prev_end,
 			yield_pos: self.yield_pos,
 			await_pos: self.await_pos,
-			await_ident_pos: self.await_ident_pos,
 			in_type: self.in_type,
 			brackets: self.brackets(),
 			lexed: self.lexer.pos() as u32,
@@ -652,7 +649,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			self.tok.end = met.lexed;
 		}
 		self.raw_backquote();
-		(self.yield_pos, self.await_pos, self.await_ident_pos) = (met.yield_pos, met.await_pos, met.await_ident_pos);
+		(self.yield_pos, self.await_pos) = (met.yield_pos, met.await_pos);
 		self.in_type = met.in_type;
 		self.set_brackets(met.brackets);
 		error
