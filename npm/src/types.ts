@@ -180,7 +180,7 @@ export type Code = Extract<(typeof CODES)[number], readonly [string]>[0] | 'js_p
 
 // ── the engine
 
-/** Whether the tree is the TypeScript one, then each view of the layout's `views`, as long as its buffer's room; `undefined` for a table no parse filled yet. */
+/** Each view of the layout's `views`, as long as its buffer's room; `undefined` for a table no parse filled yet. */
 export type Tree = readonly (Uint32Array | Float64Array | Uint8Array | undefined)[];
 
 /** What parses, as the reader sees it. */

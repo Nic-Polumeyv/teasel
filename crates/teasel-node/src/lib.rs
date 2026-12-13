@@ -119,22 +119,21 @@ unsafe extern "C" fn tree(env: Env, _: CallbackInfo) -> Value {
 			if !found {
 				return undefined(env);
 			}
-			let slot = 1;
 			let (_, mut refs) = VIEW.get();
 			let mut array = null_mut();
-			if refs[slot].is_null() {
+			if refs[1].is_null() {
 				check(
 					unsafe { node_api::napi_create_array_with_length(env, count as usize, &mut array) },
 					"an array",
 				)?;
 				check(
-					unsafe { node_api::napi_create_reference(env, array, 1, &mut refs[slot]) },
+					unsafe { node_api::napi_create_reference(env, array, 1, &mut refs[1]) },
 					"keeping the views",
 				)?;
 				VIEW.set((env, refs));
 			} else {
 				check(
-					unsafe { node_api::napi_get_reference_value(env, refs[slot], &mut array) },
+					unsafe { node_api::napi_get_reference_value(env, refs[1], &mut array) },
 					"the views",
 				)?;
 			}
@@ -261,12 +260,12 @@ fn buffer_view(env: Env, buffer: &mut dyn Raw) -> Result<Option<Value>> {
 	Ok(Some(value))
 }
 
-fn view_of(env: Env, slot: usize, buffer: &mut dyn Raw) -> Result<Value> {
+fn view_of(env: Env, buffer: &mut dyn Raw) -> Result<Value> {
 	let (_, mut refs) = VIEW.get();
 	let mut value = null_mut();
 	if let Some(next) = buffer_view(env, buffer)? {
-		if !refs[slot].is_null() {
-			let old = std::mem::replace(&mut refs[slot], null_mut());
+		if !refs[0].is_null() {
+			let old = std::mem::replace(&mut refs[0], null_mut());
 			VIEW.set((env, refs));
 			check(unsafe { node_api::napi_delete_reference(env, old) }, "the old view")?;
 		}
@@ -276,11 +275,11 @@ fn view_of(env: Env, slot: usize, buffer: &mut dyn Raw) -> Result<Value> {
 			unsafe { node_api::napi_create_reference(env, value, 1, &mut reference) },
 			"keeping the view",
 		)?;
-		refs[slot] = reference;
+		refs[0] = reference;
 		VIEW.set((env, refs));
 	} else {
 		check(
-			unsafe { node_api::napi_get_reference_value(env, refs[slot], &mut value) },
+			unsafe { node_api::napi_get_reference_value(env, refs[0], &mut value) },
 			"the view",
 		)?;
 	}
@@ -290,7 +289,7 @@ fn view_of(env: Env, slot: usize, buffer: &mut dyn Raw) -> Result<Value> {
 // the answer is written into the words in place; one the words outgrew stays with the view that shows it
 fn view(env: Env) -> Result<Value> {
 	teasel::engine::words(|words| {
-		let value = view_of(env, 0, words)?;
+		let value = view_of(env, words)?;
 		// past 256 KB, a buffer four times too big is left to its view
 		if words.capacity() > 1 << 16 && words.capacity() > 4 * words.len() {
 			words.renew(2 * words.len());

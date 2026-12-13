@@ -16,7 +16,6 @@ pub(crate) mod recipe;
 pub(crate) mod scopes;
 
 pub use error::{Code, SyntaxError};
-pub use interner::{Interner, StrId};
 pub use parser::{Entry, Options};
 
 /// Parses one `entry` at `start` of `src`, as TypeScript when `options` say so; see

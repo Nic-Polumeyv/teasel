@@ -80,7 +80,7 @@ fn number(src: &str) -> f64 {
 	}
 }
 
-fn string_of(src: &str) -> (Ast, crate::StrId) {
+fn string_of(src: &str) -> (Ast, crate::interner::StrId) {
 	let (ast, id) = expression(src);
 	match ast.node(id).kind {
 		NodeKind::StringLiteral { value } => (ast, value),

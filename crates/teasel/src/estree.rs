@@ -26,7 +26,7 @@ pub fn parse(source: &str, entry: Entry, options: Options) -> String {
 	})
 }
 
-pub struct Writer<'a> {
+pub(crate) struct Writer<'a> {
 	ast: &'a Ast,
 	source: &'a str,
 	pub(crate) json: Json,

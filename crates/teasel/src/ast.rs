@@ -273,7 +273,7 @@ pub struct Ast {
 	pub scopes: Option<crate::scopes::Scopes>,
 	/// The markup expressions written whole in parentheses.
 	pub parenthesized: NodeSet,
-	/// The keys TypeScript adds to a node, by the node; empty in a JavaScript tree.
+	/// The keys TypeScript adds to a node, by the node; empty after a JavaScript parse.
 	pub extras: Slots<Extras>,
 }
 
