@@ -16,7 +16,7 @@ pub(crate) mod recipe;
 pub(crate) mod scopes;
 
 pub use error::{Code, SyntaxError};
-pub use parser::{Entry, Options, parse};
+pub use parser::{Options, parse};
 
 #[cfg(test)]
 #[global_allocator]

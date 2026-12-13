@@ -2,7 +2,7 @@ use crate::ast::Extras;
 use crate::ast::{Ast, List, NodeId, NodeKind};
 use crate::layout::Ty;
 use crate::parser::tests::{Failed, Piece, dump as dump_with, expand, one, read, typescript};
-use crate::parser::{Entry, Options};
+use crate::parser::Options;
 
 fn at(piece: Piece, src: &str, offset: u32, options: Options, stop: &'static str) -> Result<(Ast, NodeId, u32), Failed> {
 	one(read(piece, src, offset, typescript(options), stop))
@@ -363,7 +363,7 @@ fn a_generic_head_checks_its_defaults() {
 
 fn erase(src: &str) -> (String, String) {
 	let options = Options(Options::TYPESCRIPT | Options::ERASE);
-	let json = crate::estree::parse(src, Entry::Program, options);
+	let json = crate::estree::parse(src, options);
 	let (tree, rest) = json.split_once(",\"comments\":").unwrap_or_else(|| panic!("{json}"));
 	let (_, rest) = rest.split_once(",\"typescript\":").unwrap();
 	let (kept, _) = rest.split_once(",\"scopes\":").unwrap();

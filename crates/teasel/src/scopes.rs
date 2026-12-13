@@ -1831,7 +1831,7 @@ mod tests {
 	}
 
 	use super::*;
-	use crate::parser::{Entry, Options};
+	use crate::parser::Options;
 	use std::assert_matches;
 
 	fn analyzed((mut ast, parsed): (Box<Ast>, crate::parser::Result<NodeId>)) -> Box<Ast> {
@@ -1841,11 +1841,11 @@ mod tests {
 
 	/// Every identifier as `name@start` with what it declares or refers to.
 	fn facts(src: &str) -> String {
-		facts_of(&analyzed(crate::parse(src, Entry::Program, Options(0), None)))
+		facts_of(&analyzed(crate::parse(src, Options(0), None)))
 	}
 
 	fn ts_facts(src: &str) -> String {
-		facts_of(&analyzed(crate::parse(src, Entry::Program, Options(Options::TYPESCRIPT), None)))
+		facts_of(&analyzed(crate::parse(src, Options(Options::TYPESCRIPT), None)))
 	}
 
 	fn facts_of(ast: &Ast) -> String {
@@ -1948,7 +1948,7 @@ mod tests {
 			facts("function f(a) { return a; }"),
 			"f@9 declares function in module\na@11 declares param in function\na@23 -> @11"
 		);
-		let (mut ast, parsed) = crate::parse("{#snippet s(a, b = a)}{/snippet}", Entry::Svelte, Options::default(), None);
+		let (mut ast, parsed) = crate::parse("{#snippet s(a, b = a)}{/snippet}", Options(Options::SVELTE), None);
 		analyze(&mut ast, parsed.unwrap());
 		assert_eq!(ast.scopes.as_ref().unwrap().bindings.len(), 3);
 		// a declaration on the way, even a later one, is what a reference means: only an ambient
@@ -1977,7 +1977,7 @@ mod tests {
 		// a class field or static block cannot say `arguments` at all
 		for src in ["class C { x = arguments }", "class C { static { arguments } }"] {
 			assert!(
-				crate::parse(src, Entry::Program, Options::default(), None)
+				crate::parse(src, Options::default(), None)
 					.1
 					.is_err(),
 				"{src}"
@@ -1985,7 +1985,7 @@ mod tests {
 		}
 		// a component: each piece's root lists the `arguments` of the functions inside it
 		let src = "<script>let n = 1; function f() { return arguments; }</script>\n{(function () { return arguments + n; })()}";
-		let (mut ast, root) = crate::parse(src, Entry::Svelte, Options::default(), None);
+		let (mut ast, root) = crate::parse(src, Options(Options::SVELTE), None);
 		analyze(&mut ast, root.unwrap());
 		let scopes = ast.scopes.as_ref().unwrap();
 		let mut implicit = 0;
@@ -2026,7 +2026,7 @@ mod tests {
 		);
 		{
 			let src = "(a as any).b = 1; (c!).d = 2; (e as any) = 3;";
-			let ast = analyzed(crate::parse(src, Entry::Program, Options(Options::TYPESCRIPT), None));
+			let ast = analyzed(crate::parse(src, Options(Options::TYPESCRIPT), None));
 			let scopes = ast.scopes.as_ref().unwrap();
 			let flags: Vec<_> = scopes.references.iter().map(|r| (r.write, r.mutate)).collect();
 			assert_eq!(flags, [(false, true), (false, true), (true, false)]);
@@ -2036,7 +2036,7 @@ mod tests {
 	#[test]
 	fn typescript_declarations() {
 		let src = "import type { X } from 'm'; import { type Y, Z } from 'm'; export { type X }; enum E { A = 1, B = A } namespace N { export const n = 1; } namespace N { n; } export function f(): void; class C { m(@dec p) {} } function dec() {} function g(this: T, a) {} enum M { this = 1 }";
-		let ast = analyzed(crate::parse(src, Entry::Program, Options(Options::TYPESCRIPT), None));
+		let ast = analyzed(crate::parse(src, Options(Options::TYPESCRIPT), None));
 		let scopes = ast.scopes.as_ref().unwrap();
 		let names: Vec<_> = scopes
 			.bindings
@@ -2089,7 +2089,7 @@ mod tests {
 	#[test]
 	fn typescript_values_and_types() {
 		let src = "enum E { A = x } namespace N { export const n: T = y as T; } let t: T; @d class C { constructor(public p: P) {} }";
-		let ast = analyzed(crate::parse(src, Entry::Program, Options(Options::TYPESCRIPT), None));
+		let ast = analyzed(crate::parse(src, Options(Options::TYPESCRIPT), None));
 		let scopes = ast.scopes.as_ref().unwrap();
 		let names: Vec<_> = scopes
 			.bindings
@@ -2123,7 +2123,7 @@ mod tests {
 	#[test]
 	fn declarations_writes_and_top_level_await() {
 		let src = "let [a = 1, b] = c; a = b + 1; a++; for (b of c) {} function f(p) { g = p; } await c;";
-		let ast = analyzed(crate::parse(src, Entry::Program, Options(0), None));
+		let ast = analyzed(crate::parse(src, Options(0), None));
 		let scopes = ast.scopes.as_ref().unwrap();
 		let start = |id: Option<NodeId>| id.map(|id| ast.node(id).start);
 		let declarations: Vec<_> = scopes
@@ -2163,7 +2163,7 @@ mod tests {
 
 	#[test]
 	fn redeclarations_are_references() {
-		let ast = analyzed(crate::parse("(function () { var x; var x = 1; function x() {} });", Entry::Program, Options::default(), None));
+		let ast = analyzed(crate::parse("(function () { var x; var x = 1; function x() {} });", Options::default(), None));
 		let scopes = ast.scopes.as_ref().unwrap();
 		let start = |id: Option<NodeId>| id.map(|id| ast.node(id).start);
 		assert_eq!(scopes.bindings.len(), 1);
@@ -2189,7 +2189,7 @@ mod tests {
 
 	#[test]
 	fn imports_and_exports() {
-		let ast = analyzed(crate::parse("import { a } from 'a'; export { a as b }; function f() { return () => a; }", Entry::Program, Options(0), None));
+		let ast = analyzed(crate::parse("import { a } from 'a'; export { a as b }; function f() { return () => a; }", Options(0), None));
 		let scopes = ast.scopes.as_ref().unwrap();
 		assert_eq!(scopes.scopes.len(), 3);
 		let a = &scopes.bindings[0];
@@ -2211,7 +2211,7 @@ mod tests {
 		let mut room = Vec::new();
 		for round in 0..12 {
 			let (mut ast, parsed) =
-				crate::parse(&document(5 + round % 2), Entry::Program, Options::default(), None);
+				crate::parse(&document(5 + round % 2), Options::default(), None);
 			ast.scopes = pool.take();
 			analyze(&mut ast, parsed.unwrap());
 			let scopes = ast.scopes.take().unwrap();

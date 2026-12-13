@@ -9,7 +9,7 @@ mod common;
 use std::fs;
 use std::path::Path;
 use teasel::estree::parse;
-use teasel::{Entry, Options};
+use teasel::Options;
 
 // a misspelled or new type, key or enum text is a line of this pin's diff, as `c!` once failed the build on one
 #[test]
@@ -65,12 +65,10 @@ fn files() {
 					flags |= bit;
 				}
 			}
-			let entry = if language == "css" {
-				Entry::StyleSheet
-			} else {
-				Entry::Program
-			};
-			let answer = common::pretty(&parse(&source, entry, Options(flags)));
+			if language == "css" {
+				flags |= Options::CSS;
+			}
+			let answer = common::pretty(&parse(&source, Options(flags)));
 			if !common::pinned(&file.with_extension("json"), &answer) {
 				wrong.push(format!("{language}/{name}"));
 			}

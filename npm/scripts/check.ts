@@ -29,8 +29,8 @@ let checked = 0;
 let failed = 0;
 
 // what a parse answers or throws, read off the engine directly
-function outcome(engine: Engine, source: string, on: number, language: number) {
-	return decode(engine.parse(source, on, language), source, engine);
+function outcome(engine: Engine, source: string, on: number) {
+	return decode(engine.parse(source, on), source, engine);
 }
 
 const show = (value: unknown) => (typeof value === 'bigint' ? `${value}n` : JSON.stringify(value));
@@ -56,12 +56,6 @@ function report(name: string, difference: string | null) {
 	failed++;
 	if (failed <= 20) console.log(`${name}: ${difference}`);
 }
-
-// the engine's languages by number
-const JS = 0, STYLESHEET = 1, SVELTE = 2;
-
-// the batch header the binary reads for the same parse: the language and the option word
-const header = (language: number, on: number) => `${language} ${on}`;
 
 // JSON has no RegExp or BigInt, so the writer spells a regular expression's or a BigInt's value null
 const as_json = (_: string, value: unknown) => (value instanceof RegExp || typeof value === 'bigint' ? null : value);
@@ -127,28 +121,28 @@ function numbered(answer: Decoded) {
 }
 
 // the addon's answers as JSON, each with the batch job that asks the binary for the same
-const jobs: { name: string; source: string; header: string; tree: string }[] = [];
-function json(name: string, source: string, on: number, language: number) {
-	const tree = JSON.stringify(numbered(decode(native.parse(source, on, language), source, native)), as_json);
-	jobs.push({ name, source, header: header(language, on), tree });
-	report(`${name} wasm`, differ(outcome(wasm, source, on, language), outcome(native, source, on, language)));
+const jobs: { name: string; source: string; on: number; tree: string }[] = [];
+function json(name: string, source: string, on: number) {
+	const tree = JSON.stringify(numbered(decode(native.parse(source, on), source, native)), as_json);
+	jobs.push({ name, source, on, tree });
+	report(`${name} wasm`, differ(outcome(wasm, source, on), outcome(native, source, on)));
 }
 
 const script_re = /<script((?:\s+(?:"[^"]*"|'[^']*'|[^>"'])*)?)>([\s\S]*?)<\/script>/g;
 for (const file of files) {
 	const text = readFileSync(file, 'utf8');
 	if (file.endsWith('.css')) {
-		json(file, text, 0, STYLESHEET);
+		json(file, text, WORD.css);
 		continue;
 	}
 	const svelte = file.endsWith('.svelte');
-	if (svelte) for (const on of [0, WORD.erase, WORD.errorRecovery]) json(`${file} component ${on}`, text, on, SVELTE);
+	if (svelte) for (const on of [0, WORD.erase, WORD.errorRecovery]) json(`${file} component ${on}`, text, on | WORD.svelte);
 	const sources: [string, boolean][] = svelte ? [...text.matchAll(script_re)].map((m) => [m[2], /lang=["']?ts/.test(m[1] ?? '')]) : [[text, file.endsWith('.ts')]];
-	for (const [source, typescript] of sources) for (const erase of [0, WORD.erase]) json(file, source, (typescript ? WORD.typescript : 0) | erase, JS);
+	for (const [source, typescript] of sources) for (const erase of [0, WORD.erase]) json(file, source, (typescript ? WORD.typescript : 0) | erase);
 }
 {
 	let input = '';
-	for (const job of jobs) input += `${job.header} ${Buffer.byteLength(job.source, 'utf8')}\n${job.source}`;
+	for (const job of jobs) input += `${job.on} ${Buffer.byteLength(job.source, 'utf8')}\n${job.source}`;
 	const run = spawnSync(binary, ['--batch'], { input, maxBuffer: 1 << 30 });
 	if (run.status !== 0) throw new Error(`${binary}: ${run.stderr}`);
 	const lines = run.stdout.toString().split('\n');

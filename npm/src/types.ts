@@ -193,6 +193,6 @@ export interface Views {
 
 /** What parses: the addon or the WebAssembly module. */
 export interface Engine extends Views {
-	/** A source parsed whole by its option word as a language, 0 JavaScript, 1 CSS, 2 Svelte; nothing of it is kept. The answer is its words. */
-	readonly parse: (source: string, flags: number, language: number) => Uint32Array;
+	/** A source parsed whole as its option word says: a JavaScript module unless the word says CSS or Svelte; nothing of it is kept. The answer is its words. */
+	readonly parse: (source: string, word: number) => Uint32Array;
 }

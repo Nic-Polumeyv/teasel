@@ -8,7 +8,6 @@ use std::ffi::{CString, c_void};
 use std::ptr::null_mut;
 
 use node_api::*;
-use teasel::Options;
 use teasel::engine;
 use teasel::handed::{Allocation, Element, Raw};
 
@@ -46,11 +45,9 @@ fn source_text<'a>(env: Env, value: Value) -> Result<&'a str> {
 
 unsafe extern "C" fn parse(env: Env, info: CallbackInfo) -> Value {
 	guard(env, || {
-		let [source, flags, language] = args::<3>(env, info)?;
+		let [source, word] = args::<2>(env, info)?;
 		let source = source_text(env, source)?;
-		let options = Options(unsafe { napi_get_value_double(env, flags) }? as u32);
-		let entry = engine::entry(unsafe { napi_get_value_double(env, language) }?)?;
-		engine::parse(source, options, entry);
+		engine::parse(source, engine::options(unsafe { napi_get_value_double(env, word) }?)?);
 		view(env)
 	})
 }

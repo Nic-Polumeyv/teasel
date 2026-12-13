@@ -7,7 +7,6 @@ use crate::error::{Code, SyntaxError};
 use crate::interner::StrId;
 use crate::json::Json;
 use crate::layout::{Ty, tag};
-use crate::parser::Entry;
 use crate::positions::{Cursor, Positions};
 use crate::recipe::{ADDS, EXTRAS_ERASED, ExtraSlot, KINDS, Op, ROWS, Slot};
 use crate::scopes::Role;
@@ -18,11 +17,11 @@ use crate::scopes::Role;
 // a level (x86_64 release), 6.1 MB of the 8 MB a main thread has on Linux and macOS
 const MAX_WALK: u32 = 10_240;
 
-/// The whole source as `entry` reads it, as JSON.
-pub fn parse(source: &str, entry: Entry, options: Options) -> String {
+/// The whole source as `options` say it is, as JSON.
+pub fn parse(source: &str, options: Options) -> String {
 	let positions = Positions::new(source);
-	engine::read(source, options, entry, |ast, parsed, options, _| {
-		Writer::new(ast, source, &positions, options).answer(entry, parsed)
+	engine::read(source, options, |ast, parsed, options, _| {
+		Writer::new(ast, source, &positions, options).answer(parsed)
 	})
 }
 
@@ -65,8 +64,8 @@ impl<'a> Writer<'a> {
 	}
 
 	/// An answer as JSON: the root as `node`; a parse that failed has `node` null and its `error`.
-	pub(crate) fn answer(mut self, entry: Entry, parsed: Result<NodeId, SyntaxError>) -> String {
-		self.markup = matches!(entry, Entry::Svelte | Entry::StyleSheet);
+	pub(crate) fn answer(mut self, parsed: Result<NodeId, SyntaxError>) -> String {
+		self.markup = self.options.has(Options::SVELTE | Options::CSS);
 		self.json.object();
 		let written = parsed.and_then(|root| {
 			self.field("node", root);
@@ -85,7 +84,7 @@ impl<'a> Writer<'a> {
 				self.json.null();
 				self.error(&error);
 			}
-			Ok(()) => self.trailers(entry),
+			Ok(()) => self.trailers(),
 		}
 		self.json.end();
 		self.json.finish()
@@ -265,15 +264,15 @@ impl<'a> Writer<'a> {
 
 	/// What follows a root: every comment, what erasure kept, the scopes; a stylesheet lists its
 	/// comments itself and has no scopes.
-	fn trailers(&mut self, entry: Entry) {
-		if entry != Entry::StyleSheet {
+	fn trailers(&mut self) {
+		if !self.options.has(Options::CSS) {
 			self.key("comments");
 			self.comment_list(0..self.ast.comments.len() as u32);
 		}
 		if self.options.has(Options::ERASE) {
 			self.all_kept();
 		}
-		if entry != Entry::StyleSheet {
+		if !self.options.has(Options::CSS) {
 			self.all_scopes();
 		}
 	}

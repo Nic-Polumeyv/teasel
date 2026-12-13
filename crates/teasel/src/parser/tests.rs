@@ -16,7 +16,7 @@ unsafe impl std::alloc::GlobalAlloc for Counting {
 	}
 }
 
-use crate::{Code, Entry, Options, SyntaxError};
+use crate::{Code, Options, SyntaxError};
 
 /// The options of a TypeScript parse: these, read as TypeScript.
 pub(crate) fn typescript(options: Options) -> Options {
@@ -309,19 +309,15 @@ fn expression_ends_where_it_ends() {
 
 #[test]
 fn the_crate_entry_reads_a_stylesheet() {
-	let (_, parsed) = crate::parse("a { b: c }", Entry::StyleSheet, crate::Options::default(), None);
+	let (_, parsed) = crate::parse("a { b: c }", crate::Options(crate::Options::CSS), None);
 	assert!(parsed.is_ok());
 }
 
 #[test]
-fn a_language_is_one_of_its_numbers() {
-	assert_eq!(crate::engine::entry(1.0), Ok(Entry::StyleSheet));
-	assert_eq!(crate::engine::entry(2.0), Ok(Entry::Svelte));
-	for index in [3.0, -1.0, 1.5, f64::NAN] {
-		assert!(
-			crate::engine::entry(index).unwrap_err().contains(" is no language"),
-			"{index}"
-		);
+fn the_options_are_a_word_of_one_language() {
+	assert_eq!(crate::engine::options(260.0), Ok(Options(Options::CSS | Options::ERROR_RECOVERY)));
+	for word in [768.0, -1.0, 1.5, f64::NAN] {
+		assert!(crate::engine::options(word).unwrap_err().contains(" is no option word"), "{word}");
 	}
 }
 
@@ -333,14 +329,14 @@ fn the_session_writes_the_same_words_again() {
 	let source = "let x = /* a */ 1; function f(y) { return x + y; } // b";
 	let words = || crate::engine::words(|words| words.to_vec());
 	// a failed parse answers words too, flagged as such; its first one settles the error buffer
-	parse("a +", options, Entry::Program);
+	parse("a +", options);
 	let failed = words();
 	assert_eq!((failed[0], failed[1 + failed[0] as usize] >> 31), (0, 1));
-	parse(source, options, Entry::Program);
+	parse(source, options);
 	let first = words();
-	parse("a + b", options, Entry::Program);
-	parse("a +", options, Entry::Program);
-	parse(source, options, Entry::Program);
+	parse("a + b", options);
+	parse("a +", options);
+	parse(source, options);
 	let again = words();
 	// but for the first saying its buffers are new to the decoder
 	let what = 1 + first[0] as usize;
@@ -414,7 +410,7 @@ fn deep_trees() {
 		std::thread::Builder::new().stack_size(1 << 20).spawn(move || {
 			for recover in [0, Options::ERROR_RECOVERY] {
 				let options = Options(recover);
-				crate::engine::read(&source, options, Entry::Program, |ast, roots, _, _| {
+				crate::engine::read(&source, options, |ast, roots, _, _| {
 					assert!(roots.is_ok());
 					let scopes = ast.scopes.as_ref().unwrap();
 					let text = |r: &crate::scopes::Reference| &source[ast.node(r.node).start as usize..ast.node(r.node).end as usize];
@@ -432,11 +428,11 @@ fn deep_trees() {
 		.spawn(move || {
 			let sentence = Code::NestingDepth.sentence().unwrap();
 			let failed = format!(r#"{{"node":null,"error":{{"code":"js_parse_error","args":["{sentence}"],"pos":14,"end":14}}}}"#);
-			assert_eq!(crate::estree::parse(&source, Entry::Program, Options(0)), failed);
+			assert_eq!(crate::estree::parse(&source, Options(0)), failed);
 			// the facts of an erased wrapper whose child the count left out go on no other node
 			let cut = format!("x = ((v = w as any){}){};", ".b".repeat(5_000), ".b".repeat(5_235));
 			let bits = Options::TYPESCRIPT | Options::ERASE | Options::ERROR_RECOVERY;
-			let recovered = crate::estree::parse(&cut, Entry::Program, Options(bits));
+			let recovered = crate::estree::parse(&cut, Options(bits));
 			assert!(recovered.contains(r#""right":null}"#) && !recovered.contains(r#""writes":[1]"#));
 		})
 		.unwrap()
@@ -788,7 +784,7 @@ fn recovery_prefixes() {
 #[test]
 fn a_component_may_export_what_its_markup_declares() {
 	assert!(program("export { nope };", Options(0)).is_err());
-	let (_, root) = crate::parse("<script>export { nope };</script>", Entry::Svelte, Options::default(), None);
+	let (_, root) = crate::parse("<script>export { nope };</script>", Options(Options::SVELTE), None);
 	assert!(root.is_ok());
 }
 
@@ -881,18 +877,18 @@ fn phases() {
 	let (mut ast, root) = whole(&source, options);
 	crate::comments::attach(&mut ast, &source, root);
 	best("whole parse: positions, parse, comments, scopes, encode, finish", &mut || {
-		crate::engine::parse(&source, Options(0), Entry::Program);
+		crate::engine::parse(&source, Options(0));
 	});
 	let document = format!(
 		"<script>let items = [1,2,3];</script>\n{}",
 		"{#each items as item}<p class=\"row\" onclick={() => f(item)}>{item + 1}</p>{/each}\n".repeat(200)
 	);
 	best("svelte: 200 each blocks", &mut || {
-		crate::engine::parse(&document, Options(0), Entry::Svelte);
+		crate::engine::parse(&document, Options(Options::SVELTE));
 	});
 	best("Json write", &mut || {
 		let _ = Writer::new(&ast, &source, &positions, options)
-			.answer(Entry::Program, Ok(root));
+			.answer(Ok(root));
 	});
 	eprintln!(
 		"nodes {} lists {} strings {} comments {}",
@@ -1177,7 +1173,7 @@ fn sample(mut work: impl FnMut()) -> (Vec<Vec<usize>>, usize) {
 fn written(source: &str, piece: Piece, offset: u32, options: Options) -> String {
 	let positions = crate::positions::Positions::new(source);
 	let (ast, parsed) = read(piece, source, offset, options, if piece == Piece::Statement { "}" } else { "" });
-	crate::estree::Writer::new(&ast, source, &positions, options).answer(Entry::Program, parsed.map(|(roots, _)| roots[0]))
+	crate::estree::Writer::new(&ast, source, &positions, options).answer(parsed.map(|(roots, _)| roots[0]))
 }
 
 /// The `node` of an answer, `{"node":{...},...}`; none for a failed parse.
@@ -1268,18 +1264,18 @@ fn a_read_gives_what_the_program_gave() {
 
 #[test]
 fn a_component_marks_a_markup_expression_written_in_parentheses() {
-	let marks = |entry, src: &str| {
-		let json = crate::estree::parse(src, entry, Options(0));
+	let marks = |language, src: &str| {
+		let json = crate::estree::parse(src, Options(language));
 		assert!(!json.starts_with("{\"node\":null"), "{json}");
 		json.matches("\"parenthesized\":true").count()
 	};
-	assert_eq!(marks(Entry::Svelte, "{(a, b)}"), 1);
-	assert_eq!(marks(Entry::Svelte, "{((a))}"), 1);
-	assert_eq!(marks(Entry::Svelte, "{(a) => a}{a + b}{(a) + b}{f((a))}{[(a)]}"), 0);
-	assert_eq!(marks(Entry::Svelte, "<a b={(c, d)} bind:e={(f)}>{#if (g)}{/if}</a>"), 3);
-	assert_eq!(marks(Entry::Svelte, "<script>(a).b; (x, y); c; ((d));</script>"), 0);
-	assert_eq!(marks(Entry::Svelte, "<script lang=\"ts\"></script>{<T>(a)}{(<T>(a) => a)}"), 1);
-	assert_eq!(marks(Entry::Program, "(a).b; (x, y); c; ((d));"), 0);
+	assert_eq!(marks(Options::SVELTE, "{(a, b)}"), 1);
+	assert_eq!(marks(Options::SVELTE, "{((a))}"), 1);
+	assert_eq!(marks(Options::SVELTE, "{(a) => a}{a + b}{(a) + b}{f((a))}{[(a)]}"), 0);
+	assert_eq!(marks(Options::SVELTE, "<a b={(c, d)} bind:e={(f)}>{#if (g)}{/if}</a>"), 3);
+	assert_eq!(marks(Options::SVELTE, "<script>(a).b; (x, y); c; ((d));</script>"), 0);
+	assert_eq!(marks(Options::SVELTE, "<script lang=\"ts\"></script>{<T>(a)}{(<T>(a) => a)}"), 1);
+	assert_eq!(marks(0, "(a).b; (x, y); c; ((d));"), 0);
 }
 
 #[test]
@@ -1329,7 +1325,7 @@ fn alloc_probe() {
 #[ignore]
 fn markup_alloc_probe() {
 	let count = |src: &str| {
-		let parse = || crate::engine::parse(src, crate::Options(0), Entry::Svelte);
+		let parse = || crate::engine::parse(src, crate::Options(crate::Options::SVELTE));
 		parse();
 		let before = ALLOCATIONS.load(std::sync::atomic::Ordering::Relaxed);
 		parse();

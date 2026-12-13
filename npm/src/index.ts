@@ -30,13 +30,10 @@ export const children = own;
 /** The fields TypeScript may add to a node of any type, holding nodes: annotations, type parameters and arguments, what a class implements, decorators. */
 export { extras } from './children.ts';
 
-// the engine's numbers for what it reads
-const JAVASCRIPT = 0, CSS = 1, SVELTE = 2;
-
-function read<T>(text: string, word: number, language: number): Parsed<T> | Failed {
+function read<T>(text: string, word: number): Parsed<T> | Failed {
 	if (typeof text !== 'string') throw new TypeError('a parse takes a string');
 	try {
-		return decode(engine.parse(text, word, language), text, engine) as Parsed<T> | Failed;
+		return decode(engine.parse(text, word), text, engine) as Parsed<T> | Failed;
 	} catch (thrown) {
 		// a tree deeper than the caller's stack has room for overflowed the decoder, or the WebAssembly engine
 		if (!(thrown instanceof RangeError)) throw thrown;
@@ -81,15 +78,15 @@ export function parse(text: string, options: Options = {}): Parsed<Root> | Faile
 		if (value === true) word |= WORD[key];
 		else if (value !== false && value !== undefined) throw new TypeError(`${key} must be true or false, not ${JSON.stringify(value)}`);
 	}
-	return read(text, word, SVELTE);
+	return read(text, word | WORD.svelte);
 }
 
 /** JavaScript, the whole of `text` as a module: its `Program`. */
 export function parseModule(text: string): Omit<Parsed<Program>, 'roots' | 'typescript'> | Failed {
-	return read(text, 0, JAVASCRIPT);
+	return read(text, 0);
 }
 
 /** CSS, the whole of `text` as a stylesheet: a `StyleSheet` of rules and at-rules with its comments listed, without the attributes and `content` a style element's has. A stylesheet binds nothing. */
 export function parseCss(text: string): Pick<Parsed<Omit<StyleSheet, 'attributes' | 'content'>>, 'node' | 'locate'> | Failed {
-	return read(text, 0, CSS);
+	return read(text, WORD.css);
 }

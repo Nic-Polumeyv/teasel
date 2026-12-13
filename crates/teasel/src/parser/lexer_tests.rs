@@ -4,7 +4,7 @@ use super::{Arg, ESCAPED, Lexer, NEWLINE_BEFORE, Token};
 use crate::ast::{Ast, Comment, CommentKind, NodeId, NodeKind};
 use crate::interner::Interner;
 use crate::parser::tests::{Piece, read};
-use crate::{Entry, Options, SyntaxError};
+use crate::{Options, SyntaxError};
 
 fn lexer(src: &str) -> Lexer<'_> {
 	let mut lexer = Lexer::new(src, true);
@@ -559,7 +559,7 @@ fn every_keyword_reads_back() {
 #[test]
 fn a_list_is_read_as_its_tokens_decide() {
 	let read_as = |src: &str, options: Options| {
-		let (ast, parsed) = crate::parse(src, Entry::Program, options, None);
+		let (ast, parsed) = crate::parse(src, options, None);
 		let Ok(root) = parsed else { return "error" };
 		let NodeKind::Program { body, .. } = ast.node(root).kind else { panic!() };
 		let NodeKind::ExpressionStatement { expression, .. } = ast.node(ast.list(body)[0].unwrap()).kind else {

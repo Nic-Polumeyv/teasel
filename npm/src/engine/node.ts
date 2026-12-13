@@ -19,7 +19,7 @@ function bytes(text: string) {
 }
 
 export const engine: Engine = native === undefined ? compile() : {
-	parse: (source, flags, language) => (words = native.parse(bytes(source), flags, language) ?? words),
+	parse: (source, word) => (words = native.parse(bytes(source), word) ?? words),
 	layout: native.layout,
 	// the addon keeps one array of views a tree and sets what moved: asked only then
 	tree: (moved) => (moved || tree === undefined ? (tree = native.tree()!) : tree),

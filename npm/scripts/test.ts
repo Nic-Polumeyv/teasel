@@ -24,7 +24,7 @@ const js: (text: string) => Any = m.parseModule;
 // what the package asks of the engine for no one: a module in TypeScript, erased or recovered, by the engine's word
 const { decode, WORD } = await import('../src/decode.ts');
 const { engine } = await import('#engine');
-const raw = (text: string, word: number): Any => decode(engine.parse(text, word, 0), text, engine);
+const raw = (text: string, word: number): Any => decode(engine.parse(text, word), text, engine);
 // a parse that could not answer returned its error, which is what `says`
 const refused = (answer: Any, says: object | ((error: Any) => boolean)) => {
 	assert.deepEqual([Object.keys(answer), Object.keys(answer.error)], [['node', 'error'], ['code', 'args', 'pos', 'end']]);
@@ -275,10 +275,10 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 	const whole = JSON.stringify(parse(twice).node);
 	assert.equal(read(`{${twice.slice(11)}}`).node.fragment.nodes[0].expression.type, 'CallExpression');
 	assert.equal(JSON.stringify(parse(twice).node), whole);
-	for (const language of [3, -1, 1.5, NaN]) {
-		assert.throws(() => engine.parse('a;', 0, language), / is no language/);
+	for (const word of [WORD.css | WORD.svelte, -1, 1.5, NaN]) {
+		assert.throws(() => engine.parse('a;', word), / is no option word/);
 	}
-	if (name === 'native') assert.throws(() => (load() as Addon).parse(new Uint8Array([0xff]), 0, 0), /the source is not UTF-8/);
+	if (name === 'native') assert.throws(() => (load() as Addon).parse(new Uint8Array([0xff]), 0), /the source is not UTF-8/);
 	const wide = 'x;'.repeat(200000);
 	assert.equal(program(wide).body.length, 200000);
 	assert.equal(program('y;').body.length, 1);

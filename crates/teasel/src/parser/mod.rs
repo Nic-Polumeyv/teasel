@@ -26,7 +26,8 @@ pub(crate) type Result<T, E = Box<SyntaxError>> = std::result::Result<T, E>;
 
 pub(crate) use parse::MAX_DEPTH;
 
-/// The switches of a parse as one word, a bit each; npm/src/decode.ts names the same bits.
+/// What a parse is asked: its switches and what its source is, one word, a bit each;
+/// npm/src/decode.ts names the same bits.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Options(pub u32);
 
@@ -40,6 +41,10 @@ impl Options {
 	/// made is skipped to the next stop token or unmatched closer, an empty `Identifier`
 	/// standing for it.
 	pub const ERROR_RECOVERY: u32 = 4;
+	/// The source is a CSS stylesheet.
+	pub const CSS: u32 = 1 << 8;
+	/// The source is a Svelte component; a JavaScript module with neither.
+	pub const SVELTE: u32 = 1 << 9;
 
 	/// Whether any of `bits` is on.
 	pub const fn has(self, bits: u32) -> bool {
@@ -53,21 +58,9 @@ impl Options {
 	}
 }
 
-/// What a whole source is.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Entry {
-	/// A JavaScript module, in TypeScript when the options say so.
-	#[default]
-	Program,
-	/// A CSS stylesheet.
-	StyleSheet,
-	/// A Svelte component.
-	Svelte,
-}
-
-/// Parses the whole of `src` as `entry` says it is, into `reused` when there is one: the tree of an
+/// Parses the whole of `src` as `options` say it is, into `reused` when there is one: the tree of an
 /// earlier parse, emptied, its room kept. Returns the tree and its root.
-pub fn parse(src: &str, entry: Entry, options: Options, reused: Option<Box<Ast>>) -> (Box<Ast>, Result<NodeId>) {
+pub fn parse(src: &str, options: Options, reused: Option<Box<Ast>>) -> (Box<Ast>, Result<NodeId>) {
 	let mut ast = match reused {
 		Some(mut ast) => {
 			ast.clear();
@@ -75,15 +68,15 @@ pub fn parse(src: &str, entry: Entry, options: Options, reused: Option<Box<Ast>>
 		}
 		None => Box::new(Ast::sized(src.len())),
 	};
-	let root = match entry {
-		Entry::StyleSheet => crate::svelte::parse_stylesheet(src, &mut ast),
-		Entry::Svelte => crate::svelte::parse_component(src, options, &mut ast),
-		Entry::Program => {
-			let mut reader = reader::Reader::open(src, options, &mut ast);
-			let program = reader.program(0, src.len() as u32, false);
-			reader.close();
-			program
-		}
+	let root = if options.has(Options::CSS) {
+		crate::svelte::parse_stylesheet(src, &mut ast)
+	} else if options.has(Options::SVELTE) {
+		crate::svelte::parse_component(src, options, &mut ast)
+	} else {
+		let mut reader = reader::Reader::open(src, options, &mut ast);
+		let program = reader.program(0, src.len() as u32, false);
+		reader.close();
+		program
 	};
 	(ast, root)
 }

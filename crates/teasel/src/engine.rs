@@ -7,7 +7,6 @@ use crate::interner::StrId;
 use crate::comments::attach;
 use crate::handed::Raw;
 use crate::layout::{Field, Ty};
-use crate::parser::Entry;
 use crate::positions::{Cursor, Positions};
 use crate::recipe::{Op, Rest, Slot};
 use crate::scopes;
@@ -332,11 +331,11 @@ const fn ty(ty: Ty) -> &'static str {
 	}
 }
 
-/// The whole source as `entry` reads it: a program, a stylesheet or a Svelte component. Its words
-/// at `words`.
-pub fn parse(source: &str, options: Options, entry: Entry) {
+/// The whole source as `options` say it is: a program, a stylesheet or a Svelte component. Its
+/// words at `words`.
+pub fn parse(source: &str, options: Options) {
 	let positions = Positions::new(source);
-	read(source, options, entry, |ast, parsed, options, words| {
+	read(source, options, |ast, parsed, options, words| {
 		let failed = parsed.is_err();
 		prepare(ast, &positions, options, failed);
 		// the root by number, 0 for a failed parse, the options the answer was read with,
@@ -401,14 +400,15 @@ pub fn tree(f: &mut dyn FnMut(Option<&mut dyn Raw>)) -> bool {
 	})
 }
 
-/// The language of a number: 0 JavaScript, 1 CSS, 2 Svelte.
-pub fn entry(index: f64) -> Result<Entry, String> {
-	match index {
-		0.0 => Ok(Entry::Program),
-		1.0 => Ok(Entry::StyleSheet),
-		2.0 => Ok(Entry::Svelte),
-		_ => Err(format!("{index} is no language")),
+/// The options of the number a bridge was called with; none of a number that is not a word of
+/// bits or says two languages.
+pub fn options(word: f64) -> Result<Options, String> {
+	let options = Options(word as u32);
+	let both = Options::CSS | Options::SVELTE;
+	if f64::from(options.0) != word || options.0 & both == both {
+		return Err(format!("{word} is no option word"));
 	}
+	Ok(options)
 }
 
 /// On the answer's word beside the options as they ended up, a component's script tags telling
@@ -421,10 +421,9 @@ const FAILED: u32 = 1 << 31;
 pub(crate) fn read<R>(
 	source: &str,
 	options: Options,
-	entry: Entry,
 	finish: impl FnOnce(&mut Ast, Result<NodeId, SyntaxError>, Options, &mut Words) -> R,
 ) -> R {
-	let typescript = options.has(Options::TYPESCRIPT) || entry == Entry::Svelte && svelte::typescript(source);
+	let typescript = options.has(Options::TYPESCRIPT) || options.has(Options::SVELTE) && svelte::typescript(source);
 	let options = if typescript {
 		options.with(Options::TYPESCRIPT)
 	} else {
@@ -432,10 +431,10 @@ pub(crate) fn read<R>(
 	};
 	SESSION.with(|session| {
 		let session = &mut *session.borrow_mut();
-		let (mut ast, parsed) = crate::parser::parse(source, entry, options, session.tree.take());
+		let (mut ast, parsed) = crate::parser::parse(source, options, session.tree.take());
 		let mut parsed = parsed.map_err(|error| *error);
 		if let Ok(root) = parsed
-			&& entry != Entry::StyleSheet
+			&& !options.has(Options::CSS)
 		{
 			attach(&mut ast, source, root);
 			scopes::analyze(&mut ast, root);

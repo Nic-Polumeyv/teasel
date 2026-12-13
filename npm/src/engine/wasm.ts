@@ -7,7 +7,7 @@ const utf8 = new TextDecoder();
 interface Exports {
 	readonly memory: WebAssembly.Memory;
 	alloc(len: number): number;
-	parse(ptr: number, len: number, capacity: number, flags: number, language: number): number;
+	parse(ptr: number, len: number, capacity: number, word: number): number;
 	words_ptr(): number;
 	words_len(): number;
 	text_ptr(): number;
@@ -88,12 +88,12 @@ const words = () => new Uint32Array(wasm.memory.buffer, wasm.words_ptr(), wasm.w
 let held: { buffer: ArrayBuffer; at: Uint32Array; views: Tree[number][] } | undefined;
 
 const engine: Engine = {
-	parse(source, flags, language) {
+	parse(source, word) {
 		// a memory never shrinks, so one a huge source grew past 256 MiB goes with its instance, which costs 0.9 ms to replace
 		if (wasm.memory.buffer.byteLength > 1 << 28) {
 			wasm = new WebAssembly.Instance(module, {}).exports as unknown as Exports;
 		}
-		if (guarded(() => wasm.parse(...bytes(source), flags, language)) !== 0) throw new Error(text());
+		if (guarded(() => wasm.parse(...bytes(source), word)) !== 0) throw new Error(text());
 		return words();
 	},
 	layout() {

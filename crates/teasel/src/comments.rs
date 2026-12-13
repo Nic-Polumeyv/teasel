@@ -279,7 +279,7 @@ enum Place {
 mod tests {
 	use crate::ast::{Ast, NodeId};
 	use crate::parser::tests::{Piece, read};
-	use crate::{Entry, Options};
+	use crate::Options;
 
 	/// Every node with comments, in source order: `Kind leading=[..] trailing=[..]`.
 	fn attached(ast: &Ast, src: &str) -> Vec<String> {
@@ -392,7 +392,7 @@ mod tests {
 	fn an_async_rest_takes_the_comment_after_its_annotation() {
 		let src = "async (...a: T[] /* c */) => {}";
 		let options = Options(Options::TYPESCRIPT);
-		let (mut ast, parsed) = crate::parse(src, Entry::Program, options, None);
+		let (mut ast, parsed) = crate::parse(src, options, None);
 		super::attach(&mut ast, src, parsed.unwrap());
 		assert_eq!(attached(&ast, src), [r#"RestElement leading=[] trailing=[" c "]"#]);
 	}

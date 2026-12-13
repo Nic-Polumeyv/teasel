@@ -1,6 +1,5 @@
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
-use teasel::Options;
 
 thread_local! {
 	static TEXT: RefCell<Cow<'static, str>> = const { RefCell::new(Cow::Borrowed("")) };
@@ -22,16 +21,15 @@ pub extern "C" fn alloc(len: u32) -> *mut u8 {
 }
 
 /// # Safety
-/// `ptr` is `capacity` bytes from `alloc`, `len` of them the source, taken over here. `flags` is
-/// the option word and `language` the engine's number for one. 0: words at `words_ptr`; 1: what
+/// `ptr` is `capacity` bytes from `alloc`, `len` of them the source, taken over here. `word` is
+/// the options as a number. 0: words at `words_ptr`; 1: what
 /// is wrong with the call at `text_ptr`, for JavaScript to throw.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn parse(ptr: *mut u8, len: u32, capacity: u32, flags: u32, language: f64) -> u32 {
+pub unsafe extern "C" fn parse(ptr: *mut u8, len: u32, capacity: u32, word: f64) -> u32 {
 	let source = unsafe { Vec::from_raw_parts(ptr, len as usize, capacity as usize) };
 	let source = std::str::from_utf8(&source).map_err(|_| "the source is not UTF-8".to_string());
 	let parsed = source.and_then(|source| {
-		let entry = teasel::engine::entry(language)?;
-		teasel::engine::parse(source, Options(flags), entry);
+		teasel::engine::parse(source, teasel::engine::options(word)?);
 		Ok(())
 	});
 	match parsed {
