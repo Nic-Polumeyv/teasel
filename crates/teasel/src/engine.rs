@@ -382,7 +382,8 @@ pub fn reset_session() {
 }
 
 /// The words of the last answer read in place on this thread, where they were written.
-pub fn words<R>(f: impl FnOnce(&mut Words) -> R) -> R {
+#[cfg(test)]
+pub(crate) fn words<R>(f: impl FnOnce(&mut Words) -> R) -> R {
 	SESSION.with(|session| f(&mut session.borrow_mut().words))
 }
 

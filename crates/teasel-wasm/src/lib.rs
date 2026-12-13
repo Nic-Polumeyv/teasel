@@ -1,10 +1,13 @@
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 
+/// Three words a buffer: the tree's, then the words'.
+const VIEWS_WORDS: usize = 3 * (teasel::ast::VIEWS.len() + 1);
+
 thread_local! {
 	static TEXT: RefCell<Cow<'static, str>> = const { RefCell::new(Cow::Borrowed("")) };
 	/// Each of the answer's buffers by its address, room in bytes and element size, zero for a table no parse filled: the tree's, then the words'.
-	static VIEWS: Cell<[u32; 93]> = const { Cell::new([0; 93]) };
+	static VIEWS: Cell<[u32; VIEWS_WORDS]> = const { Cell::new([0; VIEWS_WORDS]) };
 	/// Where the last answer's buffers sat.
 	static SAT: Cell<u64> = const { Cell::new(0) };
 }
@@ -54,7 +57,7 @@ pub extern "C" fn text_len() -> u32 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn views() -> *const u32 {
-	let mut out = [0u32; 93];
+	let mut out = [0u32; VIEWS_WORDS];
 	let mut at = 0;
 	teasel::engine::views(&mut |buffer| {
 		if let Some(buffer) = buffer {

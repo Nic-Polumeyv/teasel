@@ -140,10 +140,10 @@ With `errorRecovery` the parse reads on past an error: the tree holds what could
 The crate has no dependencies.
 
 ```rust
-use teasel::{Entry, Options};
+use teasel::Options;
 
-let (ast, parsed) = teasel::parse(source, Entry::Svelte, Options::default(), None);
-let json = teasel::estree::parse(source, Entry::Svelte, Options::default());
+let (ast, parsed) = teasel::parse(source, Options(Options::SVELTE), None);
+let json = teasel::estree::parse(source, Options(Options::SVELTE));
 ```
 
 ```
@@ -152,7 +152,7 @@ teasel --typescript file.ts
 teasel --stylesheet style.css
 ```
 
-The binary prints the answer as JSON. `teasel --batch` reads jobs from stdin, each a header line `LANGUAGE FLAGS LENGTH` (0 JavaScript, 1 CSS, 2 Svelte) followed by the source.
+The binary prints the answer as JSON. `teasel --batch` reads jobs from stdin, each a header line `FLAGS LENGTH` followed by the source: the flags are the options as one number, 256 for a stylesheet and 512 for a component.
 
 ## Build and test
 

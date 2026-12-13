@@ -215,7 +215,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			in_type: false,
 			modifiers_ok: false,
 			options,
-			walker: false,
 			recover: false,
 			speculating: 0,
 			track: false,
@@ -327,8 +326,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		let whole = self.src;
 		self.narrow(&whole[..end as usize]);
 		self.begin(start, "", self.options.has(Options::ERROR_RECOVERY));
-		self.walker = script;
-		let program = match self.program_from(start) {
+		let program = match self.program_from(start, script) {
 			Some(program) => Ok(program),
 			None => self.failure(),
 		};

@@ -50,18 +50,11 @@ unsafe extern "C" fn parse(env: Env, info: CallbackInfo) -> Value {
 		let source = source_text(env, source)?;
 		let sits = engine::parse(source, engine::options(unsafe { napi_get_value_double(env, word) }?)?);
 		let (_, kept, sat) = VIEW.get();
-		let moved = if sits == sat && !kept.is_null() {
-			null_mut()
+		if sits == sat && !kept.is_null() {
+			Ok(null_mut())
 		} else {
-			views(env, kept, sits)?
-		};
-		// past 256 KB, words four times too big are left to their view
-		engine::words(|words| {
-			if words.capacity() > 1 << 16 && words.capacity() > 4 * words.len() {
-				words.renew(2 * words.len());
-			}
-		});
-		Ok(moved)
+			views(env, kept, sits)
+		}
 	})
 }
 

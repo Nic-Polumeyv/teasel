@@ -127,9 +127,6 @@ impl<T: Copy> Handed<T> {
 		*self = next;
 	}
 
-	pub fn renew(&mut self, cap: usize) {
-		*self = Self::with_capacity(cap.max(self.least), self.least);
-	}
 }
 
 impl<T: Copy> Default for Handed<T> {

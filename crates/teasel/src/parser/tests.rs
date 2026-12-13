@@ -331,20 +331,13 @@ fn the_session_writes_the_same_words_again() {
 	// a failed parse answers words too, flagged as such; its first one settles the error buffer
 	parse("a +", options);
 	let failed = words();
-	assert_eq!((failed[0], failed[1 + failed[0] as usize] >> 31), (0, 1));
+	assert_eq!((failed[0], failed[1] >> 31), (0, 1));
 	parse(source, options);
 	let first = words();
 	parse("a + b", options);
 	parse("a +", options);
 	parse(source, options);
-	let again = words();
-	// but for the first saying its buffers are new to the decoder
-	let what = 1 + first[0] as usize;
-	assert_eq!(first[what] & !1, again[what] & !1);
-	assert_eq!(
-		(&first[..what], &first[what + 1..]),
-		(&again[..what], &again[what + 1..])
-	);
+	assert_eq!(first, words());
 }
 
 #[test]
