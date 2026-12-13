@@ -1,8 +1,7 @@
 use crate::ast::{CommentRow, Span};
 use crate::handed::Handed;
 
-/// Maps byte offsets to UTF-16 offsets, the positions JavaScript counts, and UTF-16 offsets back
-/// to bytes.
+/// Maps byte offsets to UTF-16 offsets, the positions JavaScript counts.
 pub(crate) struct Positions {
 	/// After each non-ASCII character: its end byte offset and the bytes-minus-code-units gap so far.
 	gaps: Vec<(u32, u32)>,

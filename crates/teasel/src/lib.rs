@@ -1,19 +1,19 @@
 //! A Svelte, JavaScript and TypeScript parser in Rust.
 
 pub mod ast;
-pub mod comments;
+pub(crate) mod comments;
 pub mod engine;
-pub mod error;
+pub(crate) mod error;
 pub mod estree;
 pub mod handed;
 pub(crate) mod svelte;
-pub mod interner;
+pub(crate) mod interner;
 pub(crate) mod json;
-pub mod layout;
-pub mod parser;
+pub(crate) mod layout;
+pub(crate) mod parser;
 pub(crate) mod positions;
-pub mod recipe;
-pub mod scopes;
+pub(crate) mod recipe;
+pub(crate) mod scopes;
 
 pub use error::{Code, SyntaxError};
 pub use interner::{Interner, StrId};

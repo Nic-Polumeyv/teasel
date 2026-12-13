@@ -84,9 +84,9 @@ impl BindingKind {
 	}
 }
 
-pub type ScopeId = u32;
-pub type BindingId = u32;
-pub type ReferenceId = u32;
+pub(crate) type ScopeId = u32;
+pub(crate) type BindingId = u32;
+pub(crate) type ReferenceId = u32;
 
 crate::layout::record! {
 	#[derive(Clone, Copy, Debug)]
@@ -417,7 +417,7 @@ impl Scopes {
 
 /// What a node is visited as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Mode {
+pub(crate) enum Mode {
 	Expression,
 	/// A pattern that declares bindings of this kind.
 	Declare(BindingKind),
@@ -491,7 +491,7 @@ fn analyze_with(ast: &mut Ast, kind: ScopeKind, root: Option<NodeId>, f: impl Fn
 }
 
 /// Analyzes an answer: a component from its root, a program in a scope of its own.
-pub fn analyze(ast: &mut Ast, roots: List) {
+pub(crate) fn analyze(ast: &mut Ast, roots: List) {
 	let root = ast.list(roots).first().copied().flatten();
 	if ast.node(root.unwrap()).kind.is_svelte() {
 		return analyze_with(ast, ScopeKind::Module, root, |b| {
@@ -504,7 +504,7 @@ pub fn analyze(ast: &mut Ast, roots: List) {
 	analyze_with(ast, ScopeKind::Module, root, |b| b.statements(body));
 }
 
-pub struct Binder<'a> {
+pub(crate) struct Binder<'a> {
 	ast: &'a Ast,
 	out: Scopes,
 	envs: Vec<Env>,
@@ -596,10 +596,6 @@ impl<'a> Binder<'a> {
 		}
 	}
 
-	pub fn ast(&self) -> &'a Ast {
-		self.ast
-	}
-
 	fn kind(&self, id: NodeId) -> NodeKind {
 		self.ast.node(id).kind
 	}
@@ -612,7 +608,7 @@ impl<'a> Binder<'a> {
 		self.envs[self.env() as usize].scope
 	}
 
-	pub fn enter(&mut self, kind: ScopeKind, node: Option<NodeId>, arrow: bool) {
+	pub(crate) fn enter(&mut self, kind: ScopeKind, node: Option<NodeId>, arrow: bool) {
 		let parent = self.open.last().map(|&env| self.envs[env as usize].scope);
 		let function_depth =
 			parent.map_or(0, |p| self.out.scopes[p as usize].function_depth) + u32::from(kind == ScopeKind::Function);
@@ -676,7 +672,7 @@ impl<'a> Binder<'a> {
 
 	/// Opens the scope a binding owns, or reopens it when the binding declared one before, as
 	/// the blocks of one namespace share what they export.
-	pub fn enter_owned(&mut self, kind: ScopeKind, node: NodeId, binding: Option<BindingId>) {
+	pub(crate) fn enter_owned(&mut self, kind: ScopeKind, node: NodeId, binding: Option<BindingId>) {
 		if let Some(&shared) = binding.and_then(|b| self.owned.get(&b)) {
 			self.out.of_node.insert(node, self.envs[shared as usize].scope);
 			self.open.push(shared);
@@ -694,7 +690,7 @@ impl<'a> Binder<'a> {
 	}
 
 	/// The binding an identifier declares, once declared.
-	pub fn declared_by(&self, node: NodeId) -> Option<BindingId> {
+	pub(crate) fn declared_by(&self, node: NodeId) -> Option<BindingId> {
 		match self.out.of_identifier.get(node)? {
 			Role::Declares(binding) => Some(binding),
 			Role::Reference(reference) => {
@@ -705,7 +701,7 @@ impl<'a> Binder<'a> {
 	}
 
 	/// Leaves the scope: its environments close, the one that opened it last.
-	pub fn exit(&mut self) {
+	pub(crate) fn exit(&mut self) {
 		while let Some(env) = self.open.pop() {
 			if self.envs[env as usize].opens {
 				if self.envs[env as usize].parameters && !self.envs[env as usize].arrow {
@@ -846,7 +842,7 @@ impl<'a> Binder<'a> {
 
 	/// Declares `node`, an identifier, as `declaration` does: in the current scope, or for `var` in
 	/// the nearest scope that holds it. A name declared twice keeps its first binding.
-	pub fn declare_by(&mut self, node: NodeId, kind: BindingKind, declaration: NodeId) {
+	pub(crate) fn declare_by(&mut self, node: NodeId, kind: BindingKind, declaration: NodeId) {
 		let outer = self.declaring.replace(declaration);
 		self.declare(node, kind);
 		self.declaring = outer;
@@ -947,7 +943,7 @@ impl<'a> Binder<'a> {
 		self.declared(node, id, kind, true);
 	}
 
-	pub fn reference(&mut self, node: NodeId, write: bool, mutate: bool) {
+	pub(crate) fn reference(&mut self, node: NodeId, write: bool, mutate: bool) {
 		if let NodeKind::Identifier { name } = self.kind(node)
 			&& self.ast.str(name).is_empty()
 		{
@@ -975,7 +971,7 @@ impl<'a> Binder<'a> {
 		self.out.of_identifier.insert(node, Role::Reference(id));
 	}
 
-	pub fn statements(&mut self, list: List) {
+	pub(crate) fn statements(&mut self, list: List) {
 		self.list(list, Mode::Expression);
 	}
 
@@ -1123,7 +1119,7 @@ impl<'a> Binder<'a> {
 		)
 	}
 
-	pub fn visit(&mut self, id: NodeId, mode: Mode) {
+	pub(crate) fn visit(&mut self, id: NodeId, mode: Mode) {
 		self.visit_with(id, mode, true);
 	}
 

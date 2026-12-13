@@ -49,7 +49,7 @@ pub(crate) fn tag(base: *const u8) -> usize {
 }
 
 /// What a field's type is on the wire.
-pub trait Described {
+pub(crate) trait Described {
 	const TY: Ty;
 }
 
@@ -209,24 +209,24 @@ macro_rules! kinds {
 pub(crate) use kinds;
 
 /// How a place holds a node: the low two bits of each entry `held` gives.
-pub mod holds {
-	pub const NODE: u32 = 0;
-	pub const OPT_NODE: u32 = 1;
-	pub const LIST: u32 = 2;
-	pub const OPT_LIST: u32 = 3;
+pub(crate) mod holds {
+	pub(crate) const NODE: u32 = 0;
+	pub(crate) const OPT_NODE: u32 = 1;
+	pub(crate) const LIST: u32 = 2;
+	pub(crate) const OPT_LIST: u32 = 3;
 }
 
 /// The places of `fields` that hold nodes, a record's inside them among them: each its byte
 /// offset times four, plus how it holds them, one of `holds`. What a walk of the tree reads,
 /// without the names the fields carry.
-pub const fn held<const N: usize>(fields: &[Field]) -> [u32; N] {
+pub(crate) const fn held<const N: usize>(fields: &[Field]) -> [u32; N] {
 	let mut out = [0; N];
 	place(fields, 0, &mut out, 0);
 	out
 }
 
 /// How many places of `fields` hold nodes.
-pub const fn holding(fields: &[Field]) -> usize {
+pub(crate) const fn holding(fields: &[Field]) -> usize {
 	place(fields, 0, &mut [], 0)
 }
 
@@ -260,14 +260,14 @@ const fn place(fields: &[Field], base: usize, out: &mut [u32], mut n: usize) -> 
 /// How the compiler spells a missing optional: the byte of a missing enum, and for a
 /// list or a string id, which word of the field is the tag and what it holds when missing; the
 /// value's words follow in their order around it.
-pub struct Missing {
+pub(crate) struct Missing {
 	pub r#enum: u8,
 	pub list: Tagged,
 	pub str: Tagged,
 	pub int: Tagged,
 }
 
-pub struct Tagged {
+pub(crate) struct Tagged {
 	pub tag: usize,
 	pub missing: u32,
 }
@@ -302,7 +302,7 @@ const fn contains(values: &[u32], word: u32) -> bool {
 	i < values.len()
 }
 
-pub const fn missing() -> Missing {
+pub(crate) const fn missing() -> Missing {
 	unsafe {
 		Missing {
 			r#enum: std::mem::transmute::<Option<crate::ast::PropertyKind>, u8>(None),

@@ -14,14 +14,14 @@ use crate::parser::scan::{is_new_line, is_space};
 // each attachment growing buffers of its own took 0.7% more instructions of a parse with comments
 // and scopes (sheer-ui's TypeScript)
 #[derive(Debug, Default)]
-pub struct Spare {
+pub(crate) struct Spare {
 	scratch: Vec<NodeId>,
 	steps: Vec<Step>,
 }
 
 /// Attaches the comments to the trees under `roots`, in order, replacing any earlier attachment;
 /// what is left trails the last one.
-pub fn attach(ast: &mut Ast, source: &str, roots: List) {
+pub(crate) fn attach(ast: &mut Ast, source: &str, roots: List) {
 	let mut attached = std::mem::take(&mut ast.attached);
 	attached.clear();
 	let Some(last) = ast.list(roots).last().copied().flatten() else {

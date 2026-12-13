@@ -144,13 +144,13 @@ use scan::{CLASS, DIGIT, ID_CONTINUE, ID_START, NEWLINE, REGEXP, SPACE, find, is
 use unicode::{is_id_continue, is_id_start};
 
 /// A line break stands between the token before and this one.
-pub const NEWLINE_BEFORE: u8 = 1;
+pub(crate) const NEWLINE_BEFORE: u8 = 1;
 /// A word written with a unicode escape, or a string or template chunk whose value is not its
 /// source text: whoever builds the node decodes it.
-pub const ESCAPED: u8 = 2;
+pub(crate) const ESCAPED: u8 = 2;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Token {
+pub(crate) struct Token {
 	pub start: u32,
 	pub end: u32,
 	pub kind: Kind,
@@ -160,7 +160,7 @@ pub struct Token {
 #[rustfmt::skip]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
-pub enum Kind {
+pub(crate) enum Kind {
 	Eof, Ident, PrivateName, Number, BigInt, String, RegExp,
 	/// A whole template, a head up to its first `${`, a middle from `}` to `${`, a tail from `}`.
 	Template, TemplateHead, TemplateMiddle, TemplateTail,
@@ -176,16 +176,16 @@ pub enum Kind {
 }
 
 impl Kind {
-	pub fn is_keyword(self) -> bool {
+	pub(crate) fn is_keyword(self) -> bool {
 		(Kind::Break as u8..=Kind::With as u8).contains(&(self as u8))
 	}
 }
 
-pub use crate::error::Code;
+pub(crate) use crate::error::Code;
 
 /// What an error is about, kept until the tree's strings can hold it.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Arg {
+pub(crate) enum Arg {
 	None,
 	Char(char),
 	Radix(u32),
@@ -193,14 +193,14 @@ pub enum Arg {
 
 /// The first error of the lexer: the input ends there.
 #[derive(Clone, Copy, Debug)]
-pub struct LexError {
+pub(crate) struct LexError {
 	pub code: Code,
 	pub pos: u32,
 	pub arg: Arg,
 }
 
 /// The token is a template the text ends inside: an error once it is read as one.
-pub const BROKEN: u8 = 4;
+pub(crate) const BROKEN: u8 = 4;
 
 /// Under recovery, no token: the one that did not lex was skipped, the cursor after it.
 const SKIPPED: u8 = 8;
@@ -208,7 +208,7 @@ const SKIPPED: u8 = 8;
 /// Asked of `rest` while tokens that do not lex are skipped: the next skip is the caller's.
 const SKIPPING: u8 = 16;
 
-pub use crate::ast::{Comment, CommentKind};
+pub(crate) use crate::ast::{Comment, CommentKind};
 
 // what a token's first byte starts
 #[derive(Clone, Copy)]
@@ -298,7 +298,7 @@ const fn singles() -> [Kind; 256] {
 	table
 }
 
-pub struct Lexer<'a> {
+pub(crate) struct Lexer<'a> {
 	src: &'a str,
 	pos: usize,
 	/// The first error and where; the input ends there, so every later token is `Eof`.
@@ -316,7 +316,7 @@ pub struct Lexer<'a> {
 }
 
 impl<'a> Lexer<'a> {
-	pub fn new(src: &'a str, keep_comments: bool) -> Self {
+	pub(crate) fn new(src: &'a str, keep_comments: bool) -> Self {
 		let mut lexer = Lexer {
 			src,
 			pos: 0,
@@ -334,7 +334,7 @@ impl<'a> Lexer<'a> {
 
 	/// A lexer at `pos` of a text, with the comments read so far: a hashbang is one only where
 	/// the text starts.
-	pub fn at(src: &'a str, pos: usize, comments: Vec<Comment>) -> Self {
+	pub(crate) fn at(src: &'a str, pos: usize, comments: Vec<Comment>) -> Self {
 		let mut lexer = Lexer {
 			src,
 			pos,
@@ -358,19 +358,19 @@ impl<'a> Lexer<'a> {
 		}
 	}
 
-	pub fn pos(&self) -> usize {
+	pub(crate) fn pos(&self) -> usize {
 		self.pos
 	}
 
 	/// The input ended where it stands: every later token is `Eof`.
-	pub fn end(&mut self) -> Token {
+	pub(crate) fn end(&mut self) -> Token {
 		let end = self.src.len();
 		self.pos = end;
 		token(end, end, Kind::Eof, 0)
 	}
 
 	/// The cursor moved to `pos`, with nothing read: one lexer reads every expression of a text.
-	pub fn set_pos(&mut self, pos: usize) {
+	pub(crate) fn set_pos(&mut self, pos: usize) {
 		self.pos = pos;
 		self.error = None;
 		self.escaped_keyword = None;
@@ -378,18 +378,18 @@ impl<'a> Lexer<'a> {
 
 	/// The cursor back at `pos`, where it stood before. An error met since stays: the same
 	/// text is read again, or the look ahead was the first to read it.
-	pub fn rewind(&mut self, pos: usize) {
+	pub(crate) fn rewind(&mut self, pos: usize) {
 		self.pos = pos;
 	}
 
 	/// The byte the next token starts with, past spaces and comments, nothing read.
-	pub fn peek_byte(&self) -> Option<u8> {
+	pub(crate) fn peek_byte(&self) -> Option<u8> {
 		self.peek().map(|(b, _)| b)
 	}
 
 	/// After a `let`, whether what follows makes it a declaration: a bracket, or a name other
 	/// than `in` and `instanceof`; `nested` where only `let [` is told apart from a name.
-	pub fn declares_after_let(&self, nested: bool) -> bool {
+	pub(crate) fn declares_after_let(&self, nested: bool) -> bool {
 		let Some((b, pos)) = self.peek() else { return false };
 		if b == b'[' || b == b'\\' {
 			return true;
@@ -463,7 +463,7 @@ impl<'a> Lexer<'a> {
 	// spaces and line breaks, then a word or a one-byte punctuator: four tokens in five, read here
 	// so the caller's loop holds them without a call; the rest is `rest`
 	#[inline(always)]
-	pub fn next(&mut self, regex: bool) -> Token {
+	pub(crate) fn next(&mut self, regex: bool) -> Token {
 		let bytes = self.src.as_bytes();
 		let mut pos = self.pos;
 		let mut flags = 0u8;
@@ -685,12 +685,12 @@ impl<'a> Lexer<'a> {
 
 	/// The `/` or `/=` token read again as a regular expression: for a caller that asks for
 	/// tokens without saying what a `/` is.
-	pub fn regex(&mut self, slash: Token) -> Token {
+	pub(crate) fn regex(&mut self, slash: Token) -> Token {
 		self.regex_at(slash.start as usize, slash.flags, true)
 	}
 
 	/// The `<` or `>` a longer token starts with, alone: in a type, `>>` closes two lists.
-	pub fn angle(&mut self, token: Token) -> Token {
+	pub(crate) fn angle(&mut self, token: Token) -> Token {
 		let start = token.start as usize;
 		let kind = if self.src.as_bytes()[start] == b'<' { Kind::Lt } else { Kind::Gt };
 		self.pos = start + 1;
@@ -698,7 +698,7 @@ impl<'a> Lexer<'a> {
 	}
 
 	/// The `}` that ends a template's expression, read again as the template's next chunk.
-	pub fn template_continue(&mut self, brace: Token) -> Token {
+	pub(crate) fn template_continue(&mut self, brace: Token) -> Token {
 		let start = brace.start as usize;
 		self.template(start, start + 1, Kind::TemplateTail, Kind::TemplateMiddle, brace.flags)
 	}
@@ -711,7 +711,7 @@ impl<'a> Lexer<'a> {
 
 	/// Whether the next `count` tokens lex, read strictly and put back: under recovery a look
 	/// ahead that meets an error says nothing.
-	pub fn lexes_ahead(&mut self, count: u32) -> bool {
+	pub(crate) fn lexes_ahead(&mut self, count: u32) -> bool {
 		let (pos, comments, recover, escaped) = (self.pos, self.comments.len(), self.recover, self.escaped_keyword);
 		self.recover = false;
 		let mut clean = true;
