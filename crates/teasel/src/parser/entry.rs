@@ -82,6 +82,15 @@ pub(crate) fn walker_entry<const TS: bool>(
 		let mut parser = Parser::<TS>::open(src, at, options, stop, ast, &mut scratch);
 		parser.walker = true;
 		let roots = parser.read_roots(entry);
+		// marking every node written in parentheses sent each to the decoder's interpreter, 5 to 6% of
+		// a parse of sheer-ui (2026-12-12): Svelte asks it of an expression the markup holds, no deeper
+		if entry == Entry::Expression
+			&& let Ok(roots) = roots
+			&& let Some(wrapped) = parser.wrapped
+			&& parser.ast.list(roots)[0] == Some(wrapped)
+		{
+			parser.ast.set_parenthesized(wrapped);
+		}
 		let end = parser.consumed_end();
 		let stopped = roots.is_ok() && parser.stopped();
 		parser.close();

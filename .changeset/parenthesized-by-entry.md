@@ -2,4 +2,4 @@
 '@teasel/parser': patch
 ---
 
-A component's nodes written in parentheses always have `parenthesized: true` and a module's never do: the `parenthesized` option is gone
+An expression a component's markup holds has `parenthesized: true` when it is written in parentheses, and no other node does: the `parenthesized` option is gone

@@ -1186,7 +1186,7 @@ fn an_entry_reads_what_the_program_read() {
 }
 
 #[test]
-fn a_component_marks_what_is_written_in_parentheses() {
+fn a_component_marks_a_markup_expression_written_in_parentheses() {
 	let marks = |entry, src: &str| {
 		let json = crate::estree::parse(src, entry, Options(0));
 		assert!(!json.starts_with("{\"node\":null"), "{json}");
@@ -1194,9 +1194,10 @@ fn a_component_marks_what_is_written_in_parentheses() {
 	};
 	assert_eq!(marks(Entry::Svelte, "{(a, b)}"), 1);
 	assert_eq!(marks(Entry::Svelte, "{((a))}"), 1);
-	assert_eq!(marks(Entry::Svelte, "{(a) => a}{a + b}"), 0);
-	assert_eq!(marks(Entry::Svelte, "<script>(a).b; (x, y); c; ((d));</script>"), 3);
-	assert_eq!(marks(Entry::Svelte, "<script>(a, b) => a; (c);</script>"), 1);
+	assert_eq!(marks(Entry::Svelte, "{(a) => a}{a + b}{(a) + b}{f((a))}{[(a)]}"), 0);
+	assert_eq!(marks(Entry::Svelte, "<a b={(c, d)} bind:e={(f)}>{#if (g)}{/if}</a>"), 3);
+	assert_eq!(marks(Entry::Svelte, "<script>(a).b; (x, y); c; ((d));</script>"), 0);
+	assert_eq!(marks(Entry::Svelte, "<script lang=\"ts\"></script>{<T>(a)}{(<T>(a) => a)}"), 1);
 	assert_eq!(marks(Entry::Program, "(a).b; (x, y); c; ((d));"), 0);
 }
 

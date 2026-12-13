@@ -317,7 +317,7 @@ impl Run {
 /// Where a tree stood, to forget what was built after.
 #[derive(Clone, Copy)]
 pub(crate) struct Mark {
-	nodes: usize,
+	pub(crate) nodes: usize,
 	numbers: usize,
 	lists: usize,
 	extras: usize,

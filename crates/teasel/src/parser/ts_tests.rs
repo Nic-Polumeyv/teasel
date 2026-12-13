@@ -221,10 +221,6 @@ fn failed_attempts_leave_nothing() {
 	let (ast, _, _) = at(Entry::Expression, &format!("[{list}]"), 0, options, "").unwrap();
 	assert!(ast.nodes.len() < 4 * 300 + 8, "{} nodes", ast.nodes.len());
 	assert!(ast.extras.is_empty());
-	// a generic arrow is tried first: the parens it saw go with it
-	let json = crate::estree::parse("<script lang=\"ts\"><T>(a);</script>", Entry::Svelte, options);
-	assert!(json.contains(r#""type":"Identifier","start":22,"end":23,"reference":0,"parenthesized":true"#), "{json}");
-	assert_eq!(json.matches("\"parenthesized\":true").count(), 1, "{json}");
 }
 
 #[test]

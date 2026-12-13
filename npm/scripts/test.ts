@@ -111,9 +111,10 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 	const tag = (source: string): Any => read(source).node.fragment.nodes[0].expression;
 	assert.equal(tag('{(a, b)}').parenthesized, true);
 	assert.equal(tag('{((a))}').parenthesized, true);
-	assert.equal(tag('{f((a))}').arguments[0].parenthesized, true);
+	assert.equal('parenthesized' in tag('{f((a))}').arguments[0], false);
+	assert.equal('parenthesized' in tag('{(a) + b}'), false);
 	assert.equal('parenthesized' in tag('{(a) => a}'), false);
-	assert.equal(read('<script>(a, b)</script>').node.instance.content.body[0].expression.parenthesized, true);
+	assert.equal('parenthesized' in read('<script>(a, b)</script>').node.instance.content.body[0].expression, false);
 	assert.equal('parenthesized' in program('(a, b)').body[0].expression, false);
 
 	refused(parse('x = ;'), (e: Any) => e.code === 'js_parse_error' && e.pos === 4 && e.end === 4 && e.args.length === 1);
