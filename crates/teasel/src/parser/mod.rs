@@ -303,8 +303,6 @@ pub struct Lexer<'a> {
 	pos: usize,
 	/// The first error and where; the input ends there, so every later token is `Eof`.
 	pub error: Option<LexError>,
-	/// Strict code: a legacy octal number or escape is an error.
-	pub strict: bool,
 	/// Where the first keyword written with an escape stands, until it is read as a name.
 	pub escaped_keyword: Option<(u32, u32)>,
 	pub comments: Vec<Comment>,
@@ -323,7 +321,6 @@ impl<'a> Lexer<'a> {
 			src,
 			pos: 0,
 			error: None,
-			strict: true,
 			escaped_keyword: None,
 			comments: Vec::new(),
 			keep_comments,
@@ -342,7 +339,6 @@ impl<'a> Lexer<'a> {
 			src,
 			pos,
 			error: None,
-			strict: true,
 			escaped_keyword: None,
 			comments,
 			keep_comments: true,
@@ -946,21 +942,19 @@ impl<'a> Lexer<'a> {
 				Err((code, at)) => return self.bad(start, flags, code, at, digits_reach(code, at), Arg::None, regex),
 			};
 		}
-		let legacy = pos - start >= 2 && bytes[start] == b'0';
-		if legacy && self.strict {
+		if pos - start >= 2 && bytes[start] == b'0' {
 			return self.bad(start, flags, Code::InvalidNumber, start, pos, Arg::None, regex);
 		}
-		if !legacy && !starts_with_dot && bytes.get(pos) == Some(&b'n') {
+		if !starts_with_dot && bytes.get(pos) == Some(&b'n') {
 			return self.after_number(start, pos + 1, Kind::BigInt, flags, regex);
 		}
-		let octal = legacy && bytes[start..pos].iter().all(|b| (b'0'..=b'7').contains(b));
-		if !octal && bytes.get(pos) == Some(&b'.') {
+		if bytes.get(pos) == Some(&b'.') {
 			pos = match digits(bytes, pos + 1, 10, false) {
 				Ok(end) => end,
 				Err((code, at)) => return self.bad(start, flags, code, at, digits_reach(code, at), Arg::None, regex),
 			};
 		}
-		if !octal && matches!(bytes.get(pos), Some(b'e' | b'E')) {
+		if matches!(bytes.get(pos), Some(b'e' | b'E')) {
 			pos += 1;
 			if matches!(bytes.get(pos), Some(b'+' | b'-')) {
 				pos += 1;
@@ -1004,7 +998,7 @@ impl<'a> Lexer<'a> {
 						values::Escape::Invalid(code, at) => {
 							return self.bad(start, flags, code, at, string_escape_reach(bytes, pos), Arg::None, regex);
 						}
-						values::Escape::Octal(_, at, is_89) if self.strict => {
+						values::Escape::Octal(at, is_89) => {
 							let code = if is_89 { Code::StrictEscape } else { Code::StrictOctal };
 							return self.bad(start, flags, code, at, next, Arg::None, regex);
 						}

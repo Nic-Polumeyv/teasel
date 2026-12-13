@@ -5,7 +5,6 @@ use super::checks::{
 	SCOPE_DIRECT_SUPER, SCOPE_SIMPLE_CATCH, SCOPE_SUPER, SCOPE_TOP, function_flags,
 };
 use super::parse::{Ctx, MAX_DEPTH, Parser};
-use super::values::{self, Escape};
 use super::{ESCAPED, Kind, Token};
 use crate::ast::{Class, FieldKind, Function, List, MethodKind, NodeId, NodeKind, VariableKind};
 use crate::error::{Code, SyntaxError};
@@ -30,9 +29,6 @@ pub(super) struct Head {
 	pub(super) id: Option<NodeId>,
 	pub(super) params: List,
 	pub(super) simple: bool,
-	pub(super) is_arrow: bool,
-	pub(super) is_method: bool,
-	pub(super) old_strict: bool,
 }
 
 impl<'a, const TS: bool> Parser<'a, TS> {
@@ -76,13 +72,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		}
 	}
 
-	pub(super) fn set_strict(&mut self, strict: bool) {
-		self.strict = strict;
-		self.lexer.strict = strict;
-	}
-
-	/// The statements up to `close`, pushed; the ones that open the body may be directives, and
-	/// `"use strict"` among them makes the body strict from its start.
+	/// The statements up to `close`, pushed; the ones that open the body may be directives.
 	#[inline(always)]
 	fn body(&mut self, close: Kind, place: u8, head: Option<Head>) {
 		if self.recover {
@@ -119,31 +109,30 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			if self.error {
 				// the parameters are checked before the body is read
 				if let Some(head) = pending.take() {
-					self.check_first(|p| p.check_head(head, false));
+					self.check_first(|p| p.check_head(head));
 				}
 				return;
 			}
 			self.scratch.items.push(Some(statement));
 			if !self.directive(statement, first) {
 				if let Some(head) = pending.take() {
-					self.check_head(head, false);
+					self.check_head(head);
 					self.err_first = self.error;
 				}
 				return;
 			}
-			if (!self.strict || pending.is_some_and(|head| !head.simple))
+			if let Some(head) = pending
+				&& !head.simple
 				&& self.lexer.error.is_none()
 				&& &self.src[first.start as usize + 1..first.end as usize - 1] == "use strict"
 			{
-				self.use_strict(pending.take(), base);
-				if self.error {
-					return;
-				}
+				self.raise(head.start, Code::StrictDirectiveNonSimpleParams);
+				return;
 			}
 		}
 		if let Some(head) = pending.take() {
 			// the parameters are checked once the body's first token is read, before the rest
-			self.check_head(head, false);
+			self.check_head(head);
 			if self.tok.kind != close {
 				self.err_first = self.error && (self.scratch.items.len() > base || self.lexer.error.is_none());
 			}
@@ -165,83 +154,12 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		}
 	}
 
-	/// What a function's parameters and name may not be, known once its body's directives are.
-	pub(super) fn check_head(&mut self, head: Head, use_strict: bool) {
-		if use_strict && !head.simple {
-			self.raise(head.start, Code::StrictDirectiveNonSimpleParams);
-			return;
-		}
-		self.check_params(
-			head.params,
-			!head.old_strict && !use_strict && !head.is_arrow && !head.is_method && head.simple,
-		);
-		if self.strict
-			&& let Some(id) = head.id
-		{
+	/// What a function's parameters and name may not be, checked once its body's directives are read.
+	pub(super) fn check_head(&mut self, head: Head) {
+		self.check_params(head.params);
+		if let Some(id) = head.id {
 			self.check_lval_simple(id, Binding::Outside, false);
 		}
-	}
-
-	/// `"use strict"` was read as the last of the directives from `base` on: the body is strict
-	/// from its start, so what was read of it as sloppy code is held to that.
-	#[cold]
-	#[inline(never)]
-	fn use_strict(&mut self, head: Option<Head>, base: usize) {
-		// what the body's first token would have met comes before what the cursor stands on
-		let tok = self.tok;
-		self.set_strict(true);
-		if let Some(head) = head {
-			self.check_head(head, true);
-		}
-		if !self.error {
-			for i in base..self.scratch.items.len() {
-				let statement = self.scratch.items[i].unwrap();
-				let NodeKind::ExpressionStatement { expression, .. } = self.ast.node(statement).kind else {
-					continue;
-				};
-				let node = *self.ast.node(expression);
-				if let Some((code, at)) = self.octal_in(node.start, node.end) {
-					self.record(SyntaxError::new(at, code));
-					break;
-				}
-			}
-		}
-		if self.error {
-			return;
-		}
-		// the token read ahead was read as sloppy code
-		match tok.kind {
-			Kind::Number => {
-				let bytes = &self.src.as_bytes()[tok.start as usize..tok.end as usize];
-				if bytes.len() >= 2 && bytes[0] == b'0' && bytes[1].is_ascii_digit() {
-					self.record(SyntaxError::new(tok.start, Code::InvalidNumber));
-				}
-			}
-			Kind::String if tok.flags & ESCAPED != 0 => {
-				if let Some((code, at)) = self.octal_in(tok.start, tok.end) {
-					self.record(SyntaxError::new(at, code));
-				}
-			}
-			_ => {}
-		}
-	}
-
-	/// The first legacy octal escape of the string from `start` to `end`, quotes included.
-	fn octal_in(&self, start: u32, end: u32) -> Option<(Code, u32)> {
-		let bytes = self.src.as_bytes();
-		let (mut pos, close) = (start as usize + 1, end as usize - 1);
-		while pos < close {
-			if bytes[pos] != b'\\' {
-				pos += 1;
-				continue;
-			}
-			let (escape, next) = values::escape(self.src, pos + 1);
-			if let Escape::Octal(_, at, is_89) = escape {
-				return Some((if is_89 { Code::StrictEscape } else { Code::StrictOctal }, at as u32));
-			}
-			pos = next;
-		}
-		None
 	}
 
 	/// Whether `statement`, which `first` starts, is a directive: a string and nothing else.
@@ -348,8 +266,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				self.var_statement(start, VariableKind::Const)
 			}
 			Kind::Function => {
-				// as a body, only a plain function, only of a label or an `if`, and not in strict code
-				if place > CASE && (self.strict || (place != IF && place != LABEL)) {
+				if place > CASE {
 					return self.fail();
 				}
 				self.bump(false);
@@ -417,15 +334,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				self.semicolon();
 				self.add(NodeKind::DebuggerStatement, start)
 			}
-			Kind::With => {
-				if self.strict {
-					return self.raise(start, Code::StrictWith);
-				}
-				self.bump(false);
-				let object = self.paren_expression();
-				let body = self.statement(OTHER);
-				self.add(NodeKind::WithStatement { object, body }, start)
-			}
+			Kind::With => self.raise(start, Code::StrictWith),
 			Kind::Import | Kind::Export => self.import_export(start, place),
 			_ => self.expression_statement(start),
 		}
@@ -588,7 +497,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 					self.lexer.error = None;
 					self.back(t, prev, comments);
 				}
-				if (self.strict && self.recovering()) || self.lexer.declares_after_let(nested) {
+				if self.recovering() || self.lexer.declares_after_let(nested) {
 					if nested {
 						return Some(self.fail());
 					}
@@ -842,7 +751,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		if kind.is_none() && self.tok.kind == Kind::Ident && self.tok.flags & ESCAPED == 0 {
 			let (t, prev, comments) = (self.tok, self.prev_end, self.lexer.comments.len());
 			if self.is_word(b"let") {
-				if (self.strict && self.recovering()) || self.lexer.declares_after_let(false) {
+				if self.recovering() || self.lexer.declares_after_let(false) {
 					kind = Some(VariableKind::Let);
 				}
 			} else if self.is_word(b"using") && !(self.recover && !self.lexer.lexes_ahead(2)) {
@@ -1002,15 +911,10 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 					return NodeId::at(0);
 				}
 			}
-			let NodeKind::VariableDeclarator { id, init } = self.ast.node(self.ast.nth(declarations, 0).unwrap()).kind else {
+			let NodeKind::VariableDeclarator { init, .. } = self.ast.node(self.ast.nth(declarations, 0).unwrap()).kind else {
 				unreachable!()
 			};
-			// only `for (var name = value in …)` outside strict code keeps an initializer
-			if init.is_some()
-				&& (!is_in
-					|| self.strict || kind != VariableKind::Var
-					|| !matches!(self.ast.node(id).kind, NodeKind::Identifier { .. }))
-			{
+			if init.is_some() {
 				return self.raise_arg(node.start, Code::ForInOfInitializer, if is_in { "for-in" } else { "for-of" });
 			}
 		}
@@ -1334,15 +1238,11 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 
 	// ── functions
 
-	fn function_binding(&self, generator: bool, is_async: bool) -> Binding {
-		if self.strict || generator || is_async {
-			if self.treat_functions_as_var() {
-				Binding::Var
-			} else {
-				Binding::Lexical
-			}
+	fn function_binding(&self) -> Binding {
+		if self.treat_functions_as_var() {
+			Binding::Var
 		} else {
-			Binding::Function
+			Binding::Lexical
 		}
 	}
 
@@ -1372,7 +1272,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			}
 			// declared afterwards in TypeScript: an overload without a body would redeclare its implementation
 			if !hanging && !TS {
-				let binding = self.function_binding(generator, is_async);
+				let binding = self.function_binding();
 				self.check_lval_simple(name, binding, false);
 				if self.error {
 					return name;
@@ -1399,7 +1299,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		if !self.error {
 			self.check_yield_await_in_default_params();
 		}
-		let body = self.function_body(start, id, params, false, false);
+		let body = self.function_body(start, id, params, false);
 		self.ctx = outer;
 		self.restore_yield_await(old);
 		let function = Function {
@@ -1438,7 +1338,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		if !self.error {
 			self.check_yield_await_in_default_params();
 		}
-		let body = self.function_body(start, None, params, false, true);
+		let body = self.function_body(start, None, params, false);
 		self.ctx = outer;
 		self.restore_yield_await(old);
 		let function = Function {
@@ -1452,23 +1352,21 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	}
 
 	/// A function's body after its parameters, in the function's scope, which it closes: a
-	/// block, or an arrow function's expression. What `"use strict"` in it says holds to its end.
+	/// block, or an arrow function's expression.
 	pub(super) fn function_body(
 		&mut self,
 		start: u32,
 		id: Option<NodeId>,
 		params: List,
 		is_arrow: bool,
-		is_method: bool,
 	) -> NodeId {
 		if self.error {
 			return NodeId::at(0);
 		}
-		let old_strict = self.strict;
 		if is_arrow && self.tok.kind != Kind::BraceL {
 			let body = self.assign();
 			if !self.error {
-				self.check_params(params, false);
+				self.check_params(params);
 			}
 			self.exit_scope();
 			return body;
@@ -1489,16 +1387,12 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				id,
 				params,
 				simple,
-				is_arrow,
-				is_method,
-				old_strict,
 			}),
 		);
 		self.scratch.checks.labels = old_labels;
 		if self.error {
 			return NodeId::at(0);
 		}
-		self.set_strict(old_strict);
 		self.bump(false);
 		self.exit_scope();
 		let body = self.list(base);
@@ -1520,11 +1414,9 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				super::ts::ClassKind::Declaration
 			});
 		}
-		let old_strict = self.strict;
-		self.set_strict(true);
 		let id = if self.tok.kind == Kind::Ident && !(!declaration && TS && self.starts_class_heritage()) {
 			let id = self.ident();
-			// a class expression binds its name inside its own strict body, nowhere else
+			// a class expression binds its name inside its own body, nowhere else
 			self.check_lval_simple(
 				id,
 				if declaration { Binding::Lexical } else { Binding::Outside },
@@ -1633,7 +1525,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		if self.error {
 			return NodeId::at(0);
 		}
-		self.set_strict(old_strict);
 		self.bump(false);
 		let body = self.list(base);
 		let body = self.add(NodeKind::ClassBody { body }, body_start);
@@ -2155,7 +2046,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				// `let` that declares, `async function`: anything else is not exported this way
 				let (t, prev, comments) = (self.tok, self.prev_end, self.lexer.comments.len());
 				let declares = if self.is_word(b"let") {
-					(self.strict && self.recovering()) || self.lexer.declares_after_let(false)
+					self.recovering() || self.lexer.declares_after_let(false)
 				} else {
 					self.bump(false);
 					let function = self.tok.kind == Kind::Function && !self.newline() && self.tok.flags & ESCAPED == 0;
@@ -2339,7 +2230,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				node
 			}
 			None => {
-				let body = self.function_body(start, id, params, false, false);
+				let body = self.function_body(start, id, params, false);
 				let function = Function {
 					id,
 					params,
@@ -2364,7 +2255,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			&& !hanging && let Some(name) = id
 		{
 			let binding = if matches!(self.ast.node(node).kind, NodeKind::FunctionDeclaration { .. }) {
-				self.function_binding(generator, is_async)
+				self.function_binding()
 			} else {
 				Binding::None
 			};
@@ -2413,7 +2304,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				node
 			}
 			None => {
-				let body = self.function_body(start, None, params, false, true);
+				let body = self.function_body(start, None, params, false);
 				let function = Function {
 					id: None,
 					params,

@@ -31,14 +31,12 @@ pub(super) enum Binding {
 	None,
 	Var,
 	Lexical,
-	Function,
 	SimpleCatch,
 	Outside,
 }
 
 const VAR: u8 = 1;
 const LEXICAL: u8 = 2;
-const FUNCTION: u8 = 4;
 const TYPE: u8 = 8;
 const EXPORT_ONLY: u8 = 16;
 
@@ -300,7 +298,7 @@ impl Checks {
 
 	pub(super) fn declares_only_types(&self, name: StrId) -> bool {
 		let top = &self.names[0];
-		top.has(name, TYPE | EXPORT_ONLY) && !top.has(name, VAR | LEXICAL | FUNCTION)
+		top.has(name, TYPE | EXPORT_ONLY) && !top.has(name, VAR | LEXICAL)
 	}
 
 	pub(super) fn clear(&mut self) {
@@ -361,13 +359,8 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			.map_or(SCOPE_TOP, |s| s.flags)
 	}
 
-	fn treat_functions_as_var_in(&self, flags: u32) -> bool {
-		flags & SCOPE_FUNCTION != 0
-	}
-
 	pub(super) fn treat_functions_as_var(&self) -> bool {
-		let flags = self.scratch.checks.scopes.last().map_or(SCOPE_TOP, |s| s.flags);
-		self.treat_functions_as_var_in(flags)
+		self.scratch.checks.scopes.last().is_some_and(|s| s.flags & SCOPE_FUNCTION != 0)
 	}
 
 	pub(super) fn in_function(&self) -> bool {
@@ -429,24 +422,17 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		match binding {
 			Binding::Lexical => {
 				let names = self.scratch.checks.here();
-				redeclared = names.has(name, LEXICAL | FUNCTION | VAR);
+				redeclared = names.has(name, LEXICAL | VAR);
 				names.push(name, LEXICAL, serial);
 			}
 			Binding::SimpleCatch => self.scratch.checks.here().push(name, LEXICAL, serial),
-			Binding::Function => {
-				let as_var = self.treat_functions_as_var();
-				let names = self.scratch.checks.here();
-				redeclared = names.has(name, LEXICAL | if as_var { 0 } else { VAR });
-				names.push(name, FUNCTION, serial);
-			}
 			_ => {
 				for i in (0..self.scratch.checks.scopes.len()).rev() {
 					let flags = self.scratch.checks.scopes[i].flags;
-					let as_var = self.treat_functions_as_var_in(flags);
 					let names = &mut self.scratch.checks.names[i];
 					// the parameter of a simple catch clause, its first name, may be redeclared by var
 					let catch_param = flags & SCOPE_SIMPLE_CATCH != 0 && names.first() == Some(name);
-					if (!catch_param && names.has(name, LEXICAL)) || (!as_var && names.has(name, FUNCTION)) {
+					if !catch_param && names.has(name, LEXICAL) {
 						redeclared = true;
 						break;
 					}
@@ -466,7 +452,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		if TS && self.exports_in_script() {
 			return true;
 		}
-		self.scratch.checks.names[0].has(name, VAR | LEXICAL | FUNCTION | TYPE | EXPORT_ONLY)
+		self.scratch.checks.names[0].has(name, VAR | LEXICAL | TYPE | EXPORT_ONLY)
 	}
 
 	/// Whether the name written at `start` may be one of the words the checks know: by its
@@ -490,7 +476,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	}
 
 	pub(super) fn is_reserved_word(&self, flags: u8) -> bool {
-		flags & (word::ENUM | word::AWAIT) != 0 || (flags & word::STRICT != 0 && self.strict)
+		flags & (word::ENUM | word::AWAIT | word::STRICT) != 0
 	}
 
 	/// A name the grammar read where an identifier stands: not one of the words it may not be.
@@ -681,9 +667,8 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				// the words that matter here start with one of a few letters, or with an escape
 				if self.special_at(start) {
 					let flags = self.word_flags(name);
-					if self.strict
-						&& (self.is_reserved_word(flags)
-							|| (flags & (word::EVAL | word::ARGUMENTS) != 0 && !(TS && self.in_ambient())))
+					if self.is_reserved_word(flags)
+						|| (flags & (word::EVAL | word::ARGUMENTS) != 0 && !(TS && self.in_ambient()))
 					{
 						self.raise_name(start, Code::StrictBinding, name);
 						return;
@@ -773,11 +758,11 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		(0..params.len).all(|i| matches!(self.ast.node(self.ast.nth(params, i).unwrap()).kind, NodeKind::Identifier { .. }))
 	}
 
-	pub(super) fn check_params(&mut self, params: List, allow_duplicates: bool) {
+	pub(super) fn check_params(&mut self, params: List) {
 		self.scratch.checks.param_names.clear();
 		for i in 0..params.len {
 			let param = self.ast.nth(params, i).unwrap();
-			self.check_lval_inner_pattern(param, Binding::Var, !allow_duplicates);
+			self.check_lval_inner_pattern(param, Binding::Var, true);
 		}
 		self.scratch.checks.param_names.clear();
 	}

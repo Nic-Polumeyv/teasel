@@ -144,7 +144,6 @@ pub(crate) struct Parser<'a, const TS: bool> {
 	/// left in them is forgotten when a list first asks, not when a read starts.
 	pub(super) lists_forgotten: bool,
 	pub(super) ctx: Ctx,
-	pub(super) strict: bool,
 	pub(super) depth: u32,
 	pub error: bool,
 	/// The first error of the grammar, and where the cursor stood when it was met.
@@ -322,7 +321,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				can_await: true,
 				..Ctx::default()
 			},
-			strict: true,
 			depth: 0,
 			error: false,
 			err: None,
@@ -911,7 +909,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	#[cold]
 	#[inline(never)]
 	fn check_delete(&mut self, start: u32, argument: NodeId) {
-		if self.strict && matches!(self.ast.node(argument).kind, NodeKind::Identifier { .. }) {
+		if matches!(self.ast.node(argument).kind, NodeKind::Identifier { .. }) {
 			self.raise(start, Code::StrictDelete);
 		} else if self.is_private_field_access(argument) {
 			self.raise(start, Code::DeletePrivate);
@@ -2018,7 +2016,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			can_await: is_async,
 			no_in: expression && outer.no_in,
 		};
-		let body = self.function_body(start, None, params, true, false);
+		let body = self.function_body(start, None, params, true);
 		self.ctx = outer;
 		self.restore_yield_await(old);
 		let node = self.add(
@@ -2132,7 +2130,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	/// recovering one reads past what it records.
 	fn scout(&self) -> Lexer<'a> {
 		let mut lexer = Lexer::new(self.src, false);
-		lexer.strict = self.lexer.strict;
 		lexer.at_sign = self.lexer.at_sign;
 		lexer.recover = self.lexer.recover;
 		lexer.set_pos(self.lexer.pos());

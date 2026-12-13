@@ -383,7 +383,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		self.check_arrow_head(base, false, outer);
 		self.enter_scope(super::checks::function_flags(false, false) | super::checks::SCOPE_ARROW);
 		let list = self.list(base);
-		self.check_params(list, false);
+		self.check_params(list);
 		list
 	}
 
@@ -839,24 +839,18 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	#[inline(never)]
 	pub(super) fn body_recovering(&mut self, close: Kind, place: u8, head: Option<super::stmt::Head>) {
 		let base = self.scratch.items.len();
-		match head {
-			Some(head) => {
-				let use_strict = (!head.old_strict || !head.simple) && self.strict_directive();
-				if self.error {
-					return;
-				}
-				self.check_head(head, use_strict);
-				if self.error {
-					return;
-				}
+		if let Some(head) = head {
+			let use_strict = !head.simple && self.strict_directive();
+			if self.error {
+				return;
 			}
-			None => {
-				if !self.strict {
-					self.strict_directive();
-					if self.error {
-						return;
-					}
-				}
+			if use_strict {
+				self.raise(head.start, Code::StrictDirectiveNonSimpleParams);
+			} else {
+				self.check_head(head);
+			}
+			if self.error {
+				return;
 			}
 		}
 		self.statements_recovering(close, place);
@@ -867,7 +861,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	}
 
 	/// Whether the body at the cursor opens with directives that hold `"use strict"`: read ahead
-	/// and put back, and the body strict from its first token when it does.
+	/// and put back.
 	fn strict_directive(&mut self) -> bool {
 		if self.tok.kind != Kind::String {
 			return false;
@@ -896,15 +890,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		}
 		self.speculating -= 1;
 		self.restore(snapshot);
-		if found {
-			self.set_strict(true);
-			// the first string was read as sloppy code, legacy octal escapes allowed
-			let newline = self.tok.flags & super::NEWLINE_BEFORE;
-			self.lexer.rewind(self.tok.start as usize);
-			let mut token = self.next_token(false);
-			token.flags |= newline;
-			self.tok = token;
-		}
 		found
 	}
 

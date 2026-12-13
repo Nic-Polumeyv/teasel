@@ -209,7 +209,6 @@ pub(super) struct Kept {
 	private_names: usize,
 	undeclared_exports: usize,
 	depth: u32,
-	strict: bool,
 	in_type: bool,
 	state: Option<State>,
 	ast: crate::ast::Mark,
@@ -231,7 +230,6 @@ pub(super) struct Snap {
 	private_names: usize,
 	undeclared_exports: usize,
 	depth: u32,
-	strict: bool,
 	state: Option<State>,
 	ast: crate::ast::Mark,
 	items: usize,
@@ -461,7 +459,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			private_names: self.scratch.checks.private_names.len(),
 			undeclared_exports: self.scratch.checks.undeclared_exports.len(),
 			depth: self.depth,
-			strict: self.strict,
 			state: TS.then(|| self.scratch.ts.state.clone()),
 			ast: self.ast.mark(),
 			items: self.scratch.items.len(),
@@ -480,7 +477,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			private_names: self.scratch.checks.private_names.len(),
 			undeclared_exports: self.scratch.checks.undeclared_exports.len(),
 			depth: self.depth,
-			strict: self.strict,
 			in_type: self.in_type,
 			state: TS.then(|| self.scratch.ts.state.clone()),
 			ast: self.ast.mark(),
@@ -499,7 +495,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		self.scratch.checks.private_names.truncate(s.private_names);
 		self.scratch.checks.undeclared_exports.truncate(s.undeclared_exports);
 		self.depth = s.depth;
-		self.set_strict(s.strict);
 		self.in_type = s.in_type;
 		if let Some(state) = s.state {
 			self.scratch.ts.state = state;
@@ -523,7 +518,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		self.scratch.checks.private_names.truncate(s.private_names);
 		self.scratch.checks.undeclared_exports.truncate(s.undeclared_exports);
 		self.depth = s.depth;
-		self.set_strict(s.strict);
 		if let Some(state) = s.state {
 			self.scratch.ts.state = state;
 		}
