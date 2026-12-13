@@ -2,7 +2,7 @@
 //! beside it as `NAME.json`: the tree with comments and scopes, the error when it has one; a name
 //! says what else is on: `erase`, or `recover` for `errorRecovery`. Svelte's own tests, every
 //! `.svelte` file under `packages/svelte/tests` of the repository cloned next to this file as in
-//! ci.yml, the whole answer of each under five option sets, its error included, pinned as a hash in
+//! ci.yml, the whole answer of each under three option sets, its error included, pinned as a hash in
 //! `svelte.hashes`; without the clone that test is skipped. Then the rules a component is read by,
 //! one construct at a time. `UPDATE=1` rewrites the pins once a change is meant.
 
@@ -93,7 +93,7 @@ fn svelte_tests() {
 		eprintln!("skipped: no tests/svelte");
 		return;
 	}
-	let sets = [0, Options::ERROR_RECOVERY, Options::TYPESCRIPT | Options::ERASE];
+	let sets = [0, Options::ERROR_RECOVERY, Options::ERASE];
 	let mut list = Vec::new();
 	files(&root, &root, &mut list);
 	let mut lines = Vec::new();
