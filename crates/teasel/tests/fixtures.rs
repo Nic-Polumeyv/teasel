@@ -77,7 +77,7 @@ fn files() {
 			} else {
 				Entry::Program
 			};
-			let answer = common::pretty(&parse(&source, entry, 0, Options(flags)));
+			let answer = common::pretty(&parse(&source, entry, Options(flags)));
 			if !common::pinned(&file.with_extension("json"), &answer) {
 				wrong.push(format!("{language}/{name}"));
 			}

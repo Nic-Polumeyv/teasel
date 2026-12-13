@@ -222,7 +222,7 @@ fn failed_attempts_leave_nothing() {
 	assert!(ast.nodes.len() < 4 * 300 + 8, "{} nodes", ast.nodes.len());
 	assert!(ast.extras.is_empty());
 	// a generic arrow is tried first: the parens it saw go with it
-	let json = crate::estree::parse("<script lang=\"ts\"><T>(a);</script>", Entry::Svelte, 0, options);
+	let json = crate::estree::parse("<script lang=\"ts\"><T>(a);</script>", Entry::Svelte, options);
 	assert!(json.contains(r#""type":"Identifier","start":22,"end":23,"reference":0,"parenthesized":true"#), "{json}");
 	assert_eq!(json.matches("\"parenthesized\":true").count(), 1, "{json}");
 }
@@ -371,7 +371,7 @@ fn a_generic_head_checks_its_defaults() {
 
 fn erase(src: &str) -> (String, String) {
 	let options = Options(Options::MODULE | Options::TYPESCRIPT | Options::ERASE);
-	let json = crate::estree::parse(src, Entry::Program, 0, options);
+	let json = crate::estree::parse(src, Entry::Program, options);
 	let (tree, rest) = json.split_once(",\"comments\":").unwrap_or_else(|| panic!("{json}"));
 	let (_, rest) = rest.split_once(",\"typescript\":").unwrap();
 	let (kept, _) = rest.split_once(",\"scopes\":").unwrap();

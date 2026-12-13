@@ -18,14 +18,10 @@ use crate::scopes::Role;
 // a level (x86_64 release), 6.1 MB of the 8 MB a main thread has on Linux and macOS
 const MAX_WALK: u32 = 10_240;
 
-/// One entry at a byte offset, as JSON.
-pub fn parse(source: &str, entry: Entry, offset: u32, options: Options) -> String {
-	assert!(
-		source.is_char_boundary(offset as usize),
-		"offset {offset} is not a character boundary"
-	);
+/// The whole source as `entry` reads it, as JSON.
+pub fn parse(source: &str, entry: Entry, options: Options) -> String {
 	let positions = Positions::new(source);
-	engine::read(source, options, entry, offset, |ast, parsed, options, _| {
+	engine::read(source, options, entry, |ast, parsed, options, _| {
 		Writer::new(ast, source, &positions, options).answer(entry, parsed)
 	})
 }
@@ -68,17 +64,12 @@ impl<'a> Writer<'a> {
 		}
 	}
 
-	/// An answer as JSON: the roots as `node`, one node or the patterns of a parameter list, then
-	/// what the options add; a parse that failed has `node` null and its `error`.
+	/// An answer as JSON: the root as `node`, then what the options add; a parse that failed has `node` null and its `error`.
 	pub(crate) fn answer(mut self, entry: Entry, parsed: Result<List, SyntaxError>) -> String {
 		self.markup = matches!(entry, Entry::Svelte | Entry::StyleSheet);
 		self.json.object();
 		let written = parsed.and_then(|roots| {
-			if entry == Entry::Params {
-				self.list("node", roots);
-			} else {
-				self.field("node", self.ast.list(roots)[0].unwrap());
-			}
+			self.field("node", self.ast.list(roots)[0].unwrap());
 			match self.deep.take() {
 				Some(deep) if !self.options.has(Options::ERROR_RECOVERY) => {
 					self.json = Json::default();

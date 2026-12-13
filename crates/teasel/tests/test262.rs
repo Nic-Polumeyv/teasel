@@ -98,7 +98,7 @@ fn pinned_answers() {
 			let options = Options(module);
 			lines.push(format!(
 				"{path} {:016x}",
-				hash(&parse(&source, Entry::Program, 0, options))
+				hash(&parse(&source, Entry::Program, options))
 			));
 		}
 	}

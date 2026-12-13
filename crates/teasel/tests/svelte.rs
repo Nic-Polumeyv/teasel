@@ -16,7 +16,7 @@ use teasel::Options;
 
 /// A component as JSON.
 fn svelte(source: &str, flags: u32) -> String {
-	teasel::estree::parse(source, Entry::Svelte, 0, Options(flags))
+	teasel::estree::parse(source, Entry::Svelte, Options(flags))
 }
 
 // ── the pins

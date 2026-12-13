@@ -6,7 +6,6 @@ use crate::ast::{Ast, Kind, List, NodeId, NodeKind, VariableKind};
 use crate::error::{Code, SyntaxError};
 use crate::handed::{Handed, Raw};
 use crate::interner::{FastMap, StrId};
-use crate::parser::Entry;
 
 crate::layout::names! {
 	#[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -492,37 +491,19 @@ fn analyze_with(ast: &mut Ast, kind: ScopeKind, root: Option<NodeId>, f: impl Fn
 	ast.scopes = Some(out);
 }
 
-/// Analyzes an answer: a program opens its own scope, a parameter list a function scope whose
-/// patterns declare `param` bindings, a pattern a fragment scope whose names are `pattern`
-/// bindings, and anything else a fragment scope.
-pub fn analyze(ast: &mut Ast, entry: Entry, roots: List) {
+/// Analyzes an answer: a component from its root, a program in a scope of its own.
+pub fn analyze(ast: &mut Ast, roots: List) {
 	let root = ast.list(roots).first().copied().flatten();
-	match entry {
-		Entry::Program | Entry::Svelte => {
-			if ast.node(root.unwrap()).kind.is_svelte() {
-				return analyze_with(ast, ScopeKind::Module, root, |b| {
-					b.visit(root.unwrap(), Mode::Expression)
-				});
-			}
-			let NodeKind::Program { body, module } = ast.node(root.unwrap()).kind else {
-				unreachable!()
-			};
-			let kind = if module { ScopeKind::Module } else { ScopeKind::Script };
-			analyze_with(ast, kind, root, |b| b.statements(body));
-		}
-		Entry::Pattern => analyze_with(ast, ScopeKind::Fragment, root, |b| {
-			b.visit(root.unwrap(), Mode::Declare(BindingKind::Pattern))
-		}),
-		Entry::Params => analyze_with(ast, ScopeKind::Function, None, |b| {
-			let ast = b.ast;
-			for &param in ast.list(roots).iter().flatten() {
-				b.visit(param, Mode::Declare(BindingKind::Param));
-			}
-		}),
-		_ => analyze_with(ast, ScopeKind::Fragment, root, |b| {
+	if ast.node(root.unwrap()).kind.is_svelte() {
+		return analyze_with(ast, ScopeKind::Module, root, |b| {
 			b.visit(root.unwrap(), Mode::Expression)
-		}),
+		});
 	}
+	let NodeKind::Program { body, module } = ast.node(root.unwrap()).kind else {
+		unreachable!()
+	};
+	let kind = if module { ScopeKind::Module } else { ScopeKind::Script };
+	analyze_with(ast, kind, root, |b| b.statements(body));
 }
 
 pub struct Binder<'a> {
@@ -1870,12 +1851,12 @@ mod tests {
 
 	use super::*;
 	use crate::SyntaxError;
-	use crate::parser::Options;
+	use crate::parser::{Entry, Options};
 	use std::assert_matches;
 
 	fn analyzed((mut ast, parsed): (Ast, Result<(List, u32), SyntaxError>)) -> Ast {
 		let (roots, _) = parsed.unwrap();
-		analyze(&mut ast, Entry::Program, roots);
+		analyze(&mut ast, roots);
 		ast
 	}
 
@@ -2007,10 +1988,10 @@ mod tests {
 			facts_in("function f(a) { return a; }", false),
 			"f@9 declares function in script\na@11 declares param in function\na@23 -> @11"
 		);
-		let (mut ast, parsed) = crate::parse_at("(a, b = a)", 0, Entry::Params, Options::default(), "");
+		let (mut ast, parsed) = crate::parse_at("{#snippet s(a, b = a)}{/snippet}", 0, Entry::Svelte, Options::default(), "");
 		let (roots, _) = parsed.unwrap();
-		analyze(&mut ast, Entry::Params, roots);
-		assert_eq!(ast.scopes.as_ref().unwrap().bindings.len(), 2);
+		analyze(&mut ast, roots);
+		assert_eq!(ast.scopes.as_ref().unwrap().bindings.len(), 3);
 		// a declaration on the way, even a later one, is what a reference means
 		let cases = [
 			(
@@ -2058,7 +2039,7 @@ mod tests {
 		let src = "<script>let n = 1; function f() { return arguments; }</script>\n{(function () { return arguments + n; })()}";
 		let (mut ast, roots) = crate::parse_at(src, 0, Entry::Svelte, Options::default(), "");
 		let roots = roots.unwrap().0;
-		analyze(&mut ast, Entry::Svelte, roots);
+		analyze(&mut ast, roots);
 		let scopes = ast.scopes.as_ref().unwrap();
 		let mut implicit = 0;
 		for (i, binding) in scopes.bindings.iter().enumerate() {
@@ -2316,7 +2297,7 @@ mod tests {
 				crate::parse_at(&document(5 + round % 2), 0, Entry::Program, Options::default(), "");
 			let (roots, _) = parsed.unwrap();
 			ast.scopes = pool.take();
-			analyze(&mut ast, Entry::Program, roots);
+			analyze(&mut ast, roots);
 			let scopes = ast.scopes.take().unwrap();
 			room.push(scopes.scratch.names.iter().map(|m| m.capacity()).sum::<usize>());
 			pool = Some(scopes);

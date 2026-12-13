@@ -333,7 +333,7 @@ fn deep_trees() {
 		std::thread::Builder::new().stack_size(1 << 20).spawn(move || {
 			for recover in [0, Options::ERROR_RECOVERY] {
 				let options = Options(Options::MODULE | recover);
-				crate::engine::read(&source, options, Entry::Program, 0, |ast, roots, _, _| {
+				crate::engine::read(&source, options, Entry::Program, |ast, roots, _, _| {
 					assert!(roots.is_ok());
 					let scopes = ast.scopes.as_ref().unwrap();
 					let text = |r: &crate::scopes::Reference| &source[ast.node(r.node).start as usize..ast.node(r.node).end as usize];
@@ -351,11 +351,11 @@ fn deep_trees() {
 		.spawn(move || {
 			let sentence = Code::NestingDepth.sentence().unwrap();
 			let failed = format!(r#"{{"node":null,"error":{{"code":"js_parse_error","args":["{sentence}"],"pos":14,"end":14}}}}"#);
-			assert_eq!(crate::estree::parse(&source, Entry::Program, 0, Options(Options::MODULE)), failed);
+			assert_eq!(crate::estree::parse(&source, Entry::Program, Options(Options::MODULE)), failed);
 			// the facts of an erased wrapper whose child the count left out go on no other node
 			let cut = format!("x = ((v = w as any){}){};", ".b".repeat(5_000), ".b".repeat(5_235));
 			let bits = Options::MODULE | Options::TYPESCRIPT | Options::ERASE | Options::ERROR_RECOVERY;
-			let recovered = crate::estree::parse(&cut, Entry::Program, 0, Options(bits));
+			let recovered = crate::estree::parse(&cut, Entry::Program, Options(bits));
 			assert!(recovered.contains(r#""right":null}"#) && !recovered.contains(r#""writes":[1]"#));
 		})
 		.unwrap()
@@ -608,7 +608,7 @@ fn recovery() {
 	// a placeholder is neither a binding nor a reference
 	let (mut ast, roots, _) = JS.recovered("let = f(a, b)", 0, Entry::Program, module, "");
 	let roots = ast.add_list(&[Some(roots[0])]);
-	crate::scopes::analyze(&mut ast, Entry::Program, roots);
+	crate::scopes::analyze(&mut ast, roots);
 	let scopes = ast.scopes.as_ref().unwrap();
 	assert_eq!(scopes.bindings.len(), 0);
 	assert_eq!(
@@ -772,16 +772,16 @@ fn phases() {
 	});
 	best("parse + attach comments", &mut || {
 		let (mut ast, roots) = whole(&source, options);
-		crate::comments::attach(&mut ast, &source, roots, 0);
+		crate::comments::attach(&mut ast, &source, roots);
 	});
 	best("parse + scopes", &mut || {
 		let (mut ast, roots) = whole(&source, options);
-		crate::scopes::analyze(&mut ast, Entry::Program, roots);
+		crate::scopes::analyze(&mut ast, roots);
 	});
 	{
 		let (mut ast, roots) = whole(&source, options);
-		crate::comments::attach(&mut ast, &source, roots, 0);
-		crate::scopes::analyze(&mut ast, Entry::Program, roots);
+		crate::comments::attach(&mut ast, &source, roots);
+		crate::scopes::analyze(&mut ast, roots);
 		let s = ast.scopes.as_ref().unwrap();
 		eprintln!(
 			"scopes {} bindings {} references {} of_node {} of_identifier {}",
@@ -797,7 +797,7 @@ fn phases() {
 		let _ = Positions::new(&source);
 	});
 	let (mut ast, roots) = whole(&source, options);
-	crate::comments::attach(&mut ast, &source, roots, 0);
+	crate::comments::attach(&mut ast, &source, roots);
 	best("whole parse: positions, parse, comments, scopes, encode, finish", &mut || {
 		crate::engine::parse(&source, Options(Options::MODULE), Entry::Program);
 	});
@@ -1091,10 +1091,100 @@ fn sample(mut work: impl FnMut()) -> (Vec<Vec<usize>>, usize) {
 	(stacks, CUT.load(Relaxed))
 }
 
+/// One entry at a byte offset as JSON, no comments attached and no scopes.
+fn written(source: &str, entry: Entry, offset: u32, options: Options) -> String {
+	let positions = crate::positions::Positions::new(source);
+	let (ast, parsed) = crate::parse_at(source, offset, entry, options, "");
+	crate::estree::Writer::new(&ast, source, &positions, options).answer(entry, parsed.map(|(roots, _)| roots))
+}
+
+/// The `node` of an answer, `{"node":{...},...}`; none for a failed parse.
+fn node_of(answer: &str) -> Option<&str> {
+	answer.strip_prefix("{\"node\":{")?;
+	// the brace that closes it, strings passed over
+	let bytes = answer.as_bytes();
+	let (mut depth, mut i, mut quoted) = (0, 8, false);
+	loop {
+		match bytes[i] {
+			b'\\' if quoted => i += 1,
+			b'"' => quoted = !quoted,
+			b'{' if !quoted => depth += 1,
+			b'}' if !quoted => {
+				depth -= 1;
+				if depth == 0 {
+					return Some(&answer[8..=i]);
+				}
+			}
+			_ => {}
+		}
+		i += 1;
+	}
+}
+
+/// The byte offset of a UTF-16 offset, which is how the answers count.
+fn byte_at(source: &str, utf16: u32) -> u32 {
+	let mut units = 0u32;
+	for (i, c) in source.char_indices() {
+		if units >= utf16 {
+			return i as u32;
+		}
+		units += c.len_utf16() as u32;
+	}
+	source.len() as u32
+}
+
+// over every file of test262-parser-tests that parses
+#[test]
+fn an_entry_reads_what_the_program_read() {
+	let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/test262-parser-tests");
+	if !root.exists() {
+		eprintln!("skipped: no tests/test262-parser-tests");
+		return;
+	}
+	let mut differ = Vec::new();
+	for dir in ["pass", "pass-explicit"] {
+		let mut names: Vec<String> = std::fs::read_dir(root.join(dir))
+			.unwrap()
+			.map(|entry| entry.unwrap().file_name().into_string().unwrap())
+			.collect();
+		names.sort();
+		for name in names {
+			let source = String::from_utf8_lossy(&std::fs::read(root.join(dir).join(&name)).unwrap()).into_owned();
+			let options = Options(if name.contains(".module.") { Options::MODULE } else { 0 });
+			let program = written(&source, Entry::Program, 0, options);
+			let mut at = 0u32;
+			while (at as usize) < source.len() {
+				let answer = written(&source, Entry::Statement, at, options);
+				let Some(node) = node_of(&answer) else { break };
+				// the next statement is read from where this one ends
+				let from = node.find(",\"end\":").unwrap() + 7;
+				let digits = node[from..].find(|c: char| !c.is_ascii_digit()).unwrap();
+				let end: u32 = node[from..from + digits].parse().unwrap();
+				// a directive is what a statement is in the prologue: the entry cannot know that
+				let prologue = &node[..node.len() - 1];
+				if !program.contains(node) && !program.contains(&format!("{prologue},\"directive\":")) {
+					differ.push(format!("{dir}/{name} at {at}: {}", node.chars().take(120).collect::<String>()));
+				}
+				let next = byte_at(&source, end);
+				if next <= at {
+					break;
+				}
+				at = next;
+			}
+		}
+	}
+	assert!(
+		differ.is_empty(),
+		"{} statements read differently:\n{}",
+		differ.len(),
+		differ.join("\n")
+	);
+}
+
 #[test]
 fn a_component_marks_what_is_written_in_parentheses() {
 	let marks = |entry, src: &str| {
-		let json = crate::estree::parse(src, entry, 0, Options(Options::MODULE));
+		let json = crate::estree::parse(src, entry, Options(Options::MODULE));
 		assert!(!json.starts_with("{\"node\":null"), "{json}");
 		json.matches("\"parenthesized\":true").count()
 	};
@@ -1214,9 +1304,4 @@ fn layout_sizes() {
 	);
 }
 
-#[test]
-#[should_panic(expected = "is not a character boundary")]
-fn an_offset_inside_a_character_is_refused() {
-	crate::estree::parse("é", Entry::Program, 1, crate::Options(crate::Options::MODULE));
-}
 
