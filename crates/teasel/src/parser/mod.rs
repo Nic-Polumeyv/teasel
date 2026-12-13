@@ -31,15 +31,15 @@ pub(crate) use parse::MAX_DEPTH;
 pub struct Options(pub u32);
 
 impl Options {
-	pub const TYPESCRIPT: u32 = 2;
+	pub const TYPESCRIPT: u32 = 1;
 	/// TypeScript erased on output: what erasure cannot express is listed as `typescript`.
 	/// JavaScript is not erased.
-	pub const ERASE: u32 = 4;
+	pub const ERASE: u32 = 2;
 	/// An error does not end the parse: a missing operand, name or pattern is an empty
 	/// `Identifier` of no width where it was expected, and a statement or entry that cannot be
 	/// read is skipped to the next stop token or unmatched closer, an empty `Identifier`
 	/// standing for it.
-	pub const ERROR_RECOVERY: u32 = 8;
+	pub const ERROR_RECOVERY: u32 = 4;
 
 	/// Whether any of `bits` is on.
 	pub const fn has(self, bits: u32) -> bool {

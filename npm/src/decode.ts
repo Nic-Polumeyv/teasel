@@ -1077,7 +1077,7 @@ const filled = (tree: Tree, words: Uint32Array, lens: number, at: number) => (wo
 
 // `words[lens]`: the options the answer was read with, TypeScript on when a component's script tag said so and erasure off where nothing is TypeScript, and whether the parse failed; each view's length follows it, then where the tree's buffers sit
 /** The engine's option word bit by bit, as `Options` in parser/mod.rs has it. */
-export const WORD = { typescript: 2, erase: 4, errorRecovery: 8 } as const;
+export const WORD = { typescript: 1, erase: 2, errorRecovery: 4 } as const;
 const FAILED = 1 << 31;
 
 function table(S: State, tree: Tree, words: Uint32Array, lens: number, rows: Rows, at: number): Decoded[] {
@@ -1260,7 +1260,7 @@ export function decode(words: Uint32Array, source: string, engine: Views): Decod
 			answer.scopes = S.scopes;
 			answer.bindings = S.bindings;
 			answer.references = S.references;
-			// a component's answer, or a stylesheet's, lists the roots of its scopes
+			// a component's answer lists the roots of its scopes
 			if (S.N[words[1] * C.words + (C.kind >> 2)] >= C.markup) answer.roots = S.roots;
 		}
 	} finally {

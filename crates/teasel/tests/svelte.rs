@@ -142,11 +142,11 @@ fn batch_headers() {
 			text(output.stderr),
 		)
 	};
-	let (ok, answers, _) = batch("0 1 2\na;1 0 5\na { }2 1 7\n<a></a>");
+	let (ok, answers, _) = batch("0 0 2\na;1 0 5\na { }2 0 7\n<a></a>");
 	assert!(ok && answers == 3);
 	for (input, error) in [
-		("0 1 2\na;0 1 2 5\na;", "malformed header"),
-		("0 1 2\na;3 1 2\na;", "3 is no language"),
+		("0 0 2\na;0 0 2 5\na;", "malformed header"),
+		("0 0 2\na;3 0 2\na;", "3 is no language"),
 	] {
 		let (ok, answers, stderr) = batch(input);
 		assert!(!ok && answers == 1 && stderr.contains(error), "{input}: {stderr}");
