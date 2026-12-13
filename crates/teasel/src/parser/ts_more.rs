@@ -1677,7 +1677,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			return;
 		}
 		if !is_getter {
-			let param = self.ast.nth(params, 0).unwrap();
+			let param = self.ast.nth(params, u32::from(this_param)).unwrap();
 			if matches!(self.kind_of(param), NodeKind::RestElement { .. }) {
 				let at = self.start_of(param);
 				self.raise(at, Code::SetterRestParam);
