@@ -78,7 +78,7 @@ pub extern "C" fn tree() -> *const u32 {
 		}
 		count += 1;
 	});
-	if found.is_some() {
+	if found {
 		out[0] = count as u32;
 	}
 	TREE.set(out);

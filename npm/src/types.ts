@@ -181,14 +181,14 @@ export type Code = Extract<(typeof CODES)[number], readonly [string]>[0] | 'js_p
 // ── the engine
 
 /** Whether the tree is the TypeScript one, then each view of the layout's `views`, as long as its buffer's room; `undefined` for a table no parse filled yet. */
-export type Tree = readonly (Uint32Array | Float64Array | Uint8Array | number | undefined)[];
+export type Tree = readonly (Uint32Array | Float64Array | Uint8Array | undefined)[];
 
 /** What parses, as the reader sees it. */
 export interface Views {
 	/** The tree's memory layout, the names of its views and the recipes, as JSON. */
 	readonly layout: () => string;
-	/** The views of the last parse's tree, JavaScript's or TypeScript's; `moved` when a buffer of it has since this reader last took them. The same array as long as no view in it changed, `moved` aside. */
-	readonly tree: (typescript: boolean, moved: boolean) => Tree;
+	/** The views of the last parse's tree; `moved` when a buffer of it has since this reader last took them. The same array as long as no view in it changed, `moved` aside. */
+	readonly tree: (moved: boolean) => Tree;
 }
 
 /** What parses: the addon or the WebAssembly module. */

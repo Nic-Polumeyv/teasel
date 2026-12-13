@@ -85,7 +85,7 @@ function bytes(text: string): [ptr: number, len: number, capacity: number] {
 const text = () => utf8.decode(new Uint8Array(wasm.memory.buffer, wasm.text_ptr(), wasm.text_len()));
 const words = () => new Uint32Array(wasm.memory.buffer, wasm.words_ptr(), wasm.words_len());
 
-const trees: ({ buffer: ArrayBuffer; at: Uint32Array; views: Tree[number][] } | undefined)[] = [undefined, undefined];
+let held: { buffer: ArrayBuffer; at: Uint32Array; views: Tree[number][] } | undefined;
 
 const engine: Engine = {
 	parse(source, flags, language) {
@@ -101,14 +101,13 @@ const engine: Engine = {
 		return text();
 	},
 	// the tree sits in the module's memory until the next parse: a view is made anew when its buffer moved or the memory grew
-	tree(typescript, moved) {
-		const known = trees[+typescript];
-		if (!moved && known !== undefined && known.buffer === wasm.memory.buffer) return known.views;
+	tree(moved) {
+		if (!moved && held !== undefined && held.buffer === wasm.memory.buffer) return held.views;
 		// the count of views, then each one's address, room in bytes and element size; the call allocates nothing, so the words' view stays
 		const address = wasm.tree();
 		const { buffer } = wasm.memory;
 		const at = new Uint32Array(buffer, address, 148);
-		const held = (trees[+typescript] ??= { buffer, at: new Uint32Array(148), views: [+typescript] });
+		held ??= { buffer, at: new Uint32Array(148), views: [] };
 		const same = held.buffer === buffer;
 		held.buffer = buffer;
 		// a new array: whoever kept the last one sees that a view in it changed
@@ -118,7 +117,7 @@ const engine: Engine = {
 			if (same && held.at[i] === ptr && held.at[i + 1] === bytes) continue;
 			held.at[i] = ptr;
 			held.at[i + 1] = bytes;
-			held.views[1 + (i - 1) / 3] = ptr === 0 ? undefined : size === 8 ? new Float64Array(buffer, ptr, bytes >> 3) : size === 1 ? new Uint8Array(buffer, ptr, bytes) : new Uint32Array(buffer, ptr, bytes >> 2);
+			held.views[(i - 1) / 3] = ptr === 0 ? undefined : size === 8 ? new Float64Array(buffer, ptr, bytes >> 3) : size === 1 ? new Uint8Array(buffer, ptr, bytes) : new Uint32Array(buffer, ptr, bytes >> 2);
 		}
 		return held.views;
 	},

@@ -38,7 +38,7 @@ const LAYOUT_LEN: usize = layout(&mut []);
 /// Writes the layout into `out` as far as it has room, and says how long it is.
 const fn layout(out: &mut [u8]) -> usize {
 	use crate::ast::node_layout::VARIANTS;
-	use crate::ast::{Extras, JS_VIEWS, Node, RECORDS, VIEWS};
+	use crate::ast::{Extras, Node, RECORDS, VIEWS};
 	use crate::recipe::{ADDS, EXTRAS_ERASED, KINDS, ROWS};
 	let mut w = Text {
 		out,
@@ -87,12 +87,7 @@ const fn layout(out: &mut [u8]) -> usize {
 	w.tagged("int", &none.int);
 	w.close(b'}');
 	w.key("views");
-	w.open(b'{');
-	w.key("js");
-	w.texts(VIEWS.split_at(JS_VIEWS).0);
-	w.key("ts");
 	w.texts(&VIEWS);
-	w.close(b'}');
 	w.key("recipes");
 	w.open(b'{');
 	w.key("kinds");
@@ -361,7 +356,7 @@ pub fn parse(source: &str, options: Options, entry: Entry) {
 					.wrapping_mul(0x9e37_79b9_7f4a_7c15);
 			}
 		};
-		ast.views(options.has(Options::TYPESCRIPT), &mut note);
+		ast.views(&mut note);
 		words.extend_from_slice(&[sits as u32, (sits >> 32) as u32]);
 		if let Err(error) = parsed {
 			let span = positions.span(&mut Cursor::default(), error.pos, error.end);
@@ -371,14 +366,11 @@ pub fn parse(source: &str, options: Options, entry: Entry) {
 	});
 }
 
-/// What every parse on a thread reuses: the trees, emptied, and the answer's buffers.
+/// What every parse on a thread reuses: the tree, emptied, and the answer's buffers.
 #[derive(Default)]
 struct Session {
-	/// The JavaScript tree, then the TypeScript one: the decoder keeps the views of the two apart.
-	trees: [Option<Box<Ast>>; 2],
+	tree: Option<Box<Ast>>,
 	words: Words,
-	/// Whether the last parse used the TypeScript tree.
-	typescript: bool,
 }
 
 thread_local! {
@@ -395,18 +387,19 @@ pub fn words<R>(f: impl FnOnce(&mut Words) -> R) -> R {
 }
 
 /// Visits the buffers of the last parse's tree on this thread, kept until the next parse takes
-/// it, in the order `layout_json` names them; whether it is the TypeScript tree, None before any.
-pub fn tree(f: &mut dyn FnMut(Option<&mut dyn Raw>)) -> Option<bool> {
+/// it, in the order `layout_json` names them; false before any parse.
+pub fn tree(f: &mut dyn FnMut(Option<&mut dyn Raw>)) -> bool {
 	SESSION.with(|session| {
-		let session = &mut *session.borrow_mut();
-		let typescript = session.typescript;
+		let Some(ast) = &mut session.borrow_mut().tree else {
+			return false;
+		};
 		let mut count = 0;
-		session.trees[typescript as usize].as_deref_mut()?.views(typescript, &mut |buffer| {
+		ast.views(&mut |buffer| {
 			count += 1;
 			f(buffer)
 		});
-		debug_assert_eq!(count, if typescript { crate::ast::VIEWS.len() } else { crate::ast::JS_VIEWS });
-		Some(typescript)
+		debug_assert_eq!(count, crate::ast::VIEWS.len());
+		true
 	})
 }
 
@@ -424,7 +417,7 @@ pub fn entry(index: f64) -> Result<Entry, String> {
 /// whether it is TypeScript: the parse failed.
 const FAILED: u32 = 1 << 31;
 
-/// Parses with the session's tree of its language, in TypeScript when a component's script tag
+/// Parses with the session's tree, in TypeScript when a component's script tag
 /// says so, erasing only TypeScript; `finish` gets the tree, its roots or the error the parse
 /// failed with, the options as they ended up and the words.
 pub(crate) fn read<R>(
@@ -441,9 +434,7 @@ pub(crate) fn read<R>(
 	};
 	SESSION.with(|session| {
 		let session = &mut *session.borrow_mut();
-		session.typescript = typescript;
-		let slot = &mut session.trees[typescript as usize];
-		let reused = slot.take().map(|mut ast| {
+		let reused = session.tree.take().map(|mut ast| {
 			ast.clear();
 			ast
 		});
@@ -469,7 +460,7 @@ pub(crate) fn read<R>(
 			ast.erased.clear();
 		}
 		let answer = finish(&mut ast, parsed, options, &mut session.words);
-		*slot = Some(ast);
+		session.tree = Some(ast);
 		answer
 	})
 }

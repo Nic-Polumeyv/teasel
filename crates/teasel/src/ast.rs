@@ -377,9 +377,8 @@ impl Ast {
 		}
 	}
 
-	/// The tree's buffers the decoder reads in place, in the order `VIEWS` names them; a
-	/// TypeScript tree's tables last.
-	pub fn views(&mut self, typescript: bool, out: &mut impl FnMut(Option<&mut dyn Raw>)) {
+	/// The tree's buffers the decoder reads in place, in the order `VIEWS` names them.
+	pub fn views(&mut self, out: &mut impl FnMut(Option<&mut dyn Raw>)) {
 		out(Some(&mut self.nodes));
 		out(Some(&mut self.lists));
 		out(Some(&mut self.numbers));
@@ -401,14 +400,11 @@ impl Ast {
 			Some(scopes) => scopes.views().into_iter().for_each(|view| out(Some(view))),
 			None => (0..crate::scopes::Scopes::VIEWS).for_each(|_| out(None)),
 		}
-		if typescript {
-			self.extras.views(out);
-		}
+		self.extras.views(out);
 	}
 }
 
-/// The names of the buffers `Ast::views` visits, in its order, which the decoder reads them by;
-/// a JavaScript tree has the first `JS_VIEWS` of them.
+/// The names of the buffers `Ast::views` visits, in its order, which the decoder reads them by.
 pub const VIEWS: [&str; 30] = [
 	"nodes",
 	"lists",
@@ -441,8 +437,6 @@ pub const VIEWS: [&str; 30] = [
 	"extras_slots",
 	"extras",
 ];
-
-pub const JS_VIEWS: usize = VIEWS.len() - 2;
 
 impl Ast {
 	/// Appends the children of `id` in source order.

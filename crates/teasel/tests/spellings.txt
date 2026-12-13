@@ -563,7 +563,6 @@ topLevelAwait
 trailing
 true
 trueType
-ts
 ty
 type
 typeAnnotation

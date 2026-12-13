@@ -40,7 +40,7 @@ export interface Layout {
 	/** The records beside the nodes and the tables, by their view's name. */
 	records: Record<'comments' | 'attached' | 'spans' | 'marks', { size: number; fields: Field[] }>;
 	none: Missing;
-	views: { js: string[]; ts?: string[] };
+	views: string[];
 	/** How each kind is spelled and what TypeScript adds to it, by tag; each table's name, its record's size and how its rows are spelled. */
 	recipes: { kinds: RawOp[][]; rows: [name: string, size: number, ops: RawOp[]][]; adds?: RawOp[][]; erased?: RawOp[] };
 }
@@ -64,8 +64,6 @@ interface Op {
 
 interface Language {
 	layout: Layout;
-	/** Each view's place in the tree, by name. */
-	at: At;
 	/** By a kind's tag, resolved the first time the kind is met. */
 	recipes: (Op[] | undefined)[];
 	/** What TypeScript adds to each kind, by the kind's tag. */
@@ -75,11 +73,6 @@ interface Language {
 	sets: Map<number, Builder[]>;
 	last: number;
 	builders: Builder[] | undefined;
-	/** The state of the last answer read from `tree`, kept for the next. */
-	state: State | undefined;
-	tree: Tree | undefined;
-	/** Where the tree's buffers sat when the state was taken, as the answer folds it. */
-	sat: [number, number];
 }
 
 /** A node from its id and the node it sits in. */
@@ -105,6 +98,13 @@ interface Compiled {
 	js: Language;
 	/** Made on the first TypeScript answer. */
 	ts: Language | undefined;
+	/** Each view's place in the tree, by name. */
+	at: At;
+	/** The state of the last answer read from `tree`, kept for the next. */
+	state: State | undefined;
+	tree: Tree | undefined;
+	/** Where the tree's buffers sat when the state was taken, as the answer folds it. */
+	sat: [number, number];
 }
 
 /** A field by its path, `a` or `a.b.c`, an inner field at its offset in the record. */
@@ -124,14 +124,14 @@ export function operations(raw: RawOp[]): Op[] {
 
 // a literal: an object filled by computed keys turns into a dictionary, a hash lookup per read
 function places(views: string[]) {
-	const of = (name: string) => 1 + views.indexOf(name);
-	return { nodes: of('nodes'), lists: of('lists'), numbers: of('numbers'), text: of('text'), starts: of('starts'), marks: of('marks'), units: of('units'), spans: of('spans'), parenthesized: of('parenthesized'), erased: of('erased'), comments: of('comments'), attached_slots: of('attached_slots'), attached: of('attached'), modifiers: of('modifiers'), slices: of('slices'), scopes: of('scopes'), bindings: of('bindings'), references: of('references'), roots: of('roots'), of_node: of('of_node'), of_identifier: of('of_identifier'), root_of: of('root_of'), declared_by: of('declared_by'), declared_by_at: of('declared_by_at'), writes_of: of('writes_of'), writes_of_at: of('writes_of_at'), extras_slots: of('extras_slots'), extras: of('extras'), rare: of('rare'), late: of('late'), /** Past the last view's length in the answer's words: where the tree's buffers sit, folded into two. */ sits: 1 + views.length };
+	const of = (name: string) => views.indexOf(name);
+	return { nodes: of('nodes'), lists: of('lists'), numbers: of('numbers'), text: of('text'), starts: of('starts'), marks: of('marks'), units: of('units'), spans: of('spans'), parenthesized: of('parenthesized'), erased: of('erased'), comments: of('comments'), attached_slots: of('attached_slots'), attached: of('attached'), modifiers: of('modifiers'), slices: of('slices'), scopes: of('scopes'), bindings: of('bindings'), references: of('references'), roots: of('roots'), of_node: of('of_node'), of_identifier: of('of_identifier'), root_of: of('root_of'), declared_by: of('declared_by'), declared_by_at: of('declared_by_at'), writes_of: of('writes_of'), writes_of_at: of('writes_of_at'), extras_slots: of('extras_slots'), extras: of('extras'), rare: of('rare'), late: of('late'), /** Past the last view's length in the answer's words: where the tree's buffers sit, folded into two. */ sits: views.length };
 }
-/** Each view's place in a tree; zero for a view the tree does not have. */
+/** Each view's place in the tree. */
 type At = ReturnType<typeof places>;
 
-function language(layout: Layout, views: string[], typescript: boolean): Language {
-	const out: Language = { layout, at: places(views), recipes: new Array(layout.kinds.length), adds: [], erased: [], sets: new Map(), last: -1, builders: undefined, state: undefined, tree: undefined, sat: [-1, -1] };
+function language(layout: Layout, typescript: boolean): Language {
+	const out: Language = { layout, recipes: new Array(layout.kinds.length), adds: [], erased: [], sets: new Map(), last: -1, builders: undefined };
 	if (typescript) {
 		out.adds = layout.recipes.adds!.map(operations);
 		out.erased = operations(layout.recipes.erased!);
@@ -178,8 +178,12 @@ function compile(engine: Views): Compiled {
 		blank,
 		R,
 		rows: undefined,
-		js: language(layout, layout.views.js, false),
+		js: language(layout, false),
 		ts: undefined,
+		at: places(layout.views),
+		state: undefined,
+		tree: undefined,
+		sat: [-1, -1],
 	};
 	compiled.set(engine, made);
 	return made;
@@ -1075,7 +1079,7 @@ function comments(S: State, parent: Decoded | undefined): Decoded[] {
 
 const filled = (tree: Tree, words: Uint32Array, lens: number, at: number) => (words[lens + at] === 0 ? null : (tree[at] as Uint32Array).subarray(0, words[lens + at]));
 
-// `words[lens]`: the options the answer was read with, TypeScript on when a component's script tag said so and erasure off where nothing is TypeScript, and whether the parse failed; each view's length follows it, then where the tree's buffers sit
+// `words[lens - 1]`: the options the answer was read with, TypeScript on when a component's script tag said so and erasure off where nothing is TypeScript, and whether the parse failed; each view's length follows it, then where the tree's buffers sit
 /** The engine's option word bit by bit, as `Options` in parser/mod.rs has it. */
 export const WORD = { typescript: 1, erase: 2, errorRecovery: 4 } as const;
 const FAILED = 1 << 31;
@@ -1159,19 +1163,19 @@ class Answer {
  */
 export function decode(words: Uint32Array, source: string, engine: Views): Decoded {
 	const C = compile(engine);
-	const lens = 1 + words[0];
-	const what = words[lens];
+	const lens = 2 + words[0];
+	const what = words[lens - 1];
 	const typescript = (what & WORD.typescript) !== 0;
-	const G = typescript ? (C.ts ??= language(C.layout, C.layout.views.ts!, true)) : C.js;
-	const at = G.at;
+	const G = typescript ? (C.ts ??= language(C.layout, true)) : C.js;
+	const at = C.at;
 	const lo = words[lens + at.sits], hi = words[lens + at.sits + 1];
-	const moved = lo !== G.sat[0] || hi !== G.sat[1];
-	G.sat[0] = lo;
-	G.sat[1] = hi;
-	const tree = engine.tree(typescript, moved);
+	const moved = lo !== C.sat[0] || hi !== C.sat[1];
+	C.sat[0] = lo;
+	C.sat[1] = hi;
+	const tree = engine.tree(moved);
 	if ((what & FAILED) !== 0) {
 		// the addon sets moved views in the array it keeps, which the state would not see change
-		if (moved) G.state = undefined;
+		if (moved) C.state = undefined;
 		return failure(C, tree, words, lens, at, source);
 	}
 	const erase = (what & WORD.erase) !== 0;
@@ -1180,10 +1184,10 @@ export function decode(words: Uint32Array, source: string, engine: Views): Decod
 	const config = (scoped ? FACTS : 0) | (erase ? ERASE : 0);
 	const B = G.last === config ? G.builders! : builders(C, G, config, typescript);
 	// the state stays with the tree's views, one answer at a time: only what an answer changes is set
-	let S = G.state;
-	if (S === undefined || moved || G.tree !== tree) {
-		G.tree = tree;
-		S = G.state = {
+	let S = C.state;
+	if (S === undefined || moved || C.tree !== tree) {
+		C.tree = tree;
+		S = C.state = {
 			source,
 			scopes: NO_ROWS,
 			bindings: NO_ROWS,
@@ -1218,7 +1222,7 @@ export function decode(words: Uint32Array, source: string, engine: Views): Decod
 			writes_of: tree[at.writes_of] as Uint32Array,
 			writes_of_at: tree[at.writes_of_at] as Uint32Array,
 			extras_slots: null,
-			extras: typescript ? (tree[at.extras] as Uint32Array) : NO_WORDS,
+			extras: (tree[at.extras] as Uint32Array | undefined) ?? NO_WORDS,
 			name_only: false,
 			adopted: [],
 			kept: [],
@@ -1226,6 +1230,7 @@ export function decode(words: Uint32Array, source: string, engine: Views): Decod
 		};
 	}
 	S.source = source;
+	S.G = G;
 	S.erase = erase;
 	S.J = B;
 	S.strings = strings(C, tree, words, lens, at);

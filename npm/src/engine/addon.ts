@@ -6,7 +6,7 @@ import type { Engine, Tree } from '../types.ts';
 /** `crates/teasel-node/src/lib.rs`: the operations over a source, the source as V8's bytes. */
 export interface Addon extends Omit<Engine, 'parse' | 'tree'> {
 	readonly parse: (source: Uint8Array, flags: number, language: number) => Uint32Array;
-	/** Whether the tree is the TypeScript one, then each view as long as its buffer's room; the lengths ride in the answer's words. */
+	/** Each view as long as its buffer's room; the lengths ride in the answer's words. */
 	readonly tree: () => Tree | undefined;
 }
 

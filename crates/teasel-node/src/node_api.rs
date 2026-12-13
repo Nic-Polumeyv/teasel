@@ -97,7 +97,6 @@ api! {
 	fn napi_create_string_utf8(env: Env, text: *const c_char, length: usize, result: *mut Value) -> Status;
 	fn napi_create_array_with_length(env: Env, length: usize, result: *mut Value) -> Status;
 	fn napi_set_element(env: Env, array: Value, index: u32, value: Value) -> Status;
-	fn napi_create_uint32(env: Env, value: u32, result: *mut Value) -> Status;
 	fn napi_throw_error(env: Env, code: *const c_char, message: *const c_char) -> Status;
 	fn napi_get_undefined(env: Env, result: *mut Value) -> Status;
 }

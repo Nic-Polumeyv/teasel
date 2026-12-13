@@ -16,9 +16,8 @@ use teasel::handed::{Allocation, Element, Raw};
 #[cfg(all(target_env = "msvc", not(target_feature = "crt-static")))]
 compile_error!("the addon links the C runtime statically: build with .cargo/config.toml's rustflags");
 
-/// What JavaScript holds: the view of the words, then the views of the JavaScript tree and of
-/// the TypeScript one, each an array.
-const VIEWS: usize = 3;
+/// What JavaScript holds: the view of the words, then the array of the tree's views.
+const VIEWS: usize = 2;
 
 thread_local! {
 	static VIEW: Cell<(Env, [Ref; VIEWS])> = const { Cell::new((null_mut(), [null_mut(); VIEWS])) };
@@ -103,34 +102,30 @@ unsafe extern "C" fn parse(env: Env, info: CallbackInfo) -> Value {
 	})
 }
 
-// the views of the last parse's tree, in the layout's order, `undefined` for a table the parse did not
-// fill, its first element whether the tree is the TypeScript one; undefined before any. The array is kept: a call
-// sets the views whose buffers moved since the last, and the answer's words say when one has
+// the views of the last parse's tree, in the layout's order, `undefined` for a table no parse has
+// filled; undefined before any. The array is kept: a call sets the views whose buffers moved since
+// the last, and the answer's words say when one has
 unsafe extern "C" fn tree(env: Env, _: CallbackInfo) -> Value {
 	guard(env, || {
 		in_env(env, || {
 			let mut moved = Vec::new();
 			let mut count = 0;
-			let typescript = teasel::engine::tree(&mut |buffer| {
-				count += 1;
+			let found = teasel::engine::tree(&mut |buffer| {
 				if let Some(buffer) = buffer {
 					moved.push((count, buffer_view(env, buffer)));
 				}
+				count += 1;
 			});
-			let Some(typescript) = typescript else {
+			if !found {
 				return undefined(env);
-			};
-			let slot = 1 + typescript as usize;
+			}
+			let slot = 1;
 			let (_, mut refs) = VIEW.get();
 			let mut array = null_mut();
 			if refs[slot].is_null() {
 				check(
-					unsafe { node_api::napi_create_array_with_length(env, 1 + count as usize, &mut array) },
+					unsafe { node_api::napi_create_array_with_length(env, count as usize, &mut array) },
 					"an array",
-				)?;
-				check(
-					unsafe { node_api::napi_set_element(env, array, 0, uint32(env, typescript as u32)?) },
-					"an element",
 				)?;
 				check(
 					unsafe { node_api::napi_create_reference(env, array, 1, &mut refs[slot]) },
@@ -162,12 +157,6 @@ fn kind_of(element: Element) -> i32 {
 		Element::U32 => node_api::UINT32_ARRAY,
 		Element::F64 => node_api::FLOAT64_ARRAY,
 	}
-}
-
-fn uint32(env: Env, value: u32) -> Result<Value> {
-	out(null_mut(), "a number", |r| unsafe {
-		node_api::napi_create_uint32(env, value, r)
-	})
 }
 
 unsafe extern "C" fn layout(env: Env, _: CallbackInfo) -> Value {
