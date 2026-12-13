@@ -64,7 +64,7 @@ impl<'a> Writer<'a> {
 		}
 	}
 
-	/// An answer as JSON: the root as `node`, then what the options add; a parse that failed has `node` null and its `error`.
+	/// An answer as JSON: the root as `node`; a parse that failed has `node` null and its `error`.
 	pub(crate) fn answer(mut self, entry: Entry, parsed: Result<List, SyntaxError>) -> String {
 		self.markup = matches!(entry, Entry::Svelte | Entry::StyleSheet);
 		self.json.object();

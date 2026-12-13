@@ -449,7 +449,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	}
 
 	pub(super) fn declares_export(&self, name: StrId) -> bool {
-		if TS && self.exports_in_script() {
+		if TS && self.in_module_block() {
 			return true;
 		}
 		self.scratch.checks.names[0].has(name, VAR | LEXICAL | TYPE | EXPORT_ONLY)

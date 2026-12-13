@@ -787,7 +787,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		}
 	}
 
-	pub(super) fn exports_in_script(&self) -> bool {
+	pub(super) fn in_module_block(&self) -> bool {
 		self.scratch.ts.state.module_blocks > 0
 	}
 

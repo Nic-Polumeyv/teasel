@@ -143,12 +143,12 @@ The crate has no dependencies.
 use teasel::{Entry, Options};
 
 let (ast, parsed) = teasel::parse_at(source, 0, Entry::Svelte, Options::default(), "");
-let json = teasel::estree::parse(source, Entry::Svelte, 0, Options::default());
+let json = teasel::estree::parse(source, Entry::Svelte, Options::default());
 ```
 
 ```
 teasel --svelte App.svelte
-teasel --typescript --module file.ts
+teasel --typescript file.ts
 teasel --stylesheet style.css
 ```
 

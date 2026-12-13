@@ -79,9 +79,7 @@ fn main() -> ExitCode {
 		}
 	}
 	let Some(file) = file else {
-		eprintln!(
-			"usage: teasel [--module] [--typescript] [--erase] [--recover] [--stylesheet|--svelte] FILE"
-		);
+		eprintln!("usage: teasel [--typescript] [--erase] [--recover] [--stylesheet|--svelte] FILE");
 		return ExitCode::FAILURE;
 	};
 	let source = match std::fs::read_to_string(&file) {
