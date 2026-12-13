@@ -69,6 +69,8 @@ pub enum Op {
 	/// A BigInt literal's value, null in JSON because JSON cannot hold one.
 	BigIntValue(&'static str),
 	ConstBool(&'static str, bool),
+	/// A text under a key.
+	Text(&'static str, &'static str),
 	Null(&'static str),
 	EmptyList(&'static str),
 	/// An object of its own under the key.
@@ -155,6 +157,7 @@ impl Op {
 			BigIntValue(k) => ("bigintvalue", k, None, Rest::Nothing),
 			RegExp(k, pattern, flags) => ("regexp", k, Some(pattern), Rest::Second(flags)),
 			ConstBool(k, value) => ("constbool", k, None, Rest::Bool(value)),
+			Text(k, text) => ("text", k, None, Rest::Other(text)),
 			Null(k) => ("null", k, None, Rest::Nothing),
 			EmptyList(k) => ("emptylist", k, None, Rest::Nothing),
 			Object(k, inner) => ("object", k, None, Rest::Ops(inner)),
@@ -209,8 +212,8 @@ const fn fits(ops: &'static [Op]) -> &'static [Op] {
 	let mut i = 0;
 	while i < ops.len() {
 		let fits = match ops[i] {
-			Type(_) | Bare(_) | Inner(..) | Comments(_) | BigInt | BigIntValue(_) | ConstBool(..) | Null(_)
-			| EmptyList(_) | Keep(_) => true,
+			Type(_) | Bare(_) | Inner(..) | Comments(_) | BigInt | BigIntValue(_) | ConstBool(..) | Text(..)
+			| Null(_) | EmptyList(_) | Keep(_) => true,
 			Node(_, slot) | Through(slot) | Splice(slot) => matches!(slot.ty, Ty::Node),
 			OtherName(_, slot, binding) => matches!((slot.ty, binding.ty), (Ty::Node, Ty::Node)),
 			Opt(_, slot) => matches!(slot.ty, Ty::OptNode | Ty::OptStr | Ty::OptU32 | Ty::OptSlice),
@@ -270,7 +273,7 @@ macro_rules! by_kind {
 /// Every kind's recipe.
 pub static KINDS: ByKind = {
 	let (kinds, named) = by_kind! {
-		Program: &[Type("Program"), List("body", at!(body)), BoolNames("sourceType", at!(module), &["module", "script"])],
+		Program: &[Type("Program"), List("body", at!(body)), Text("sourceType", "module")],
 		Identifier: &[Type("Identifier"), Str("name", at!(name))],
 		PrivateIdentifier: &[Type("PrivateIdentifier"), Str("name", at!(name))],
 		NumberLiteral: &[Type("Literal"), Float("value", at!(value)), Inner("raw", 0, 0)],

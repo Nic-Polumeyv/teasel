@@ -21,8 +21,8 @@ fn suite() -> Option<PathBuf> {
 	}
 }
 
-/// Every file that parses, sorted, each with its source and whether it is a module.
-fn parsing(root: &Path) -> Vec<(String, String, bool)> {
+/// Every file that parses, sorted, each with its source.
+fn parsing(root: &Path) -> Vec<(String, String)> {
 	let mut out = Vec::new();
 	for dir in ["pass", "pass-explicit"] {
 		let mut names: Vec<String> = fs::read_dir(root.join(dir))
@@ -32,24 +32,25 @@ fn parsing(root: &Path) -> Vec<(String, String, bool)> {
 		names.sort();
 		for name in names {
 			let source = String::from_utf8_lossy(&fs::read(root.join(dir).join(&name)).unwrap()).into_owned();
-			out.push((format!("{dir}/{name}"), source, name.contains(".module.")));
+			if !read(&source, Entry::Program, 0, 0).starts_with("{\"node\":null") {
+				out.push((format!("{dir}/{name}"), source));
+			}
 		}
 	}
 	out
 }
 
-fn read(source: &str, entry: Entry, offset: u32, module: bool, flags: u32) -> String {
-	let module = if module { Options::MODULE } else { 0 };
-	parse(source, entry, offset, Options(module | flags))
+fn read(source: &str, entry: Entry, offset: u32, flags: u32) -> String {
+	parse(source, entry, offset, Options(flags))
 }
 
 #[test]
 fn recovery_changes_nothing_that_parses() {
 	let Some(root) = suite() else { return };
 	let mut differ = Vec::new();
-	for (path, source, module) in parsing(&root) {
-		let strict = read(&source, Entry::Program, 0, module, 0);
-		let recovered = read(&source, Entry::Program, 0, module, Options::ERROR_RECOVERY);
+	for (path, source) in parsing(&root) {
+		let strict = read(&source, Entry::Program, 0, 0);
+		let recovered = read(&source, Entry::Program, 0, Options::ERROR_RECOVERY);
 		if strict != recovered {
 			differ.push(path);
 		}
@@ -146,11 +147,11 @@ fn byte_at(source: &str, utf16: u32) -> u32 {
 fn an_entry_reads_what_the_program_read() {
 	let Some(root) = suite() else { return };
 	let mut differ = Vec::new();
-	for (path, source, module) in parsing(&root) {
-		let program = bare(&read(&source, Entry::Program, 0, module, 0));
+	for (path, source) in parsing(&root) {
+		let program = bare(&read(&source, Entry::Program, 0, 0));
 		let mut at = 0u32;
 		while (at as usize) < source.len() {
-			let answer = bare(&read(&source, Entry::Statement, at, module, 0));
+			let answer = bare(&read(&source, Entry::Statement, at, 0));
 			let Some(node) = node_of(&answer) else { break };
 			// the next statement is read from where this one ends
 			let from = node.find(",\"end\":").unwrap() + 7;
@@ -180,14 +181,14 @@ fn an_entry_reads_what_the_program_read() {
 fn a_file_cut_anywhere_is_read_without_a_panic() {
 	let Some(root) = suite() else { return };
 	let mut panicked = Vec::new();
-	for (path, source, module) in parsing(&root) {
+	for (path, source) in parsing(&root) {
 		for (i, byte) in source.bytes().enumerate() {
 			if byte != b'\n' {
 				continue;
 			}
 			let cut = &source[..i];
 			for flags in [0, Options::ERROR_RECOVERY] {
-				let read = std::panic::catch_unwind(|| read(cut, Entry::Program, 0, module, flags));
+				let read = std::panic::catch_unwind(|| read(cut, Entry::Program, 0, flags));
 				if read.is_err() {
 					panicked.push(format!("{path} cut at {i} with {flags:?}"));
 				}
@@ -218,7 +219,7 @@ fn kept(json: &str) -> Vec<(u32, u32)> {
 // a node comes before what it contains: a field precedes the decorators that share its start
 #[test]
 fn kept_nodes_are_in_source_order() {
-	let options = Options(Options::MODULE | Options::TYPESCRIPT | Options::ERASE);
+	let options = Options(Options::TYPESCRIPT | Options::ERASE);
 	let answer = parse("class C { @a @b accessor x = 1; }", Entry::Program, 0, options);
 	assert_eq!(kept(&answer), [(10, 31), (10, 12), (13, 15)]);
 }
@@ -249,9 +250,8 @@ fn escaped(path: &str, ast: &Ast, roots: List, out: &mut Vec<String>) {
 fn no_child_ends_past_its_parent() {
 	let Some(root) = suite() else { return };
 	let mut wrong = Vec::new();
-	for (path, source, module) in parsing(&root) {
-		let options = Options(if module { Options::MODULE } else { 0 });
-		if let (ast, Ok((roots, _))) = teasel::parse_at(&source, 0, Entry::Program, options, "") {
+	for (path, source) in parsing(&root) {
+		if let (ast, Ok((roots, _))) = teasel::parse_at(&source, 0, Entry::Program, Options(0), "") {
 			escaped(&path, &ast, roots, &mut wrong);
 		}
 	}
@@ -263,8 +263,7 @@ fn no_child_ends_past_its_parent() {
 			continue;
 		}
 		let source = fs::read_to_string(&file).unwrap();
-		let module = if name.contains(".script.") { 0 } else { Options::MODULE };
-		let options = Options(module | Options::TYPESCRIPT);
+		let options = Options(Options::TYPESCRIPT);
 		if let (ast, Ok((roots, _))) = teasel::parse_at(&source, 0, Entry::Program, options, "") {
 			escaped(name, &ast, roots, &mut wrong);
 		}

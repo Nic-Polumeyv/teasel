@@ -340,12 +340,6 @@ const fn ty(ty: Ty) -> &'static str {
 /// The whole source as `entry` reads it: a program, a stylesheet or a Svelte component. Its words
 /// at `words`.
 pub fn parse(source: &str, options: Options, entry: Entry) {
-	// a program the bridges read is a module, as a component's scripts are
-	let options = if entry == Entry::Program {
-		options.with(Options::MODULE)
-	} else {
-		options
-	};
 	let positions = Positions::new(source);
 	read(source, options, entry, 0, |ast, parsed, options, words| {
 		let failed = parsed.is_err();

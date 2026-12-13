@@ -172,7 +172,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		ast: &'a mut Ast,
 		scratch: &'a mut Scratch,
 	) -> Self {
-		let module = options.has(Options::MODULE);
 		let comments = std::mem::take(&mut ast.comments);
 		// a walker asks with a few short texts, the same one many times in a row
 		if scratch.stops_of != stop {
@@ -193,7 +192,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				scratch.stop_assertion |= word == "as" || word == "satisfies";
 			}
 		}
-		let mut lexer = Lexer::at(src, at as usize, module, comments);
+		let mut lexer = Lexer::at(src, at as usize, comments);
 		lexer.at_sign = TS;
 		let mut parser = Self::with_lexer(src, ast, scratch, options, lexer);
 		parser.prev_end = at;

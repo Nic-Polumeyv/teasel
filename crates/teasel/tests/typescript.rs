@@ -122,6 +122,82 @@ const BY_NAME: &[(&str, &str)] = &[
 		"jsdocDisallowedInTypescript.ts",
 		"a JSDoc type outside a comment, which the checker refuses",
 	),
+	(
+		"asyncArrowFunction2_es2017.ts",
+		"await as a name, which TypeScript allows in a script",
+	),
+	(
+		"asyncArrowFunction2_es5.ts",
+		"await as a name, which TypeScript allows in a script",
+	),
+	(
+		"asyncArrowFunction2_es6.ts",
+		"await as a name, which TypeScript allows in a script",
+	),
+	(
+		"asyncArrowFunction4_es2017.ts",
+		"await as a name, which TypeScript allows in a script",
+	),
+	(
+		"asyncArrowFunction4_es5.ts",
+		"await as a name, which TypeScript allows in a script",
+	),
+	(
+		"asyncArrowFunction4_es6.ts",
+		"await as a name, which TypeScript allows in a script",
+	),
+	(
+		"asyncFunctionDeclaration11_es2017.ts",
+		"await as a name, which TypeScript allows in a script",
+	),
+	(
+		"asyncFunctionDeclaration11_es5.ts",
+		"await as a name, which TypeScript allows in a script",
+	),
+	(
+		"asyncFunctionDeclaration11_es6.ts",
+		"await as a name, which TypeScript allows in a script",
+	),
+	(
+		"asyncFunctionDeclaration2_es2017.ts",
+		"await as a name, which TypeScript allows in a script",
+	),
+	(
+		"asyncFunctionDeclaration2_es5.ts",
+		"await as a name, which TypeScript allows in a script",
+	),
+	(
+		"asyncFunctionDeclaration2_es6.ts",
+		"await as a name, which TypeScript allows in a script",
+	),
+	(
+		"asyncFunctionDeclaration4_es2017.ts",
+		"await as a name, which TypeScript allows in a script",
+	),
+	(
+		"asyncFunctionDeclaration4_es5.ts",
+		"await as a name, which TypeScript allows in a script",
+	),
+	(
+		"asyncFunctionDeclaration4_es6.ts",
+		"await as a name, which TypeScript allows in a script",
+	),
+	(
+		"asyncOrYieldAsBindingIdentifier1.ts",
+		"await as a name, which TypeScript allows in a script",
+	),
+	(
+		"classStaticBlock22.ts",
+		"await as a name, which TypeScript allows in a script",
+	),
+	(
+		"VariableDeclaration13_es6.ts",
+		"let as a name, which TypeScript allows in a script",
+	),
+	(
+		"topLevelAwaitNonModule.ts",
+		"top-level await, which TypeScript refuses in a script",
+	),
 ];
 
 /// Cases whose error TypeScript reports on a later line than the parser.
@@ -132,18 +208,6 @@ const REPORTED_LATER: &[(&str, &str)] = &[
 	),
 	("scannerS7.4_A2_T2.ts", "an unclosed comment reported where it opens"),
 ];
-
-/// A file TypeScript treats as a module: one with an import or export of its own, or `import.meta`.
-fn is_module(source: &str) -> bool {
-	source.contains("import.meta")
-		|| source.lines().any(|line| {
-			let line = line.trim_start();
-			["import", "export"].iter().any(|word| {
-				line.strip_prefix(word)
-					.is_some_and(|after| !after.starts_with(|c: char| c.is_alphanumeric() || c == '_' || c == '$'))
-			})
-		})
-}
 
 /// TypeScript's baselines number a case's lines after dropping its byte order mark, its option lines
 /// and the empty lines before its code.
@@ -259,8 +323,7 @@ fn conformance() {
 		}
 		let excused = |c: &String| CHECKER.iter().any(|(code, _)| code == c);
 		let grammar_error = codes.iter().any(|c| c.starts_with('1') && c.len() == 4 && !excused(c));
-		let module = if is_module(&source) { Options::MODULE } else { 0 };
-		let answer = parse(&source, Entry::Program, 0, Options(Options::TYPESCRIPT | module));
+		let answer = parse(&source, Entry::Program, 0, Options(Options::TYPESCRIPT));
 		let failed = answer.starts_with("{\"node\":null");
 		counted += 1;
 		let later = REPORTED_LATER.iter().any(|(n, _)| *n == name);

@@ -144,7 +144,6 @@ pub(crate) struct Parser<'a, const TS: bool> {
 	/// left in them is forgotten when a list first asks, not when a read starts.
 	pub(super) lists_forgotten: bool,
 	pub(super) ctx: Ctx,
-	pub(super) module: bool,
 	pub(super) strict: bool,
 	pub(super) depth: u32,
 	pub error: bool,
@@ -300,7 +299,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		options: crate::parser::Options,
 		lexer: Lexer<'a>,
 	) -> Self {
-		let module = options.has(crate::parser::Options::MODULE);
 		Parser {
 			src,
 			lexer,
@@ -321,11 +319,10 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			covering: false,
 			lists_forgotten: false,
 			ctx: Ctx {
-				can_await: module,
+				can_await: true,
 				..Ctx::default()
 			},
-			module,
-			strict: module,
+			strict: true,
 			depth: 0,
 			error: false,
 			err: None,
@@ -2134,7 +2131,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	/// A lexer of its own after the token at the cursor, reading as the parser's does: a
 	/// recovering one reads past what it records.
 	fn scout(&self) -> Lexer<'a> {
-		let mut lexer = Lexer::new(self.src, self.module, false);
+		let mut lexer = Lexer::new(self.src, false);
 		lexer.strict = self.lexer.strict;
 		lexer.at_sign = self.lexer.at_sign;
 		lexer.recover = self.lexer.recover;
@@ -2783,9 +2780,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				}
 				if escaped {
 					return self.raise(start, Code::ImportMetaEscaped);
-				}
-				if !self.module {
-					return self.raise(start, Code::ImportMetaOutsideModule);
 				}
 				self.add(NodeKind::MetaProperty { meta, property }, start)
 			}

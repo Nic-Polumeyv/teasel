@@ -1,8 +1,7 @@
 //! A file for each feature of the language under `tests/fixtures/js` and `tests/fixtures/ts`, a
 //! stylesheet under `tests/fixtures/css`, its answer pinned beside it as `NAME.json`: the tree
 //! with comments and scopes, or the error.
-//! A file is a module unless its name ends in `.script.js` or `.script.ts`; a name says what else is on:
-//! `erase`, `recover` for `errorRecovery`, or `legacy` and `proposal` for decorators.
+//! A name says what is on: `erase`, or `recover` for `errorRecovery`.
 //! `UPDATE=1` rewrites the pins once a change is meant.
 
 mod common;
@@ -60,13 +59,7 @@ fn files() {
 			let name = file.file_name().unwrap().to_str().unwrap();
 			let stem = name.split('.').next().unwrap();
 			let source = fs::read_to_string(&file).unwrap();
-			let mut flags = 0;
-			if !name.contains(".script.") {
-				flags |= Options::MODULE;
-			}
-			if language == "ts" {
-				flags |= Options::TYPESCRIPT;
-			}
+			let mut flags = if language == "ts" { Options::TYPESCRIPT } else { 0 };
 			for (word, bit) in [("erase", Options::ERASE), ("recover", Options::ERROR_RECOVERY)] {
 				if stem.contains(word) {
 					flags |= bit;

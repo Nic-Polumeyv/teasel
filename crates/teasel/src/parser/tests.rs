@@ -145,7 +145,7 @@ fn expr(src: &str) -> String {
 }
 
 fn module_error(src: &str) -> String {
-	match program(src, Options(Options::MODULE)) {
+	match program(src, Options(0)) {
 		Ok(_) => panic!("no error for {src:?}"),
 		Err(e) => e.to_string(),
 	}
@@ -173,7 +173,7 @@ fn a_literal_keeps_its_facts() {
 	assert_eq!(module_error("async (...r, a = 1) => 1;"), "comma_after_rest (11)");
 	program(
 		"({a = 1} = b); [{a = 1}] = b; for ({a = 1} of b);",
-		Options(Options::MODULE),
+		Options(0),
 	)
 	.unwrap();
 }
@@ -181,7 +181,7 @@ fn a_literal_keeps_its_facts() {
 /// A list the closer reader decides is read right, and where it is unsure the parser tries.
 #[test]
 fn a_decided_list_is_read_right() {
-	let module = Options(Options::MODULE);
+	let module = Options(0);
 	for src in [
 		"f((a = b.default / 2, c = \"/\") => 1, \"x)\" + \"\");",
 		"x = (a = b?.delete / 2, c = \"/\") => c; y = \")\" + \"\";",
@@ -204,7 +204,7 @@ fn a_decided_list_is_read_right() {
 
 #[test]
 fn consumed_end() {
-	let options = Options(Options::MODULE);
+	let options = Options(0);
 	let end = |src: &str, offset: u32| at(Entry::Expression, src, offset, options, "").unwrap().2;
 	assert_eq!(end("{a /* c */ }", 1), 10);
 	assert_eq!(end("{(a) }", 1), 4);
@@ -248,13 +248,13 @@ fn a_language_is_one_of_its_numbers() {
 fn the_session_writes_the_same_words_again() {
 	use crate::Options;
 	use crate::engine::parse;
-	let options = Options(Options::MODULE);
+	let options = Options(0);
 	let source = "let x = /* a */ 1; function f(y) { return x + y; } // b";
 	let words = || crate::engine::words(|words| words.to_vec());
 	// a failed parse answers words too, flagged as such; its first one settles the error buffer
 	parse("a +", options, Entry::Program);
 	let failed = words();
-	assert_eq!((failed[0], failed[1 + failed[0] as usize] & 1), (0, 1));
+	assert_eq!((failed[0], failed[1 + failed[0] as usize] >> 31), (0, 1));
 	parse(source, options, Entry::Program);
 	let first = words();
 	parse("a + b", options, Entry::Program);
@@ -287,17 +287,17 @@ fn nesting_limits() {
 			let arrows = format!("x = {}x{};", "(a = ".repeat(450), ") => a".repeat(450));
 			assert_eq!(module_error(&arrows).as_str(), "nesting_depth (1665)");
 			let typed = format!("x = {}x{};", "(a = ".repeat(450), "): T => a".repeat(450));
-			let error = program(&typed, typescript(Options(Options::MODULE))).unwrap_err();
+			let error = program(&typed, typescript(Options(0))).unwrap_err();
 			assert_eq!((error.text.as_str(), error.pos), ("nesting_depth", 1665));
 			let spine = format!("x = {}c{};", "a ? (b): T => ".repeat(334), " : d".repeat(334));
-			let error = program(&spine, typescript(Options(Options::MODULE))).unwrap_err();
+			let error = program(&spine, typescript(Options(0))).unwrap_err();
 			assert_eq!((error.text.as_str(), error.pos), ("nesting_depth", 4656));
 			// a heritage is an expression that may hold a class
 			let heritage = format!("x = {}a{};", "class extends ".repeat(40_000), " {}".repeat(40_000));
 			assert_eq!(module_error(&heritage).as_str(), "nesting_depth (13962)");
 			let generic = |levels| format!("x = {}a;", "<T>(a) => ".repeat(levels));
-			assert!(program(&generic(831), typescript(Options(Options::MODULE))).is_ok());
-			let error = program(&generic(2000), typescript(Options(Options::MODULE))).unwrap_err();
+			assert!(program(&generic(831), typescript(Options(0))).is_ok());
+			let error = program(&generic(2000), typescript(Options(0))).unwrap_err();
 			assert_eq!((error.text.as_str(), error.pos), ("nesting_depth", 9968));
 			// a list the closer reader leaves undecided is tried once: without its outcome kept, every
 			// enclosing failure tried it again, 2x per level, and 24 levels took 15 s
@@ -332,7 +332,7 @@ fn deep_trees() {
 		// a level of recursion a link would take more than this
 		std::thread::Builder::new().stack_size(1 << 20).spawn(move || {
 			for recover in [0, Options::ERROR_RECOVERY] {
-				let options = Options(Options::MODULE | recover);
+				let options = Options(recover);
 				crate::engine::read(&source, options, Entry::Program, 0, |ast, roots, _, _| {
 					assert!(roots.is_ok());
 					let scopes = ast.scopes.as_ref().unwrap();
@@ -351,10 +351,10 @@ fn deep_trees() {
 		.spawn(move || {
 			let sentence = Code::NestingDepth.sentence().unwrap();
 			let failed = format!(r#"{{"node":null,"error":{{"code":"js_parse_error","args":["{sentence}"],"pos":14,"end":14}}}}"#);
-			assert_eq!(crate::estree::parse(&source, Entry::Program, 0, Options(Options::MODULE)), failed);
+			assert_eq!(crate::estree::parse(&source, Entry::Program, 0, Options(0)), failed);
 			// the facts of an erased wrapper whose child the count left out go on no other node
 			let cut = format!("x = ((v = w as any){}){};", ".b".repeat(5_000), ".b".repeat(5_235));
-			let bits = Options::MODULE | Options::TYPESCRIPT | Options::ERASE | Options::ERROR_RECOVERY;
+			let bits = Options::TYPESCRIPT | Options::ERASE | Options::ERROR_RECOVERY;
 			let recovered = crate::estree::parse(&cut, Entry::Program, 0, Options(bits));
 			assert!(recovered.contains(r#""right":null}"#) && !recovered.contains(r#""writes":[1]"#));
 		})
@@ -365,7 +365,7 @@ fn deep_trees() {
 
 #[test]
 fn entry_points() {
-	let options = Options(Options::MODULE);
+	let options = Options(0);
 	let (ast, id, _) = at(Entry::Pattern, "{#each items as {a, b = 1}, i}", 16, options, "").unwrap();
 	assert_eq!(
 		dump(&ast, id, &plain),
@@ -501,7 +501,7 @@ impl Api {
 
 #[test]
 fn recovery() {
-	let module = Options(Options::MODULE);
+	let module = Options(0);
 	let expr = |src: &str, stop: &str| {
 		let (ast, roots, end) = JS.recovered(src, 1, Entry::Expression, module, stop);
 		(dump(&ast, roots[0], &plain), end)
@@ -668,7 +668,7 @@ fn recovery_prefixes() {
 		}
 	}
 	files.sort();
-	let module = Options(Options::MODULE);
+	let module = Options(0);
 	let mut prefixes = 0;
 	let log = std::env::var("PREFIX_LOG").ok();
 	for path in &files {
@@ -706,7 +706,7 @@ fn recovery_prefixes() {
 
 #[test]
 fn a_component_may_export_what_its_markup_declares() {
-	assert!(program("export { nope };", Options(Options::MODULE)).is_err());
+	assert!(program("export { nope };", Options(0)).is_err());
 	let (_, root) = crate::parse_at("<script>export { nope };</script>", 0, Entry::Svelte, Options::default(), "");
 	assert!(root.is_ok());
 }
@@ -723,7 +723,7 @@ fn phases() {
 		return;
 	};
 	let source = std::fs::read_to_string(path).unwrap();
-	let options = crate::Options(crate::Options::MODULE);
+	let options = crate::Options(0);
 	for _ in 0..300 {
 		let _ = whole(&source, options);
 	}
@@ -742,7 +742,7 @@ fn phases() {
 	let mut tokens = 0;
 	let mut reached = 0;
 	best("lex every token", &mut || {
-		let mut lexer = Lexer::new(&source, true, true);
+		let mut lexer = Lexer::new(&source, true);
 		tokens = 0;
 		loop {
 			let token = lexer.next(false);
@@ -799,14 +799,14 @@ fn phases() {
 	let (mut ast, roots) = whole(&source, options);
 	crate::comments::attach(&mut ast, &source, roots, 0);
 	best("whole parse: positions, parse, comments, scopes, encode, finish", &mut || {
-		crate::engine::parse(&source, Options(Options::MODULE), Entry::Program);
+		crate::engine::parse(&source, Options(0), Entry::Program);
 	});
 	let document = format!(
 		"<script>let items = [1,2,3];</script>\n{}",
 		"{#each items as item}<p class=\"row\" onclick={() => f(item)}>{item + 1}</p>{/each}\n".repeat(200)
 	);
 	best("svelte: 200 each blocks", &mut || {
-		crate::engine::parse(&document, Options(Options::MODULE), Entry::Svelte);
+		crate::engine::parse(&document, Options(0), Entry::Svelte);
 	});
 	best("Json write", &mut || {
 		let _ = Writer::new(&ast, &source, &positions, options)
@@ -836,7 +836,7 @@ fn profile() {
 		return;
 	};
 	let source = std::fs::read_to_string(path).unwrap();
-	let options = crate::Options(crate::Options::MODULE);
+	let options = crate::Options(0);
 	let mut sink = 0usize;
 	let (stacks, cut) = sample(|| {
 		let (ast, _) = whole(&source, options);
@@ -1094,7 +1094,7 @@ fn sample(mut work: impl FnMut()) -> (Vec<Vec<usize>>, usize) {
 #[test]
 fn a_component_marks_what_is_written_in_parentheses() {
 	let marks = |entry, src: &str| {
-		let json = crate::estree::parse(src, entry, 0, Options(Options::MODULE));
+		let json = crate::estree::parse(src, entry, 0, Options(0));
 		assert!(!json.starts_with("{\"node\":null"), "{json}");
 		json.matches("\"parenthesized\":true").count()
 	};
@@ -1109,7 +1109,7 @@ fn a_component_marks_what_is_written_in_parentheses() {
 #[test]
 #[ignore]
 fn alloc_probe() {
-	let options = crate::Options(crate::Options::MODULE);
+	let options = crate::Options(0);
 	let count = |src: &str| {
 		let _ = whole(src, options);
 		let before = ALLOCATIONS.load(std::sync::atomic::Ordering::Relaxed);
@@ -1153,7 +1153,7 @@ fn alloc_probe() {
 #[ignore]
 fn markup_alloc_probe() {
 	let count = |src: &str| {
-		let parse = || crate::engine::parse(src, crate::Options(crate::Options::MODULE), Entry::Svelte);
+		let parse = || crate::engine::parse(src, crate::Options(0), Entry::Svelte);
 		parse();
 		let before = ALLOCATIONS.load(std::sync::atomic::Ordering::Relaxed);
 		parse();
@@ -1217,6 +1217,6 @@ fn layout_sizes() {
 #[test]
 #[should_panic(expected = "is not a character boundary")]
 fn an_offset_inside_a_character_is_refused() {
-	crate::estree::parse("é", Entry::Program, 1, crate::Options(crate::Options::MODULE));
+	crate::estree::parse("é", Entry::Program, 1, crate::Options(0));
 }
 

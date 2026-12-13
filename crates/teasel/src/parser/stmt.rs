@@ -43,21 +43,14 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		if !self.error && TS && self.options.has(crate::parser::Options::ERASE) {
 			self.mark_type_exports(0);
 		}
-		if !self.error && self.module && !self.walker {
+		if !self.error && !self.walker {
 			self.check_exports();
 		}
 		if self.error || self.lexer.error.is_some() || self.lexer.escaped_keyword.is_some() {
 			return None;
 		}
 		let body = self.list(0);
-		Some(self.ast.add(
-			NodeKind::Program {
-				body,
-				module: self.module,
-			},
-			start,
-			self.src.len() as u32,
-		))
+		Some(self.ast.add(NodeKind::Program { body }, start, self.src.len() as u32))
 	}
 
 	/// What a module exports by a name it never declares: each name once, at its last export.
@@ -653,7 +646,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	}
 
 	fn using_statement(&mut self, start: u32, kind: VariableKind, place: u8) -> NodeId {
-		if place == CASE || (place == TOP && !self.module && !(TS && self.exports_in_script())) {
+		if place == CASE {
 			if !self.softly(|p| p.error_arg(start, Code::UsingOutsideBlock, kind.as_str())) {
 				return NodeId::at(0);
 			}
@@ -1956,9 +1949,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		}
 		if place != TOP {
 			return self.raise(start, Code::ImportExportNotTopLevel);
-		}
-		if !self.module && !(TS && self.exports_in_script()) {
-			return self.raise(start, Code::ImportExportInScript);
 		}
 		if is_import {
 			self.import_statement(start)

@@ -144,8 +144,7 @@ for (const file of files) {
 	const svelte = file.endsWith('.svelte');
 	if (svelte) for (const on of [0, WORD.erase, WORD.errorRecovery]) json(`${file} component ${on}`, text, on, SVELTE);
 	const sources: [string, boolean][] = svelte ? [...text.matchAll(script_re)].map((m) => [m[2], /lang=["']?ts/.test(m[1] ?? '')]) : [[text, file.endsWith('.ts')]];
-	// the binary reads a script unless its word says module
-	for (const [source, typescript] of sources) for (const erase of [0, WORD.erase]) json(file, source, WORD.module | (typescript ? WORD.typescript : 0) | erase, JS);
+	for (const [source, typescript] of sources) for (const erase of [0, WORD.erase]) json(file, source, (typescript ? WORD.typescript : 0) | erase, JS);
 }
 {
 	let input = '';

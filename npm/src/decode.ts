@@ -57,7 +57,7 @@ interface Op {
 	at2: number;
 	/** What `constbool` spells, `boolnames`' name for true, or whether `edge` reads the end. */
 	value: any;
-	/** `boolnames`' name for false, or what `enumor` spells when the byte names none. */
+	/** `boolnames`' name for false, what `enumor` spells when the byte names none, or what `text` spells. */
 	other: string;
 	inner: Op[];
 }
@@ -557,6 +557,8 @@ function value<E, St>(B: Spelling<E, St>, op: Op, none: Missing, erase: boolean)
 		}
 		case 'constbool':
 			return B.lit(op.value);
+		case 'text':
+			return B.lit(op.other);
 		case 'null':
 			return B.lit(null);
 		case 'emptylist':
@@ -1088,8 +1090,8 @@ function comments(S: State, parent: Decoded | undefined): Decoded[] {
 const filled = (tree: Tree, words: Uint32Array, lens: number, at: number) => (words[lens + at] === 0 ? null : (tree[at] as Uint32Array).subarray(0, words[lens + at]));
 
 // `words[lens]`: the options the answer was read with, TypeScript on when a component's script tag said so and erasure off where nothing is TypeScript, and whether the parse failed; each view's length follows it, then where the tree's buffers sit
-/** The engine's option word bit by bit, as `Options` in parser/mod.rs has it; a bridge reads every program as a module. */
-export const WORD = { module: 1, typescript: 2, erase: 4, errorRecovery: 8 } as const;
+/** The engine's option word bit by bit, as `Options` in parser/mod.rs has it. */
+export const WORD = { typescript: 2, erase: 4, errorRecovery: 8 } as const;
 const FAILED = 1 << 31;
 
 function table(S: State, tree: Tree, words: Uint32Array, lens: number, rows: Rows, at: number): Decoded[] {

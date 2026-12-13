@@ -1,6 +1,6 @@
 //! The command line: one file, or a batch of jobs, answered as JSON.
 //!
-//! `teasel [--module] [--typescript] [--erase] [--recover] [--stylesheet|--svelte] FILE` prints the
+//! `teasel [--typescript] [--erase] [--recover] [--stylesheet|--svelte] FILE` prints the
 //! answer as JSON: the node as `node`, then the comments, what erasure kept and the scopes; a
 //! parse that fails has `node` null and its `error`, as the package answers it. The file is
 //! JavaScript, or a stylesheet or a Svelte component. `--erase` erases TypeScript: a module with
@@ -8,9 +8,8 @@
 //!
 //! `teasel --batch` reads jobs from stdin, each a header line `LANGUAGE FLAGS LENGTH` followed by
 //! LENGTH bytes of source, and prints one JSON line per job. LANGUAGE is 0 for JavaScript, 1 for
-//! CSS, 2 for Svelte, as the engine takes it; FLAGS is the option word as the bridges take it,
-//! but that a program is a module only when the word says so, where a bridge reads every program
-//! as one. The JSON output reports UTF-16 offsets, as JavaScript counts them.
+//! CSS, 2 for Svelte, as the engine takes it; FLAGS is the option word as the bridges take it.
+//! The JSON output reports UTF-16 offsets, as JavaScript counts them.
 
 use std::io::{self, BufRead, Read, Write};
 use std::process::ExitCode;
@@ -67,7 +66,6 @@ fn main() -> ExitCode {
 	let mut file = None;
 	for arg in args {
 		match arg.as_str() {
-			"--module" => flags |= Options::MODULE,
 			"--typescript" => flags |= Options::TYPESCRIPT,
 			"--erase" => flags |= Options::ERASE,
 			"--recover" => flags |= Options::ERROR_RECOVERY,

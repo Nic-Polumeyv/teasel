@@ -362,7 +362,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	}
 
 	fn treat_functions_as_var_in(&self, flags: u32) -> bool {
-		flags & SCOPE_FUNCTION != 0 || (!self.module && flags & SCOPE_TOP != 0)
+		flags & SCOPE_FUNCTION != 0
 	}
 
 	pub(super) fn treat_functions_as_var(&self) -> bool {
@@ -391,7 +391,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				return scope.flags & SCOPE_ASYNC != 0;
 			}
 		}
-		self.module
+		true
 	}
 
 	pub(super) fn allow_super(&self) -> bool {
@@ -490,7 +490,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	}
 
 	pub(super) fn is_reserved_word(&self, flags: u8) -> bool {
-		flags & word::ENUM != 0 || (flags & word::AWAIT != 0 && self.module) || (flags & word::STRICT != 0 && self.strict)
+		flags & (word::ENUM | word::AWAIT) != 0 || (flags & word::STRICT != 0 && self.strict)
 	}
 
 	/// A name the grammar read where an identifier stands: not one of the words it may not be.

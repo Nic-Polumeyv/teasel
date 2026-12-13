@@ -31,8 +31,6 @@ pub(crate) use parse::MAX_DEPTH;
 pub struct Options(pub u32);
 
 impl Options {
-	/// An ES module: strict mode, top-level `await`, `import` and `export`.
-	pub const MODULE: u32 = 1;
 	pub const TYPESCRIPT: u32 = 2;
 	/// TypeScript erased on output: what erasure cannot express is listed as `typescript`.
 	/// JavaScript is not erased.
@@ -311,8 +309,6 @@ pub struct Lexer<'a> {
 	pub escaped_keyword: Option<(u32, u32)>,
 	pub comments: Vec<Comment>,
 	keep_comments: bool,
-	/// Modules have no HTML-style comments.
-	module: bool,
 	/// `@` is a token: a decorator's sign, in TypeScript.
 	pub at_sign: bool,
 	/// Reading goes on past what does not lex.
@@ -322,16 +318,15 @@ pub struct Lexer<'a> {
 }
 
 impl<'a> Lexer<'a> {
-	pub fn new(src: &'a str, module: bool, keep_comments: bool) -> Self {
+	pub fn new(src: &'a str, keep_comments: bool) -> Self {
 		let mut lexer = Lexer {
 			src,
 			pos: 0,
 			error: None,
-			strict: module,
+			strict: true,
 			escaped_keyword: None,
 			comments: Vec::new(),
 			keep_comments,
-			module,
 			at_sign: false,
 			recover: false,
 			fail_pos: 0,
@@ -342,16 +337,15 @@ impl<'a> Lexer<'a> {
 
 	/// A lexer at `pos` of a text, with the comments read so far: a hashbang is one only where
 	/// the text starts.
-	pub fn at(src: &'a str, pos: usize, module: bool, comments: Vec<Comment>) -> Self {
+	pub fn at(src: &'a str, pos: usize, comments: Vec<Comment>) -> Self {
 		let mut lexer = Lexer {
 			src,
 			pos,
 			error: None,
-			strict: module,
+			strict: true,
 			escaped_keyword: None,
 			comments,
 			keep_comments: true,
-			module,
 			at_sign: false,
 			recover: false,
 			fail_pos: 0,
@@ -438,19 +432,10 @@ impl<'a> Lexer<'a> {
 	fn peek(&self) -> Option<(u8, usize)> {
 		let bytes = self.src.as_bytes();
 		let mut pos = self.pos;
-		let mut broke = pos == 0;
 		loop {
 			match bytes.get(pos)? {
-				b'\n' | b'\r' => {
-					broke = true;
-					pos += 1;
-				}
-				b' ' | b'\t' | 0x0b | 0x0c => pos += 1,
+				b'\n' | b'\r' | b' ' | b'\t' | 0x0b | 0x0c => pos += 1,
 				b'/' if bytes.get(pos + 1) == Some(&b'/') => pos += 2 + line_end(&bytes[pos + 2..]),
-				b'<' if !self.module && bytes[pos..].starts_with(b"<!--") => pos += 4 + line_end(&bytes[pos + 4..]),
-				b'-' if !self.module && broke && bytes[pos..].starts_with(b"-->") => {
-					pos += 3 + line_end(&bytes[pos + 3..]);
-				}
 				b'/' if bytes.get(pos + 1) == Some(&b'*') => {
 					let mut at = pos + 2;
 					loop {
@@ -463,15 +448,11 @@ impl<'a> Lexer<'a> {
 						}
 						at += 1;
 					}
-					let body = &bytes[pos + 2..at];
-					broke |= line_end(body) < body.len();
 					pos = at + 2;
 				}
 				&b if b >= 0x80 => {
 					let c = self.src[pos..].chars().next().unwrap();
-					if scan::is_new_line(c) {
-						broke = true;
-					} else if !scan::is_whitespace(c) {
+					if !scan::is_new_line(c) && !scan::is_whitespace(c) {
 						return Some((b, pos));
 					}
 					pos += c.len_utf8();
@@ -627,12 +608,6 @@ impl<'a> Lexer<'a> {
 					_ => (Kind::Bang, pos + 1),
 				},
 				Lead::Lt => match (bytes.get(pos + 1), bytes.get(pos + 2)) {
-					(Some(b'!'), _) if !self.module && bytes[pos..].starts_with(b"<!--") => {
-						let end = pos + 4 + line_end(&bytes[pos + 4..]);
-						self.comment(pos, end, CommentKind::HtmlOpen);
-						pos = end;
-						continue;
-					}
 					(Some(b'<'), Some(b'=')) => (Kind::LtLtEq, pos + 3),
 					(Some(b'<'), _) => (Kind::LtLt, pos + 2),
 					(Some(b'='), _) => (Kind::LtEq, pos + 2),
@@ -652,16 +627,6 @@ impl<'a> Lexer<'a> {
 					_ => (Kind::Plus, pos + 1),
 				},
 				Lead::Minus => match bytes.get(pos + 1) {
-					Some(b'-')
-						if !self.module
-							&& (flags & NEWLINE_BEFORE != 0 || self.pos == 0)
-							&& bytes[pos..].starts_with(b"-->") =>
-					{
-						let end = pos + 3 + line_end(&bytes[pos + 3..]);
-						self.comment(pos, end, CommentKind::HtmlClose);
-						pos = end;
-						continue;
-					}
 					Some(b'-') => (Kind::MinusMinus, pos + 2),
 					Some(b'=') => (Kind::MinusEq, pos + 2),
 					_ => (Kind::Minus, pos + 1),
@@ -787,7 +752,7 @@ impl<'a> Lexer<'a> {
 	}
 
 	/// The tokens after one that was skipped, up to one that lexes: line breaks before any of
-	/// them are the token's, and an HTML close comment starts a line only after its own break.
+	/// them are the token's.
 	#[cold]
 	#[inline(never)]
 	fn skipped(&mut self, flags: u8, regex: bool) -> Token {

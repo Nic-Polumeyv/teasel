@@ -145,12 +145,8 @@ codes! {
 	LoneSurrogateInModuleName = "An export name cannot include a lone surrogate",
 	/// An import attribute key given twice; `args` names it.
 	DuplicateImportAttribute = "Duplicate attribute key '{}'",
-	/// `import` or `export` with `sourceType` `script`.
-	ImportExportInScript = "'import' and 'export' may appear only in a module",
 	/// `import` or `export` below the top level.
 	ImportExportNotTopLevel = "'import' and 'export' may only appear at the top level",
-	/// `import.meta` outside a module.
-	ImportMetaOutsideModule = "Cannot use 'import.meta' outside a module",
 	/// `import.meta` spelled with an escape sequence.
 	ImportMetaEscaped = "'import.meta' must not contain escaped characters",
 	/// `import.` followed by something other than `meta`.

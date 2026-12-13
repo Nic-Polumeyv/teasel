@@ -18,8 +18,6 @@ pub enum CommentKind {
 	/// A block comment the input ends inside, kept under recovery.
 	Unclosed,
 	Hashbang,
-	HtmlOpen,
-	HtmlClose,
 }
 
 impl Comment {
@@ -32,8 +30,6 @@ impl Comment {
 		let (prefix, suffix) = match self.kind {
 			CommentKind::Line | CommentKind::Hashbang | CommentKind::Unclosed => (2, 0),
 			CommentKind::Block => (2, 2),
-			CommentKind::HtmlOpen => (4, 0),
-			CommentKind::HtmlClose => (3, 0),
 		};
 		self.start as usize + prefix..self.end as usize - suffix
 	}
@@ -577,7 +573,6 @@ crate::layout::kinds! {
 	pub enum NodeKind in node_layout {
 		Program {
 			body: List,
-			module: bool,
 		},
 
 		Identifier {

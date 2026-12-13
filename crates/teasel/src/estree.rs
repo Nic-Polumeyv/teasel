@@ -573,6 +573,7 @@ impl<'a> Writer<'a> {
 					self.text("bigint", &bigint);
 				}
 				Op::ConstBool(key, value) => self.bool(key, value),
+				Op::Text(key, text) => self.text(key, text),
 				Op::Null(key) | Op::RegExp(key, ..) | Op::BigIntValue(key) => {
 					self.key(key);
 					self.json.null();

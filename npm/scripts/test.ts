@@ -127,7 +127,7 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 	assert.equal(parse('return').node, null);
 	assert.equal(parse('super.x').node, null);
 	assert.equal(parse('export { x }').node, null);
-	// a text is always a module: the engine's word has no bit a bridge reads a script by
+	// a text is always a module
 	assert.equal(parse('x').node.sourceType, 'module');
 	assert.equal(raw('with (a) b;', 0).node, null);
 	// a module is JavaScript, and a component TypeScript by its script tag alone
