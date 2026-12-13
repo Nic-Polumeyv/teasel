@@ -33,7 +33,7 @@ pub(crate) fn parse_at(
 		0
 	};
 	let ast = reused.unwrap_or_else(|| Box::new(Ast::sized(budget)));
-	if options.typescript() {
+	if options.has(Options::TYPESCRIPT) {
 		read::<true>(src, start, end, entry, options, stop, ast)
 	} else {
 		read::<false>(src, start, end, entry, options, stop, ast)
@@ -52,7 +52,7 @@ fn read<const TS: bool>(
 	let mut scratch = ast.spare.0.take().unwrap_or_default();
 	let roots = {
 		let mut parser = Parser::<TS>::open(src, start, options, stop, &mut ast, &mut scratch);
-		let roots = parser.read_roots(entry, false).map(|roots| {
+		let roots = parser.read_roots(entry).map(|roots| {
 			let end = if entry == Entry::Program {
 				end
 			} else {
@@ -80,7 +80,8 @@ pub(crate) fn walker_entry<const TS: bool>(
 	let mut scratch = ast.spare.0.take().unwrap_or_default();
 	let out = {
 		let mut parser = Parser::<TS>::open(src, at, options, stop, ast, &mut scratch);
-		let roots = parser.read_roots(entry, true);
+		parser.walker = true;
+		let roots = parser.read_roots(entry);
 		let end = parser.consumed_end();
 		let stopped = roots.is_ok() && parser.stopped();
 		parser.close();
@@ -95,6 +96,7 @@ pub(crate) fn walker_program<const TS: bool>(src: &str, start: u32, options: Opt
 	let mut scratch = ast.spare.0.take().unwrap_or_default();
 	let out = {
 		let mut parser = Parser::<TS>::open(src, start, options, "", ast, &mut scratch);
+		parser.walker = true;
 		parser.begin();
 		let program = parser.program_root();
 		parser.close();
@@ -124,7 +126,6 @@ pub(super) struct Met {
 	prev_end: u32,
 	yield_pos: u32,
 	await_pos: u32,
-	await_ident_pos: u32,
 	in_type: bool,
 	brackets: Brackets,
 	/// Where the lexer stood: after the token at the cursor, or inside a token it gave up on.
@@ -143,7 +144,6 @@ impl Default for Met {
 			prev_end: 0,
 			yield_pos: 0,
 			await_pos: 0,
-			await_ident_pos: 0,
 			in_type: false,
 			brackets: Brackets::default(),
 			lexed: 0,
@@ -170,7 +170,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		ast: &'a mut Ast,
 		scratch: &'a mut Scratch,
 	) -> Self {
-		let module = options.has(Options::MODULE);
 		let comments = std::mem::take(&mut ast.comments);
 		// a walker asks with a few short texts, the same one many times in a row
 		if scratch.stops_of != stop {
@@ -191,7 +190,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				scratch.stop_assertion |= word == "as" || word == "satisfies";
 			}
 		}
-		let mut lexer = Lexer::at(src, at as usize, module, comments);
+		let mut lexer = Lexer::at(src, at as usize, comments);
 		lexer.at_sign = TS;
 		let mut parser = Self::with_lexer(src, ast, scratch, options, lexer);
 		parser.prev_end = at;
@@ -207,9 +206,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		parser.stops = stop;
 		parser.track = parser.recover || !(stop.is_empty() || stop == "}");
 		parser.tree_limit = 16 * src.len() + 256;
-		if options.has(Options::ALLOW_AWAIT_OUTSIDE_FUNCTION) {
-			parser.ctx.can_await = true;
-		}
 		parser
 	}
 
@@ -269,9 +265,8 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		}
 	}
 
-	/// The roots of one `entry`; `walker` says the Svelte walker asks, whose placeholder under
-	/// recovery spans what was read.
-	pub(crate) fn read_roots(&mut self, entry: Entry, walker: bool) -> Result<List> {
+	/// The roots of one `entry`.
+	pub(crate) fn read_roots(&mut self, entry: Entry) -> Result<List> {
 		let first = self.tok.start;
 		self.begin();
 		if entry == Entry::Program {
@@ -288,12 +283,8 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 					Ok(List::EMPTY)
 				} else {
 					let name = self.ast.strings.intern("");
-					let (start, end) = if walker {
-						(first, self.consumed_end().max(first))
-					} else {
-						(at, at)
-					};
-					let placeholder = self.ast.add(NodeKind::Identifier { name }, start, end);
+					let end = self.consumed_end().max(first);
+					let placeholder = self.ast.add(NodeKind::Identifier { name }, first, end);
 					Ok(self.ast.add_list(&[Some(placeholder)]))
 				}
 			}
@@ -371,7 +362,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	/// A parenthesized parameter list on its own, read as an arrow function's would be, in the
 	/// enclosing scope.
 	fn params_root(&mut self) -> List {
-		let outer = (self.yield_pos, self.await_pos, self.await_ident_pos);
+		let outer = (self.yield_pos, self.await_pos);
 		// a binding follows: no regular expression starts there
 		self.expect(Kind::ParenL, false);
 		if self.error {
@@ -383,10 +374,10 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			self.scratch.items.truncate(base);
 			return List::EMPTY;
 		}
-		self.check_arrow_head(base, false, outer);
+		self.check_arrow_head(base, outer);
 		self.enter_scope(super::checks::function_flags(false, false) | super::checks::SCOPE_ARROW);
 		let list = self.list(base);
-		self.check_params(list, false);
+		self.check_params(list);
 		list
 	}
 
@@ -634,7 +625,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			prev_end: self.prev_end,
 			yield_pos: self.yield_pos,
 			await_pos: self.await_pos,
-			await_ident_pos: self.await_ident_pos,
 			in_type: self.in_type,
 			brackets: self.brackets(),
 			lexed: self.lexer.pos() as u32,
@@ -655,7 +645,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			self.tok.end = met.lexed;
 		}
 		self.raw_backquote();
-		(self.yield_pos, self.await_pos, self.await_ident_pos) = (met.yield_pos, met.await_pos, met.await_ident_pos);
+		(self.yield_pos, self.await_pos) = (met.yield_pos, met.await_pos);
 		self.in_type = met.in_type;
 		self.set_brackets(met.brackets);
 		error
@@ -842,24 +832,18 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	#[inline(never)]
 	pub(super) fn body_recovering(&mut self, close: Kind, place: u8, head: Option<super::stmt::Head>) {
 		let base = self.scratch.items.len();
-		match head {
-			Some(head) => {
-				let use_strict = (!head.old_strict || !head.simple) && self.strict_directive();
-				if self.error {
-					return;
-				}
-				self.check_head(head, use_strict);
-				if self.error {
-					return;
-				}
+		if let Some(head) = head {
+			let use_strict = !head.simple && self.strict_directive();
+			if self.error {
+				return;
 			}
-			None => {
-				if !self.strict {
-					self.strict_directive();
-					if self.error {
-						return;
-					}
-				}
+			if use_strict {
+				self.raise(head.start, Code::StrictDirectiveNonSimpleParams);
+			} else {
+				self.check_head(head);
+			}
+			if self.error {
+				return;
 			}
 		}
 		self.statements_recovering(close, place);
@@ -870,7 +854,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	}
 
 	/// Whether the body at the cursor opens with directives that hold `"use strict"`: read ahead
-	/// and put back, and the body strict from its first token when it does.
+	/// and put back.
 	fn strict_directive(&mut self) -> bool {
 		if self.tok.kind != Kind::String {
 			return false;
@@ -899,15 +883,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		}
 		self.speculating -= 1;
 		self.restore(snapshot);
-		if found {
-			self.set_strict(true);
-			// the first string was read as sloppy code, legacy octal escapes allowed
-			let newline = self.tok.flags & super::NEWLINE_BEFORE;
-			self.lexer.rewind(self.tok.start as usize);
-			let mut token = self.next_token(false);
-			token.flags |= newline;
-			self.tok = token;
-		}
 		found
 	}
 

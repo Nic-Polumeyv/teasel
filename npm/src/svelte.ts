@@ -18,7 +18,7 @@ export interface Root extends Base {
 	js: [];
 	/** Always null: `<svelte:options>` stands in the fragment. */
 	options: null;
-	/** The comments of the JavaScript, in source order, with or without the `comments` option. */
+	/** The comments of the JavaScript, in source order. */
 	comments: JsComment[];
 	/** The script with `context="module"` or `module`; absent without one. */
 	module?: Script;

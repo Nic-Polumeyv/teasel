@@ -123,8 +123,6 @@ codes! {
 	StrictOctal = "Octal literal in strict mode",
 	/// A `\8` or `\9` escape in strict mode.
 	StrictEscape = "Invalid escape sequence",
-	/// `let` as the name of a `let`, `const`, `using` or class declaration.
-	LetAsBinding = "let is disallowed as a lexically bound name",
 	/// A name declared again where it cannot be; `args` names it.
 	Redeclaration = "Identifier '{}' has already been declared",
 	/// A label already in use; `args` names it.
@@ -145,12 +143,8 @@ codes! {
 	LoneSurrogateInModuleName = "An export name cannot include a lone surrogate",
 	/// An import attribute key given twice; `args` names it.
 	DuplicateImportAttribute = "Duplicate attribute key '{}'",
-	/// `import` or `export` with `sourceType` `script`.
-	ImportExportInScript = "'import' and 'export' may appear only in a module",
 	/// `import` or `export` below the top level.
 	ImportExportNotTopLevel = "'import' and 'export' may only appear at the top level",
-	/// `import.meta` outside a module.
-	ImportMetaOutsideModule = "Cannot use 'import.meta' outside a module",
 	/// `import.meta` spelled with an escape sequence.
 	ImportMetaEscaped = "'import.meta' must not contain escaped characters",
 	/// `import.` followed by something other than `meta`.

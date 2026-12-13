@@ -19,17 +19,16 @@ pub struct Spare {
 	steps: Vec<Step>,
 }
 
-/// Attaches the comments at or after `from` to the trees under `roots`, in order, replacing any
-/// earlier attachment; what is left trails the last one.
-pub fn attach(ast: &mut Ast, source: &str, roots: List, from: u32) {
+/// Attaches the comments to the trees under `roots`, in order, replacing any earlier attachment;
+/// what is left trails the last one.
+pub fn attach(ast: &mut Ast, source: &str, roots: List) {
 	let mut attached = std::mem::take(&mut ast.attached);
 	attached.clear();
-	let first = ast.comments.partition_point(|c| c.start < from);
 	let Some(last) = ast.list(roots).last().copied().flatten() else {
 		ast.attached = attached;
 		return;
 	};
-	if first == ast.comments.len() {
+	if ast.comments.is_empty() {
 		ast.attached = attached;
 		return;
 	}
@@ -37,7 +36,7 @@ pub fn attach(ast: &mut Ast, source: &str, roots: List, from: u32) {
 	let mut attacher = Attacher {
 		ast,
 		source,
-		next: first as u32,
+		next: 0,
 		attached,
 		scratch,
 		steps,
@@ -332,10 +331,10 @@ mod tests {
 	}
 
 	fn at(entry: Entry, src: &str, offset: u32, on: u32) -> Vec<String> {
-		let options = Options(Options::MODULE | on);
+		let options = Options(on);
 		let (mut ast, parsed) = crate::parse_at(src, offset, entry, options, "");
 		let (roots, _) = parsed.unwrap();
-		super::attach(&mut ast, src, roots, offset);
+		super::attach(&mut ast, src, roots);
 		attached(&ast, src)
 	}
 
@@ -399,10 +398,10 @@ mod tests {
 	#[test]
 	fn an_async_rest_takes_the_comment_after_its_annotation() {
 		let src = "async (...a: T[] /* c */) => {}";
-		let options = Options(Options::MODULE | Options::TYPESCRIPT);
+		let options = Options(Options::TYPESCRIPT);
 		let (mut ast, parsed) = crate::parse_at(src, 0, Entry::Program, options, "");
 		let (roots, _) = parsed.unwrap();
-		super::attach(&mut ast, src, roots, 0);
+		super::attach(&mut ast, src, roots);
 		assert_eq!(attached(&ast, src), [r#"RestElement leading=[] trailing=[" c "]"#]);
 	}
 

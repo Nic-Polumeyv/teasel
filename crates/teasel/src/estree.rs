@@ -18,14 +18,10 @@ use crate::scopes::Role;
 // a level (x86_64 release), 6.1 MB of the 8 MB a main thread has on Linux and macOS
 const MAX_WALK: u32 = 10_240;
 
-/// One entry at a byte offset, as JSON.
-pub fn parse(source: &str, entry: Entry, offset: u32, options: Options) -> String {
-	assert!(
-		source.is_char_boundary(offset as usize),
-		"offset {offset} is not a character boundary"
-	);
+/// The whole source as `entry` reads it, as JSON.
+pub fn parse(source: &str, entry: Entry, options: Options) -> String {
 	let positions = Positions::new(source);
-	engine::read(source, options, entry, offset, |ast, parsed, options, _| {
+	engine::read(source, options, entry, |ast, parsed, options, _| {
 		Writer::new(ast, source, &positions, options).answer(entry, parsed)
 	})
 }
@@ -68,17 +64,12 @@ impl<'a> Writer<'a> {
 		}
 	}
 
-	/// An answer as JSON: the roots as `node`, one node or the patterns of a parameter list, then
-	/// what the options add; a parse that failed has `node` null and its `error`.
+	/// An answer as JSON: the root as `node`; a parse that failed has `node` null and its `error`.
 	pub(crate) fn answer(mut self, entry: Entry, parsed: Result<List, SyntaxError>) -> String {
 		self.markup = matches!(entry, Entry::Svelte | Entry::StyleSheet);
 		self.json.object();
 		let written = parsed.and_then(|roots| {
-			if entry == Entry::Params {
-				self.list("node", roots);
-			} else {
-				self.field("node", self.ast.list(roots)[0].unwrap());
-			}
+			self.field("node", self.ast.list(roots)[0].unwrap());
 			match self.deep.take() {
 				Some(deep) if !self.options.has(Options::ERROR_RECOVERY) => {
 					self.json = Json::default();
@@ -94,7 +85,7 @@ impl<'a> Writer<'a> {
 				self.json.null();
 				self.error(&error);
 			}
-			Ok(()) => self.trailers(),
+			Ok(()) => self.trailers(entry),
 		}
 		self.json.end();
 		self.json.finish()
@@ -132,7 +123,7 @@ impl<'a> Writer<'a> {
 		if self.ast.is_parenthesized(id) {
 			self.bool("parenthesized", true);
 		}
-		if self.options.typescript() {
+		if self.options.has(Options::TYPESCRIPT) {
 			self.extras(id);
 		}
 		if let Some(&attached) = self.ast.attached.get(id) {
@@ -272,16 +263,17 @@ impl<'a> Writer<'a> {
 		self.json.end();
 	}
 
-	/// What the options add after a root: every comment, what erasure kept, the scopes.
-	fn trailers(&mut self) {
-		if self.options.has(Options::COMMENTS) {
+	/// What follows a root: every comment, what erasure kept, the scopes; a stylesheet lists its
+	/// comments itself and has no scopes.
+	fn trailers(&mut self, entry: Entry) {
+		if entry != Entry::StyleSheet {
 			self.key("comments");
 			self.comment_list(0..self.ast.comments.len() as u32);
 		}
 		if self.options.has(Options::ERASE) {
 			self.all_kept();
 		}
-		if self.options.has(Options::SCOPES) {
+		if entry != Entry::StyleSheet {
 			self.all_scopes();
 		}
 	}
@@ -555,6 +547,7 @@ impl<'a> Writer<'a> {
 					self.text("bigint", &bigint);
 				}
 				Op::ConstBool(key, value) => self.bool(key, value),
+				Op::Text(key, text) => self.text(key, text),
 				Op::Null(key) | Op::RegExp(key, ..) | Op::BigIntValue(key) => {
 					self.key(key);
 					self.json.null();

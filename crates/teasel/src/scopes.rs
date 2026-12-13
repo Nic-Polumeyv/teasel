@@ -6,7 +6,6 @@ use crate::ast::{Ast, Kind, List, NodeId, NodeKind, VariableKind};
 use crate::error::{Code, SyntaxError};
 use crate::handed::{Handed, Raw};
 use crate::interner::{FastMap, StrId};
-use crate::parser::Entry;
 
 crate::layout::names! {
 	#[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,7 +24,6 @@ crate::layout::names! {
 		For = "for",
 		Switch = "switch",
 		StaticBlock = "static-block",
-		With = "with",
 		/// A TypeScript namespace body.
 		Namespace = "namespace",
 		/// A TypeScript enum body, where the members are names.
@@ -492,37 +490,18 @@ fn analyze_with(ast: &mut Ast, kind: ScopeKind, root: Option<NodeId>, f: impl Fn
 	ast.scopes = Some(out);
 }
 
-/// Analyzes an answer: a program opens its own scope, a parameter list a function scope whose
-/// patterns declare `param` bindings, a pattern a fragment scope whose names are `pattern`
-/// bindings, and anything else a fragment scope.
-pub fn analyze(ast: &mut Ast, entry: Entry, roots: List) {
+/// Analyzes an answer: a component from its root, a program in a scope of its own.
+pub fn analyze(ast: &mut Ast, roots: List) {
 	let root = ast.list(roots).first().copied().flatten();
-	match entry {
-		Entry::Program | Entry::Svelte => {
-			if ast.node(root.unwrap()).kind.is_svelte() {
-				return analyze_with(ast, ScopeKind::Module, root, |b| {
-					b.visit(root.unwrap(), Mode::Expression)
-				});
-			}
-			let NodeKind::Program { body, module } = ast.node(root.unwrap()).kind else {
-				unreachable!()
-			};
-			let kind = if module { ScopeKind::Module } else { ScopeKind::Script };
-			analyze_with(ast, kind, root, |b| b.statements(body));
-		}
-		Entry::Pattern => analyze_with(ast, ScopeKind::Fragment, root, |b| {
-			b.visit(root.unwrap(), Mode::Declare(BindingKind::Pattern))
-		}),
-		Entry::Params => analyze_with(ast, ScopeKind::Function, None, |b| {
-			let ast = b.ast;
-			for &param in ast.list(roots).iter().flatten() {
-				b.visit(param, Mode::Declare(BindingKind::Param));
-			}
-		}),
-		_ => analyze_with(ast, ScopeKind::Fragment, root, |b| {
+	if ast.node(root.unwrap()).kind.is_svelte() {
+		return analyze_with(ast, ScopeKind::Module, root, |b| {
 			b.visit(root.unwrap(), Mode::Expression)
-		}),
+		});
 	}
+	let NodeKind::Program { body } = ast.node(root.unwrap()).kind else {
+		unreachable!()
+	};
+	analyze_with(ast, ScopeKind::Module, root, |b| b.statements(body));
 }
 
 pub struct Binder<'a> {
@@ -1652,12 +1631,6 @@ impl<'a> Binder<'a> {
 				self.statements(body);
 				self.exit();
 			}
-			WithStatement { object, body } => {
-				self.visit(object, Mode::Expression);
-				self.enter(ScopeKind::With, Some(id), false);
-				self.visit(body, Mode::Expression);
-				self.exit();
-			}
 			ReturnStatement { argument } => self.maybe(argument, Mode::Expression),
 			LabeledStatement { body, .. } => self.visit(body, Mode::Expression),
 			IfStatement {
@@ -1870,28 +1843,18 @@ mod tests {
 
 	use super::*;
 	use crate::SyntaxError;
-	use crate::parser::Options;
+	use crate::parser::{Entry, Options};
 	use std::assert_matches;
 
 	fn analyzed((mut ast, parsed): (Ast, Result<(List, u32), SyntaxError>)) -> Ast {
 		let (roots, _) = parsed.unwrap();
-		analyze(&mut ast, Entry::Program, roots);
+		analyze(&mut ast, roots);
 		ast
 	}
 
 	/// Every identifier as `name@start` with what it declares or refers to.
 	fn facts(src: &str) -> String {
-		facts_in(src, true)
-	}
-
-	fn facts_in(src: &str, module: bool) -> String {
-		facts_of(&analyzed(crate::parse_at(
-			src,
-			0,
-			Entry::Program,
-			Options(if module { Options::MODULE } else { 0 }),
-			"",
-		)))
+		facts_of(&analyzed(crate::parse_at(src, 0, Entry::Program, Options(0), "")))
 	}
 
 	fn ts_facts(src: &str) -> String {
@@ -1899,7 +1862,7 @@ mod tests {
 			src,
 			0,
 			Entry::Program,
-			Options(Options::MODULE | Options::TYPESCRIPT),
+			Options(Options::TYPESCRIPT),
 			"",
 		)))
 	}
@@ -1982,11 +1945,8 @@ mod tests {
 		);
 		// a parameter default sees the function's own `arguments`; the body sees what it declares
 		assert_eq!(
-			facts_in(
-				"function f(a = arguments) { let arguments = 2; return arguments; }",
-				false
-			),
-			"f@9 declares function in script\na@11 declares param in function\narguments@15 -> arguments\narguments@32 declares let in function\narguments@54 -> @32"
+			ts_facts("function f(a = arguments) { declare let arguments; return arguments; }"),
+			"f@9 declares function in module\na@11 declares param in function\narguments@15 -> arguments\narguments@40 declares let in function\narguments@58 -> @40"
 		);
 	}
 
@@ -2004,45 +1964,34 @@ mod tests {
 	fn arguments_is_declared_by_the_walk() {
 		// nothing to settle: sources without the word, a parameter list on its own
 		assert_eq!(
-			facts_in("function f(a) { return a; }", false),
-			"f@9 declares function in script\na@11 declares param in function\na@23 -> @11"
+			facts("function f(a) { return a; }"),
+			"f@9 declares function in module\na@11 declares param in function\na@23 -> @11"
 		);
-		let (mut ast, parsed) = crate::parse_at("(a, b = a)", 0, Entry::Params, Options::default(), "");
+		let (mut ast, parsed) = crate::parse_at("{#snippet s(a, b = a)}{/snippet}", 0, Entry::Svelte, Options::default(), "");
 		let (roots, _) = parsed.unwrap();
-		analyze(&mut ast, Entry::Params, roots);
-		assert_eq!(ast.scopes.as_ref().unwrap().bindings.len(), 2);
-		// a declaration on the way, even a later one, is what a reference means
+		analyze(&mut ast, roots);
+		assert_eq!(ast.scopes.as_ref().unwrap().bindings.len(), 3);
+		// a declaration on the way, even a later one, is what a reference means: only an ambient
+		// one may be named `arguments`
 		let cases = [
 			(
-				"function f() { arguments; let arguments; }",
-				"f@9 declares function in script\narguments@15 -> @30\narguments@30 declares let in function",
+				"function f() { arguments; declare let arguments; }",
+				"f@9 declares function in module\narguments@15 -> @38\narguments@38 declares let in function",
 			),
 			(
-				"function f() { arguments; var arguments; }",
-				"f@9 declares function in script\narguments@15 -> @30\narguments@30 declares var in function",
+				"function f() { arguments; declare var arguments; }",
+				"f@9 declares function in module\narguments@15 -> @38\narguments@38 declares var in function",
 			),
 			(
-				"function f() { { let arguments; arguments; } arguments; }",
-				"f@9 declares function in script\narguments@21 declares let in block\narguments@32 -> @21\narguments@45 -> arguments",
-			),
-			(
-				"function f() { try {} catch (arguments) { arguments } arguments }",
-				"f@9 declares function in script\narguments@29 declares catch in catch\narguments@42 -> @29\narguments@54 -> arguments",
-			),
-			(
-				"function f(arguments) { arguments }",
-				"f@9 declares function in script\narguments@11 declares param in function\narguments@24 -> @11",
+				"function f() { { declare let arguments; arguments; } arguments; }",
+				"f@9 declares function in module\narguments@29 declares let in block\narguments@40 -> @29\narguments@53 -> arguments",
 			),
 			(
 				"function f() { return () => { function g() { return () => arguments } return arguments } }",
-				"f@9 declares function in script\ng@39 declares function in function\narguments@58 -> arguments\narguments@77 -> arguments",
-			),
-			(
-				"(function arguments() { arguments })",
-				"arguments@10 declares function-name in function-name\narguments@24 -> arguments",
+				"f@9 declares function in module\ng@39 declares function in function\narguments@58 -> arguments\narguments@77 -> arguments",
 			),
 		];
-		let actual: Vec<String> = cases.iter().map(|(src, _)| facts_in(src, false)).collect();
+		let actual: Vec<String> = cases.iter().map(|(src, _)| ts_facts(src)).collect();
 		let expected: Vec<String> = cases.iter().map(|(_, e)| e.to_string()).collect();
 		assert_eq!(actual, expected);
 		// a class field or static block cannot say `arguments` at all
@@ -2058,7 +2007,7 @@ mod tests {
 		let src = "<script>let n = 1; function f() { return arguments; }</script>\n{(function () { return arguments + n; })()}";
 		let (mut ast, roots) = crate::parse_at(src, 0, Entry::Svelte, Options::default(), "");
 		let roots = roots.unwrap().0;
-		analyze(&mut ast, Entry::Svelte, roots);
+		analyze(&mut ast, roots);
 		let scopes = ast.scopes.as_ref().unwrap();
 		let mut implicit = 0;
 		for (i, binding) in scopes.bindings.iter().enumerate() {
@@ -2093,8 +2042,8 @@ mod tests {
 	#[test]
 	fn delete_and_wrappers() {
 		assert_eq!(
-			facts_in("delete x; delete y.z; delete (w).v;", false),
-			"x@7 -> global\ny@17 -> global mutate\nw@30 -> global mutate"
+			facts("delete y.z; delete (w).v;"),
+			"y@7 -> global mutate\nw@20 -> global mutate"
 		);
 		{
 			let src = "(a as any).b = 1; (c!).d = 2; (e as any) = 3;";
@@ -2102,7 +2051,7 @@ mod tests {
 				src,
 				0,
 				Entry::Program,
-				Options(Options::MODULE | Options::TYPESCRIPT),
+				Options(Options::TYPESCRIPT),
 				"",
 			));
 			let scopes = ast.scopes.as_ref().unwrap();
@@ -2118,7 +2067,7 @@ mod tests {
 			src,
 			0,
 			Entry::Program,
-			Options(Options::MODULE | Options::TYPESCRIPT),
+			Options(Options::TYPESCRIPT),
 			"",
 		));
 		let scopes = ast.scopes.as_ref().unwrap();
@@ -2177,7 +2126,7 @@ mod tests {
 			src,
 			0,
 			Entry::Program,
-			Options(Options::MODULE | Options::TYPESCRIPT),
+			Options(Options::TYPESCRIPT),
 			"",
 		));
 		let scopes = ast.scopes.as_ref().unwrap();
@@ -2213,7 +2162,7 @@ mod tests {
 	#[test]
 	fn declarations_writes_and_top_level_await() {
 		let src = "let [a = 1, b] = c; a = b + 1; a++; for (b of c) {} function f(p) { g = p; } await c;";
-		let ast = analyzed(crate::parse_at(src, 0, Entry::Program, Options(Options::MODULE), ""));
+		let ast = analyzed(crate::parse_at(src, 0, Entry::Program, Options(0), ""));
 		let scopes = ast.scopes.as_ref().unwrap();
 		let start = |id: Option<NodeId>| id.map(|id| ast.node(id).start);
 		let declarations: Vec<_> = scopes
@@ -2254,7 +2203,7 @@ mod tests {
 	#[test]
 	fn redeclarations_are_references() {
 		let ast = analyzed(crate::parse_at(
-			"var x; var x = 1; function x() {}",
+			"(function () { var x; var x = 1; function x() {} });",
 			0,
 			Entry::Program,
 			Options::default(),
@@ -2279,7 +2228,7 @@ mod tests {
 			.collect();
 		assert_eq!(
 			again,
-			[(11, true, true, Some(15), Some(0)), (27, true, true, None, Some(0))]
+			[(26, true, true, Some(30), Some(0)), (42, true, true, None, Some(0))]
 		);
 	}
 
@@ -2289,7 +2238,7 @@ mod tests {
 			"import { a } from 'a'; export { a as b }; function f() { return () => a; }",
 			0,
 			Entry::Program,
-			Options(Options::MODULE),
+			Options(0),
 			"",
 		));
 		let scopes = ast.scopes.as_ref().unwrap();
@@ -2316,7 +2265,7 @@ mod tests {
 				crate::parse_at(&document(5 + round % 2), 0, Entry::Program, Options::default(), "");
 			let (roots, _) = parsed.unwrap();
 			ast.scopes = pool.take();
-			analyze(&mut ast, Entry::Program, roots);
+			analyze(&mut ast, roots);
 			let scopes = ast.scopes.take().unwrap();
 			room.push(scopes.scratch.names.iter().map(|m| m.capacity()).sum::<usize>());
 			pool = Some(scopes);

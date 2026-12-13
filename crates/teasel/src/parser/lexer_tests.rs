@@ -6,10 +6,10 @@ use crate::interner::Interner;
 use crate::{Entry, Options, SyntaxError};
 
 fn lexer(src: &str) -> Lexer<'_> {
-	Lexer::new(src, false, true)
+	Lexer::new(src, true)
 }
 
-/// Every token of a script, a `/` read as the operator.
+/// Every token of a text, a `/` read as the operator.
 fn tokens(src: &str) -> Vec<Token> {
 	let mut lexer = lexer(src);
 	let mut out = Vec::new();
@@ -47,9 +47,8 @@ fn lexed(lexer: &mut Lexer<'_>) -> Option<(String, u32)> {
 	Some((error.describe(&strings), e.pos))
 }
 
-fn error_in(src: &str, strict: bool) -> (String, u32) {
+fn error(src: &str) -> (String, u32) {
 	let mut lexer = lexer(src);
-	lexer.strict = strict;
 	loop {
 		let token = lexer.next(false);
 		if let Some(error) = lexed(&mut lexer) {
@@ -57,14 +56,6 @@ fn error_in(src: &str, strict: bool) -> (String, u32) {
 		}
 		assert_ne!(token.kind, Eof, "no error for {src:?}");
 	}
-}
-
-fn error(src: &str) -> (String, u32) {
-	error_in(src, false)
-}
-
-fn strict_error(src: &str) -> (String, u32) {
-	error_in(src, true)
 }
 
 /// The one expression of `src` as the parser reads it.
@@ -258,16 +249,12 @@ fn numbers() {
 
 #[test]
 fn legacy_octal_numbers() {
-	assert_eq!(number("017"), 15.0);
-	assert_eq!(number("08.5"), 8.5);
 	assert_eq!(number("0"), 0.0);
-	assert_eq!(number("0374547736741752762421"), 4552292526566663700.0);
-	assert_eq!(error("017n").0, "identifier_after_number");
 	assert_eq!(error("01_7").0, "numeric_separator_legacy_octal");
 	assert_eq!(error("0_1"), ("numeric_separator_legacy_octal".into(), 1));
-	assert_eq!(strict_error("017"), ("invalid_number".into(), 0));
-	assert_eq!(strict_error("06B"), ("invalid_number".into(), 0));
-	assert_eq!(strict_error("x = 08"), ("invalid_number".into(), 4));
+	assert_eq!(error("017"), ("invalid_number".into(), 0));
+	assert_eq!(error("06B"), ("invalid_number".into(), 0));
+	assert_eq!(error("x = 08"), ("invalid_number".into(), 4));
 }
 
 #[test]
@@ -326,15 +313,11 @@ fn strings() {
 
 #[test]
 fn legacy_octal_escapes() {
-	assert_eq!(string("'\\101'"), "A");
-	assert_eq!(string("'\\08'"), "\08");
-	assert_eq!(string("'\\8'"), "8");
 	assert_eq!(string("'\\0a'"), "\0a");
-	assert_eq!(strict_error("x = '\\101'"), ("strict_octal".into(), 5));
-	assert_eq!(strict_error("'\\8'"), ("strict_escape".into(), 2));
-	assert_eq!(strict_error("'\\08'").0, "strict_octal");
+	assert_eq!(error("x = '\\101'"), ("strict_octal".into(), 5));
+	assert_eq!(error("'\\8'"), ("strict_escape".into(), 2));
+	assert_eq!(error("'\\08'").0, "strict_octal");
 	let mut lexer = lexer("'\\0'");
-	lexer.strict = true;
 	assert_eq!(lexer.next(false).kind, Kind::String);
 	assert!(lexer.error.is_none());
 }
@@ -531,18 +514,9 @@ fn comments_are_collected_and_skipped() {
 }
 
 #[test]
-fn html_comments_outside_modules() {
-	assert_eq!(texts("a <!-- b\n+c"), ["a", "+", "c"]);
-	assert_eq!(texts("--> x\ny"), ["y"]);
-	assert_eq!(texts("a = b-->1;\n --> nothing"), ["a", "=", "b", "--", ">", "1", ";"]);
-	assert_eq!(texts("/* c */--> x\ny"), ["y"]);
-	let mut lexer = lexer("<!-- a\nb");
-	lexer.next(false);
-	assert_eq!(lexer.comments[0].kind, CommentKind::HtmlOpen);
-	assert_eq!(&"<!-- a\nb"[lexer.comments[0].text_range()], " a");
-	let mut lexer = Lexer::new("a <!-- b", true, true);
-	lexer.next(false);
-	assert_eq!(lexer.next(false).kind, Lt);
+fn no_html_comments() {
+	assert_eq!(texts("a <!-- b"), ["a", "<", "!", "--", "b"]);
+	assert_eq!(texts("a\n--> b"), ["a", "--", ">", "b"]);
 }
 
 #[test]
@@ -595,7 +569,7 @@ fn a_list_is_read_as_its_tokens_decide() {
 		}
 	};
 	let read = |src: &str, typescript: bool| {
-		read_as(src, Options(Options::MODULE | if typescript { Options::TYPESCRIPT } else { 0 }))
+		read_as(src, Options(if typescript { Options::TYPESCRIPT } else { 0 }))
 	};
 	let js = |src: &str| read(src, false);
 	assert_eq!(js("(a) => a"), "arrow");
@@ -636,7 +610,4 @@ fn a_list_is_read_as_its_tokens_decide() {
 	assert_eq!(js("(a = ++/[)]/.b, c) => 1"), "arrow");
 	assert_eq!(read("(a = x! / 2, b) => 1", true), "arrow");
 	assert_eq!(js("(x, (a, b) => 1, [(c, d)]) + 1"), "expression");
-	// a script's HTML comments
-	assert_eq!(read_as("(a, b <!-- )\n) => 1", Options::default()), "arrow");
-	assert_eq!(read_as("(a, b\n--> )\n) => 1", Options::default()), "arrow");
 }

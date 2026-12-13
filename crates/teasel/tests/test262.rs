@@ -1,5 +1,7 @@
-//! tc39/test262-parser-tests on its own terms: everything under pass and pass-explicit parses,
-//! everything under fail and early does not. The suite is cloned next to this file with
+//! tc39/test262-parser-tests, every file read as a module: everything under pass and
+//! pass-explicit parses, everything under fail and early does not. The suite reads a file as a
+//! script unless its name says module, and `test262.scripts` lists the ones whose verdict that
+//! decides, under what a module makes of each. The suite is cloned next to this file with
 //! `git clone --depth 1 https://github.com/tc39/test262-parser-tests tests/test262-parser-tests`;
 //! without it both tests are skipped.
 //!
@@ -7,29 +9,30 @@
 //! included, so any change to a tree fails here naming the file; `UPDATE=1` rewrites the pins
 //! once the change is meant.
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use teasel::estree::parse;
 use teasel::{Entry, Options, parse_at};
 
-/// Where the suite predates the language: `\8` and `\9` in sloppy strings (Annex B, ES2021),
-/// class fields (ES2022), `for (var x = 1 in o)` (Annex B.3.5), a function declared twice in
-/// a sloppy block (Annex B.3.3.4) and a catch parameter declared again by the `var` of a for-of
-/// (Annex B.3.4).
+/// Where the suite predates the language: class fields (ES2022) and a catch parameter declared
+/// again by the `var` of a for-of (Annex B.3.4).
 const SUPERSEDED: &[&str] = &[
-	"fail/0d5e450f1da8a92a.js",
-	"fail/748656edbfb2d0bb.js",
-	"fail/79f882da06f88c9f.js",
-	"fail/92b6af54adef3624.js",
 	"fail/98204d734f8c72b3.js",
 	"fail/ef81b93cf9bdb4ec.js",
-	"fail/e3fbcf63d7e43ead.js",
 	"early/0f5f47108da5c34e.js",
-	"early/12a74c60f52a60de.js",
-	"early/1aff49273f3e3a98.js",
-	"early/be7329119eaa3d47.js",
-	"early/ec31fa5e521c5df4.js",
 ];
+
+/// The files whose verdict is the suite's only for a script.
+fn scripts() -> HashSet<String> {
+	let list = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/test262.scripts");
+	fs::read_to_string(list)
+		.unwrap()
+		.lines()
+		.filter(|line| !line.starts_with('#'))
+		.map(str::to_owned)
+		.collect()
+}
 
 fn suite() -> Option<PathBuf> {
 	let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/test262-parser-tests");
@@ -57,23 +60,19 @@ fn files(root: &Path, dir: &str) -> Vec<(String, String)> {
 		.collect()
 }
 
-fn is_module(path: &str) -> bool {
-	path.contains(".module.")
-}
-
 #[test]
 fn verdicts() {
 	let Some(root) = suite() else { return };
+	let scripts = scripts();
 	let mut wrong = Vec::new();
 	for dir in ["pass", "pass-explicit", "fail", "early"] {
 		for (path, source) in files(&root, dir) {
-			let options = Options(if is_module(&path) { Options::MODULE } else { 0 });
-			let parses = parse_at(&source, 0, Entry::Program, options, "").1.is_ok();
-			let superseded = SUPERSEDED.contains(&path.as_str());
-			if parses != dir.starts_with("pass") && !superseded {
+			let parses = parse_at(&source, 0, Entry::Program, Options(0), "").1.is_ok();
+			let other = SUPERSEDED.contains(&path.as_str()) || scripts.contains(&path);
+			if parses != dir.starts_with("pass") && !other {
 				wrong.push(path);
-			} else if parses == dir.starts_with("pass") && superseded {
-				wrong.push(format!("{path} is no longer superseded"));
+			} else if parses == dir.starts_with("pass") && other {
+				wrong.push(format!("{path} has the suite's verdict"));
 			}
 		}
 	}
@@ -91,15 +90,16 @@ fn hash(text: &str) -> u64 {
 fn pinned_answers() {
 	let Some(root) = suite() else { return };
 	let pins = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/test262.hashes");
+	let scripts = scripts();
 	let mut lines = Vec::new();
 	for dir in ["pass", "pass-explicit"] {
 		for (path, source) in files(&root, dir) {
-			let module = if is_module(&path) { Options::MODULE } else { 0 };
-			let options = Options(module | Options::COMMENTS | Options::SCOPES);
-			lines.push(format!(
-				"{path} {:016x}",
-				hash(&parse(&source, Entry::Program, 0, options))
-			));
+			if !scripts.contains(&path) {
+				lines.push(format!(
+					"{path} {:016x}",
+					hash(&parse(&source, Entry::Program, Options(0)))
+				));
+			}
 		}
 	}
 	let now = lines.join("\n") + "\n";

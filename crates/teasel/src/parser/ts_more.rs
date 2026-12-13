@@ -405,7 +405,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				can_await: is_async,
 				no_in: false,
 			};
-			p.function_body(at, None, List::EMPTY, true, false);
+			p.function_body(at, None, List::EMPTY, true);
 			p.ctx = outer;
 			p.restore_yield_await(old);
 			p.tok.kind == Kind::Colon
@@ -787,7 +787,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		}
 	}
 
-	pub(super) fn exports_in_script(&self) -> bool {
+	pub(super) fn in_module_block(&self) -> bool {
 		self.scratch.ts.state.module_blocks > 0
 	}
 
@@ -2019,7 +2019,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			}
 			self.declare_export_only(id);
 		} else if let NodeKind::Identifier { name } = self.kind_of(id)
-			&& self.strict
 			&& self.word_flags(name) & crate::parser::word::STRICT != 0
 		{
 			let at = self.start_of(id);
@@ -2316,7 +2315,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			return match self.tok.kind {
 				Kind::Function => {
 					self.tnext();
-					self.function(start, false, true, false, false)
+					self.function(start, false, true, false)
 				}
 				Kind::Const if const_enum => {
 					self.tnext();

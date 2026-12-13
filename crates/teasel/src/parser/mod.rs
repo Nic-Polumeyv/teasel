@@ -26,34 +26,20 @@ pub(crate) type Result<T, E = Box<SyntaxError>> = std::result::Result<T, E>;
 
 pub(crate) use parse::MAX_DEPTH;
 
-/// The switches of a parse as one word, two bits per option in the order of npm/src/options.ts,
-/// holding the index of the option's value.
+/// The switches of a parse as one word, a bit each; npm/src/decode.ts names the same bits.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Options(pub u32);
 
 impl Options {
-	const fn at(slot: u32, index: u32) -> u32 {
-		index << (2 * slot)
-	}
-	/// An ES module: strict mode, top-level `await`, `import` and `export`.
-	pub const MODULE: u32 = Self::at(0, 1);
-	pub const TYPESCRIPT: u32 = Self::at(1, 1);
-	/// TypeScript, erased on output: what erasure cannot express is listed as `typescript`.
-	pub const ERASE: u32 = Self::at(1, 2);
-	pub const COMMENTS: u32 = Self::at(2, 1);
-	/// Scope analysis on the answer.
-	pub const SCOPES: u32 = Self::at(3, 1);
-	/// The fact `parenthesized` on a node the source wraps in parens, instead of a wrapper node.
-	pub const PARENTHESIZED: u32 = Self::at(4, 1);
-	pub const ALLOW_RETURN_OUTSIDE_FUNCTION: u32 = Self::at(5, 1);
-	pub const ALLOW_AWAIT_OUTSIDE_FUNCTION: u32 = Self::at(6, 1);
-	pub const ALLOW_SUPER_OUTSIDE_METHOD: u32 = Self::at(7, 1);
-	pub const ALLOW_UNDECLARED_EXPORTS: u32 = Self::at(8, 1);
+	pub const TYPESCRIPT: u32 = 1;
+	/// TypeScript erased on output: what erasure cannot express is listed as `typescript`.
+	/// JavaScript is not erased.
+	pub const ERASE: u32 = 2;
 	/// An error does not end the parse: a missing operand, name or pattern is an empty
 	/// `Identifier` of no width where it was expected, and a statement or entry that cannot be
 	/// read is skipped to the next stop token or unmatched closer, an empty `Identifier`
 	/// standing for it.
-	pub const ERROR_RECOVERY: u32 = Self::at(9, 1);
+	pub const ERROR_RECOVERY: u32 = 4;
 
 	/// Whether any of `bits` is on.
 	pub const fn has(self, bits: u32) -> bool {
@@ -64,10 +50,6 @@ impl Options {
 	}
 	pub const fn without(self, bits: u32) -> Options {
 		Options(self.0 & !bits)
-	}
-	/// On for `typescript: true` and `'erase'` alike.
-	pub const fn typescript(self) -> bool {
-		self.has(Self::TYPESCRIPT | Self::ERASE)
 	}
 }
 
@@ -89,8 +71,8 @@ pub enum Entry {
 
 /// Parses one `entry` starting at `start` of a source, with positions of the whole: a program, a
 /// stylesheet, or what a host embedding JavaScript in a larger syntax reads at a point of it. A
-/// program reads to the end, where a hashbang or an HTML comment at `start` is what it would be in
-/// the middle of a file; anything else stops where its grammar ends, or at one of `stop`, the
+/// program reads to the end, where a hashbang at `start` is what it would be in the middle of a
+/// file; anything else stops where its grammar ends, or at one of `stop`, the
 /// host's own tokens separated by spaces, read outside every bracket the parse opened where the
 /// expression could end (TypeScript may read one as its own, see `Parser::reads_stop`). Returns
 /// the tree, its roots (one node, or the patterns of a parameter list) and the offset after
@@ -104,7 +86,7 @@ pub(crate) fn parse_at(
 	reused: Option<Box<Ast>>,
 ) -> (Box<Ast>, Result<(List, u32)>) {
 	if entry == Entry::StyleSheet {
-		let (mut ast, root) = crate::svelte::parse_stylesheet(src, options, reused);
+		let (mut ast, root) = crate::svelte::parse_stylesheet(src, reused);
 		let parsed = root.map(|root| (ast.add_list(&[Some(root)]), src.len() as u32));
 		return (ast, parsed);
 	}
@@ -321,14 +303,10 @@ pub struct Lexer<'a> {
 	pos: usize,
 	/// The first error and where; the input ends there, so every later token is `Eof`.
 	pub error: Option<LexError>,
-	/// Strict code: a legacy octal number or escape is an error.
-	pub strict: bool,
 	/// Where the first keyword written with an escape stands, until it is read as a name.
 	pub escaped_keyword: Option<(u32, u32)>,
 	pub comments: Vec<Comment>,
 	keep_comments: bool,
-	/// Modules have no HTML-style comments.
-	module: bool,
 	/// `@` is a token: a decorator's sign, in TypeScript.
 	pub at_sign: bool,
 	/// Reading goes on past what does not lex.
@@ -338,16 +316,14 @@ pub struct Lexer<'a> {
 }
 
 impl<'a> Lexer<'a> {
-	pub fn new(src: &'a str, module: bool, keep_comments: bool) -> Self {
+	pub fn new(src: &'a str, keep_comments: bool) -> Self {
 		let mut lexer = Lexer {
 			src,
 			pos: 0,
 			error: None,
-			strict: module,
 			escaped_keyword: None,
 			comments: Vec::new(),
 			keep_comments,
-			module,
 			at_sign: false,
 			recover: false,
 			fail_pos: 0,
@@ -358,16 +334,14 @@ impl<'a> Lexer<'a> {
 
 	/// A lexer at `pos` of a text, with the comments read so far: a hashbang is one only where
 	/// the text starts.
-	pub fn at(src: &'a str, pos: usize, module: bool, comments: Vec<Comment>) -> Self {
+	pub fn at(src: &'a str, pos: usize, comments: Vec<Comment>) -> Self {
 		let mut lexer = Lexer {
 			src,
 			pos,
 			error: None,
-			strict: module,
 			escaped_keyword: None,
 			comments,
 			keep_comments: true,
-			module,
 			at_sign: false,
 			recover: false,
 			fail_pos: 0,
@@ -454,19 +428,10 @@ impl<'a> Lexer<'a> {
 	fn peek(&self) -> Option<(u8, usize)> {
 		let bytes = self.src.as_bytes();
 		let mut pos = self.pos;
-		let mut broke = pos == 0;
 		loop {
 			match bytes.get(pos)? {
-				b'\n' | b'\r' => {
-					broke = true;
-					pos += 1;
-				}
-				b' ' | b'\t' | 0x0b | 0x0c => pos += 1,
+				b'\n' | b'\r' | b' ' | b'\t' | 0x0b | 0x0c => pos += 1,
 				b'/' if bytes.get(pos + 1) == Some(&b'/') => pos += 2 + line_end(&bytes[pos + 2..]),
-				b'<' if !self.module && bytes[pos..].starts_with(b"<!--") => pos += 4 + line_end(&bytes[pos + 4..]),
-				b'-' if !self.module && broke && bytes[pos..].starts_with(b"-->") => {
-					pos += 3 + line_end(&bytes[pos + 3..]);
-				}
 				b'/' if bytes.get(pos + 1) == Some(&b'*') => {
 					let mut at = pos + 2;
 					loop {
@@ -479,15 +444,11 @@ impl<'a> Lexer<'a> {
 						}
 						at += 1;
 					}
-					let body = &bytes[pos + 2..at];
-					broke |= line_end(body) < body.len();
 					pos = at + 2;
 				}
 				&b if b >= 0x80 => {
 					let c = self.src[pos..].chars().next().unwrap();
-					if scan::is_new_line(c) {
-						broke = true;
-					} else if !scan::is_whitespace(c) {
+					if !scan::is_new_line(c) && !scan::is_whitespace(c) {
 						return Some((b, pos));
 					}
 					pos += c.len_utf8();
@@ -643,12 +604,6 @@ impl<'a> Lexer<'a> {
 					_ => (Kind::Bang, pos + 1),
 				},
 				Lead::Lt => match (bytes.get(pos + 1), bytes.get(pos + 2)) {
-					(Some(b'!'), _) if !self.module && bytes[pos..].starts_with(b"<!--") => {
-						let end = pos + 4 + line_end(&bytes[pos + 4..]);
-						self.comment(pos, end, CommentKind::HtmlOpen);
-						pos = end;
-						continue;
-					}
 					(Some(b'<'), Some(b'=')) => (Kind::LtLtEq, pos + 3),
 					(Some(b'<'), _) => (Kind::LtLt, pos + 2),
 					(Some(b'='), _) => (Kind::LtEq, pos + 2),
@@ -668,16 +623,6 @@ impl<'a> Lexer<'a> {
 					_ => (Kind::Plus, pos + 1),
 				},
 				Lead::Minus => match bytes.get(pos + 1) {
-					Some(b'-')
-						if !self.module
-							&& (flags & NEWLINE_BEFORE != 0 || self.pos == 0)
-							&& bytes[pos..].starts_with(b"-->") =>
-					{
-						let end = pos + 3 + line_end(&bytes[pos + 3..]);
-						self.comment(pos, end, CommentKind::HtmlClose);
-						pos = end;
-						continue;
-					}
 					Some(b'-') => (Kind::MinusMinus, pos + 2),
 					Some(b'=') => (Kind::MinusEq, pos + 2),
 					_ => (Kind::Minus, pos + 1),
@@ -803,7 +748,7 @@ impl<'a> Lexer<'a> {
 	}
 
 	/// The tokens after one that was skipped, up to one that lexes: line breaks before any of
-	/// them are the token's, and an HTML close comment starts a line only after its own break.
+	/// them are the token's.
 	#[cold]
 	#[inline(never)]
 	fn skipped(&mut self, flags: u8, regex: bool) -> Token {
@@ -997,21 +942,19 @@ impl<'a> Lexer<'a> {
 				Err((code, at)) => return self.bad(start, flags, code, at, digits_reach(code, at), Arg::None, regex),
 			};
 		}
-		let legacy = pos - start >= 2 && bytes[start] == b'0';
-		if legacy && self.strict {
+		if pos - start >= 2 && bytes[start] == b'0' {
 			return self.bad(start, flags, Code::InvalidNumber, start, pos, Arg::None, regex);
 		}
-		if !legacy && !starts_with_dot && bytes.get(pos) == Some(&b'n') {
+		if !starts_with_dot && bytes.get(pos) == Some(&b'n') {
 			return self.after_number(start, pos + 1, Kind::BigInt, flags, regex);
 		}
-		let octal = legacy && bytes[start..pos].iter().all(|b| (b'0'..=b'7').contains(b));
-		if !octal && bytes.get(pos) == Some(&b'.') {
+		if bytes.get(pos) == Some(&b'.') {
 			pos = match digits(bytes, pos + 1, 10, false) {
 				Ok(end) => end,
 				Err((code, at)) => return self.bad(start, flags, code, at, digits_reach(code, at), Arg::None, regex),
 			};
 		}
-		if !octal && matches!(bytes.get(pos), Some(b'e' | b'E')) {
+		if matches!(bytes.get(pos), Some(b'e' | b'E')) {
 			pos += 1;
 			if matches!(bytes.get(pos), Some(b'+' | b'-')) {
 				pos += 1;
@@ -1055,7 +998,7 @@ impl<'a> Lexer<'a> {
 						values::Escape::Invalid(code, at) => {
 							return self.bad(start, flags, code, at, string_escape_reach(bytes, pos), Arg::None, regex);
 						}
-						values::Escape::Octal(_, at, is_89) if self.strict => {
+						values::Escape::Octal(at, is_89) => {
 							let code = if is_89 { Code::StrictEscape } else { Code::StrictOctal };
 							return self.bad(start, flags, code, at, next, Arg::None, regex);
 						}

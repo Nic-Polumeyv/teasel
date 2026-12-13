@@ -131,10 +131,9 @@ pub(crate) struct Parser<'a, const TS: bool> {
 	pub(super) scratch: &'a mut Scratch,
 	/// Where the assignment expression being read starts: an arrow function can start only there.
 	pub(super) arrow_at: u32,
-	/// Where the first `yield`, `await` and name `await` stand in the parameters being read.
+	/// Where the first `yield` and `await` stand in the parameters being read.
 	pub(super) yield_pos: u32,
 	pub(super) await_pos: u32,
-	pub(super) await_ident_pos: u32,
 	/// The node just read is an arrow function not in parentheses: nothing continues it.
 	pub(super) bare_arrow: bool,
 	/// A list's one bracket item is being read once: a list in it that may be parameters gives
@@ -144,8 +143,6 @@ pub(crate) struct Parser<'a, const TS: bool> {
 	/// left in them is forgotten when a list first asks, not when a read starts.
 	pub(super) lists_forgotten: bool,
 	pub(super) ctx: Ctx,
-	pub(super) module: bool,
-	pub(super) strict: bool,
 	pub(super) depth: u32,
 	pub error: bool,
 	/// The first error of the grammar, and where the cursor stood when it was met.
@@ -158,6 +155,9 @@ pub(crate) struct Parser<'a, const TS: bool> {
 	/// The parameters about to be read are a class method's: they may be parameter properties.
 	pub(super) modifiers_ok: bool,
 	pub(super) options: crate::parser::Options,
+	/// The Svelte walker asks: the markup may declare what a script exports, and a node written
+	/// in parentheses is marked.
+	pub(super) walker: bool,
 	/// Reading goes on past an error.
 	pub(super) recover: bool,
 	/// Inside an attempt, where a read fails as a strict one would.
@@ -297,7 +297,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		options: crate::parser::Options,
 		lexer: Lexer<'a>,
 	) -> Self {
-		let module = options.has(crate::parser::Options::MODULE);
 		Parser {
 			src,
 			lexer,
@@ -313,16 +312,13 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			arrow_at: u32::MAX,
 			yield_pos: 0,
 			await_pos: 0,
-			await_ident_pos: 0,
 			bare_arrow: false,
 			covering: false,
 			lists_forgotten: false,
 			ctx: Ctx {
-				can_await: module,
+				can_await: true,
 				..Ctx::default()
 			},
-			module,
-			strict: module,
 			depth: 0,
 			error: false,
 			err: None,
@@ -331,6 +327,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			in_type: false,
 			modifiers_ok: false,
 			options,
+			walker: false,
 			recover: false,
 			speculating: 0,
 			track: false,
@@ -910,7 +907,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	#[cold]
 	#[inline(never)]
 	fn check_delete(&mut self, start: u32, argument: NodeId) {
-		if self.strict && matches!(self.ast.node(argument).kind, NodeKind::Identifier { .. }) {
+		if matches!(self.ast.node(argument).kind, NodeKind::Identifier { .. }) {
 			self.raise(start, Code::StrictDelete);
 		} else if self.is_private_field_access(argument) {
 			self.raise(start, Code::DeletePrivate);
@@ -1322,7 +1319,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			Kind::New => self.construct(start),
 			Kind::Function => {
 				self.bump(false);
-				self.function(start, false, false, false, false)
+				self.function(start, false, false, false)
 			}
 			Kind::Class => self.class(false, false),
 			Kind::Import => self.import_expression(start, for_new),
@@ -1432,7 +1429,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		let id = self.ident();
 		if self.tok.kind == Kind::Function && !self.newline() && self.is_async(id) {
 			self.bump(false);
-			return self.function(start, true, false, false, false);
+			return self.function(start, true, false, false);
 		}
 		if self.arrow_at == start && !self.newline() {
 			if self.tok.kind == Kind::Arrow {
@@ -1528,7 +1525,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		} else {
 			self.scratch.items.pop().unwrap().unwrap()
 		};
-		if self.options.has(crate::parser::Options::PARENTHESIZED) {
+		if self.walker {
 			self.ast.set_parenthesized(value);
 		}
 		value
@@ -1577,7 +1574,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	/// TypeScript a return type or a body; else an error at the `)`.
 	fn empty_list(&mut self, start: u32) -> NodeId {
 		let close = self.tok;
-		let outer = (self.yield_pos, self.await_pos, self.await_ident_pos);
+		let outer = (self.yield_pos, self.await_pos);
 		self.bump(false);
 		if self.tok.kind == Kind::Arrow || (TS && matches!(self.tok.kind, Kind::Colon | Kind::BraceL)) {
 			(self.yield_pos, self.await_pos) = (0, 0);
@@ -1586,7 +1583,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			if self.error {
 				return NodeId::at(0);
 			}
-			self.check_arrow_head(base, false, outer);
+			self.check_arrow_head(base, outer);
 			if self.error {
 				return NodeId::at(0);
 			}
@@ -1602,7 +1599,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		// under recovery an empty identifier stands in the parentheses
 		let name = self.ast.strings.intern("");
 		let value = self.ast.add(NodeKind::Identifier { name }, close.start, close.start);
-		if self.options.has(crate::parser::Options::PARENTHESIZED) {
+		if self.walker {
 			self.ast.set_parenthesized(value);
 		}
 		value
@@ -1637,13 +1634,13 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		if plain {
 			self.bump(false);
 			if self.tok.kind == Kind::Arrow && !self.newline() {
-				let outer = (self.yield_pos, self.await_pos, self.await_ident_pos);
+				let outer = (self.yield_pos, self.await_pos);
 				(self.yield_pos, self.await_pos) = (0, 0);
 				self.close_arrow_head();
 				if self.error {
 					return Some(NodeId::at(0));
 				}
-				self.check_arrow_head(base, false, outer);
+				self.check_arrow_head(base, outer);
 				if self.error {
 					return Some(NodeId::at(0));
 				}
@@ -1658,7 +1655,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				} else {
 					self.scratch.items.pop().unwrap().unwrap()
 				};
-				if self.options.has(crate::parser::Options::PARENTHESIZED) {
+				if self.walker {
 					self.ast.set_parenthesized(value);
 				}
 				return Some(value);
@@ -1690,7 +1687,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	/// its `(`.
 	// the tokens alone, a scan to the `)` of every such list: test262 266.5 -> 283.6 per token
 	fn bracket_item(&mut self, start: u32) -> Option<NodeId> {
-		let outer = (self.yield_pos, self.await_pos, self.await_ident_pos);
+		let outer = (self.yield_pos, self.await_pos);
 		(self.yield_pos, self.await_pos) = (0, 0);
 		let base = self.scratch.items.len();
 		let read = self.attempt(|p| {
@@ -1731,7 +1728,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			if self.error {
 				return Some(NodeId::at(0));
 			}
-			self.check_arrow_head(base, false, outer);
+			self.check_arrow_head(base, outer);
 			if self.error {
 				return Some(NodeId::at(0));
 			}
@@ -1741,7 +1738,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		let inner = (self.yield_pos, self.await_pos);
 		self.yield_pos = if outer.0 != 0 { outer.0 } else { inner.0 };
 		self.await_pos = if outer.1 != 0 { outer.1 } else { inner.1 };
-		if self.options.has(crate::parser::Options::PARENTHESIZED) {
+		if self.walker {
 			self.ast.set_parenthesized(item);
 		}
 		Some(item)
@@ -1825,7 +1822,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	/// A list that may be an arrow's parameters, its `(` at `at` read: the arrow when it is one.
 	/// `is_async`: the list follows `async`, where it may be a call's arguments.
 	pub(super) fn decided_arrow(&mut self, start: u32, at: u32, is_async: bool) -> Option<NodeId> {
-		let outer = (self.yield_pos, self.await_pos, self.await_ident_pos);
+		let outer = (self.yield_pos, self.await_pos);
 		let colon = match self.list_role(at, is_async) {
 			Role::Parameters => None,
 			Role::Expression => return None,
@@ -1839,11 +1836,11 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			}
 			return arrow;
 		}
-		let base = self.read_arrow_params(is_async);
+		let base = self.read_arrow_params();
 		if self.error {
 			return Some(NodeId::at(0));
 		}
-		self.check_arrow_head(base, is_async, outer);
+		self.check_arrow_head(base, outer);
 		if self.error {
 			return Some(NodeId::at(0));
 		}
@@ -1875,14 +1872,14 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			return None;
 		}
 		let before = spine.then(|| self.snapshot());
-		let outer = (self.yield_pos, self.await_pos, self.await_ident_pos);
+		let outer = (self.yield_pos, self.await_pos);
 		let mut head = self.attempt(|p| {
 			if !(TS && generic) {
-				return (None, p.read_arrow_params(is_async));
+				return (None, p.read_arrow_params());
 			}
 			let type_parameters = p.parse_type_parameters(super::ts::TypeParameterModifiers::Const);
 			p.expect(Kind::ParenL, true);
-			(Some(type_parameters), p.read_arrow_params(is_async))
+			(Some(type_parameters), p.read_arrow_params())
 		});
 		if self.error {
 			return None;
@@ -1907,7 +1904,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			self.scratch.not_arrow.insert((at, spine));
 			return None;
 		};
-		self.check_arrow_head(base, is_async, outer);
+		self.check_arrow_head(base, outer);
 		if self.error {
 			return None;
 		}
@@ -1923,11 +1920,8 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 
 	/// An arrow's parameters after their `(`, through `=>`, read as bindings: where they start
 	/// among the items.
-	fn read_arrow_params(&mut self, is_async: bool) -> usize {
+	fn read_arrow_params(&mut self) -> usize {
 		(self.yield_pos, self.await_pos) = (0, 0);
-		if is_async {
-			self.await_ident_pos = 0;
-		}
 		let base = self.scratch.items.len();
 		let held = !matches!(self.tok.kind, Kind::ParenR | Kind::Ellipsis);
 		if held {
@@ -1967,24 +1961,12 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 
 	/// What an arrow's parameters, the items from `base` on, may not hold, checked once its head
 	/// is read.
-	pub(super) fn check_arrow_head(
-		&mut self,
-		base: usize,
-		is_async: bool,
-		(yield_pos, await_pos, await_ident_pos): (u32, u32, u32),
-	) {
+	pub(super) fn check_arrow_head(&mut self, base: usize, (yield_pos, await_pos): (u32, u32)) {
 		self.check_yield_await_in_default_params();
 		if self.error {
 			return;
 		}
-		if is_async && self.await_ident_pos > 0 {
-			self.raise(self.await_ident_pos, Code::AwaitAsIdentifier);
-			return;
-		}
 		(self.yield_pos, self.await_pos) = (yield_pos, await_pos);
-		if is_async {
-			self.await_ident_pos = await_ident_pos;
-		}
 		if TS {
 			for i in base..self.scratch.items.len() {
 				if let Some(param) = self.scratch.items[i]
@@ -2017,7 +1999,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			can_await: is_async,
 			no_in: expression && outer.no_in,
 		};
-		let body = self.function_body(start, None, params, true, false);
+		let body = self.function_body(start, None, params, true);
 		self.ctx = outer;
 		self.restore_yield_await(old);
 		let node = self.add(
@@ -2036,14 +2018,14 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		node
 	}
 
-	pub(super) fn take_yield_await(&mut self) -> (u32, u32, u32) {
-		let old = (self.yield_pos, self.await_pos, self.await_ident_pos);
-		(self.yield_pos, self.await_pos, self.await_ident_pos) = (0, 0, 0);
+	pub(super) fn take_yield_await(&mut self) -> (u32, u32) {
+		let old = (self.yield_pos, self.await_pos);
+		(self.yield_pos, self.await_pos) = (0, 0);
 		old
 	}
 
-	pub(super) fn restore_yield_await(&mut self, (yield_pos, await_pos, await_ident_pos): (u32, u32, u32)) {
-		(self.yield_pos, self.await_pos, self.await_ident_pos) = (yield_pos, await_pos, await_ident_pos);
+	pub(super) fn restore_yield_await(&mut self, (yield_pos, await_pos): (u32, u32)) {
+		(self.yield_pos, self.await_pos) = (yield_pos, await_pos);
 	}
 
 	// ── the role of a list, told by its tokens
@@ -2130,8 +2112,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	/// A lexer of its own after the token at the cursor, reading as the parser's does: a
 	/// recovering one reads past what it records.
 	fn scout(&self) -> Lexer<'a> {
-		let mut lexer = Lexer::new(self.src, self.module, false);
-		lexer.strict = self.lexer.strict;
+		let mut lexer = Lexer::new(self.src, false);
 		lexer.at_sign = self.lexer.at_sign;
 		lexer.recover = self.lexer.recover;
 		lexer.set_pos(self.lexer.pos());
@@ -2779,9 +2760,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				}
 				if escaped {
 					return self.raise(start, Code::ImportMetaEscaped);
-				}
-				if !self.module {
-					return self.raise(start, Code::ImportMetaOutsideModule);
 				}
 				self.add(NodeKind::MetaProperty { meta, property }, start)
 			}

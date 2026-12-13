@@ -10,7 +10,7 @@ import { join } from 'node:path';
 type Any = any;
 /** A source and whether its scripts are TypeScript. */
 type Input = [text: string, typescript: boolean];
-type Job = 'svelte' | 'public' | 'teasel' | 'scopes' | 'scripts' | 'templates';
+type Job = 'svelte' | 'public' | 'teasel' | 'scripts' | 'templates';
 interface Request {
 	job: Job;
 	inputs: Input[];
@@ -36,6 +36,13 @@ async function svelteInternal(): Promise<(text: string) => unknown> {
 	};
 }
 
+// a piece cut out of a component, read as TypeScript when the component was: the package's own functions go by a script tag the piece has lost
+async function pieces() {
+	const { engine } = await import('../dist/engine/node.js');
+	const { decode, WORD } = await import('../src/decode.ts');
+	return (text: string, typescript: boolean, language: number) => decode(engine.parse(text, typescript ? WORD.typescript : 0, language), text, engine);
+}
+
 // a child: one job, timed alone, because the decoder builds code per option set, and one process given several parses each of them slower
 if (process.argv[2] === '--child') {
 	process.once('message', async ({ job, inputs, rounds, warmup, gc }: Request) => {
@@ -50,7 +57,8 @@ if (process.argv[2] === '--child') {
 		} else {
 			// index.ts reaches the engine through #engine, which is this module, so the wrapper sees every parse
 			const { engine } = await import('../dist/engine/node.js');
-			const { parse, parseModule } = await import('../src/index.ts');
+			const { parse } = await import('../src/index.ts');
+			const read = await pieces();
 			const own = engine.parse;
 			(engine as { parse: typeof own }).parse = (...args) => {
 				const start = performance.now();
@@ -61,10 +69,9 @@ if (process.argv[2] === '--child') {
 				}
 			};
 			run =
-				job === 'teasel' ? ([text]) => parse(text, { comments: true })
-				: job === 'scopes' ? ([text]) => parse(text, { comments: true, scopes: true })
-				: job === 'scripts' ? ([text, typescript]) => parseModule(text, { comments: true, typescript })
-				: ([text, typescript]) => parse(text, { comments: true, typescript });
+				job === 'teasel' ? ([text]) => parse(text)
+				: job === 'scripts' ? ([text, typescript]) => read(text, typescript, 0)
+				: ([text, typescript]) => read(text, typescript, 2);
 		}
 		const answer: Answer = { totals: [], engines: [] };
 		for (let round = 0; round < warmup + rounds; round++) {
@@ -122,7 +129,8 @@ async function main() {
 	// only what both accept is timed: a parser that stops at the first error would look fast on what it rejects
 	const internal = await svelteInternal();
 	const { parse: sveltePublic } = await import('svelte/compiler');
-	const { parse, parseModule } = await import('../src/index.ts');
+	const { parse } = await import('../src/index.ts');
+	const read = await pieces();
 	const { load } = await import('../dist/engine/addon.js');
 	const accepts = (f: () => unknown) => {
 		try {
@@ -141,7 +149,7 @@ async function main() {
 	let styleBytes = 0;
 	for (const text of unique) {
 		const svelteOk = accepts(() => internal(text));
-		const teaselOk = parse(text, { comments: true }).node !== null;
+		const teaselOk = parse(text).node !== null;
 		if (!svelteOk) svelteRejected++;
 		if (!teaselOk) teaselRejected++;
 		if (!svelteOk || !teaselOk) continue;
@@ -168,8 +176,8 @@ async function main() {
 	}
 	if (docs.length === 0) throw new Error('no file both parsers accept');
 	// the pieces cut out may not stand alone: a script whose exports name template bindings, a template whose TypeScript lost its script
-	const scriptsOk = scripts.filter(([text, typescript]) => parseModule(text, { comments: true, typescript }).node !== null);
-	const templatesOk = templates.filter(([text, typescript]) => parse(text, { comments: true, typescript }).node !== null);
+	const scriptsOk = scripts.filter(([text, typescript]) => read(text, typescript, 0).node !== null);
+	const templatesOk = templates.filter(([text, typescript]) => read(text, typescript, 2).node !== null);
 
 	const time = (job: Job, inputs: Input[]) =>
 		new Promise<Answer>((resolve, reject) => {
@@ -194,7 +202,6 @@ async function main() {
 		svelteInternal: row(await time('svelte', docs), false),
 		sveltePublic: row(await time('public', docs), false),
 		teasel: row(await time('teasel', docs), true),
-		teaselScopes: row(await time('scopes', docs), true),
 	};
 	const speedup = (teasel: typeof rows.teasel) => ({
 		overInternal: { p10: rows.svelteInternal.total.p10 / teasel.total.p10, median: rows.svelteInternal.total.median / teasel.total.median },
@@ -227,7 +234,7 @@ async function main() {
 			styleBytes,
 		},
 		rows,
-		speedup: { teasel: speedup(rows.teasel), teaselScopes: speedup(rows.teaselScopes) },
+		speedup: { teasel: speedup(rows.teasel) },
 		// where the engine's time goes: the documents, their scripts alone as plain modules, and the documents without script or style
 		breakdown: {
 			documents: piece(docs, rows.teasel),
@@ -254,10 +261,8 @@ async function main() {
 		console.log(`${label.padEnd(30)}${ms(r.total.p10)}  ${ms(r.total.median)}` + (r.engine ? `  ${ms(r.engine.median)}  ${ms(r.decode!.median)}  ${pct(r.decodeShare!)}` : ''));
 	line('svelte internal parse', rows.svelteInternal);
 	line('svelte parse, modern', rows.sveltePublic);
-	line('teasel, comments', rows.teasel);
-	line('teasel, comments and scopes', rows.teaselScopes);
+	line('teasel', rows.teasel);
 	console.log(`\nteasel over svelte internal: ${x(result.speedup.teasel.overInternal)}; over svelte parse: ${x(result.speedup.teasel.overPublic)}`);
-	console.log(`teasel with scopes over svelte internal: ${x(result.speedup.teaselScopes.overInternal)}; over svelte parse: ${x(result.speedup.teaselScopes.overPublic)}`);
 	console.log(`\nwhere the engine's time goes (medians)${''.padEnd(5)}${'files'.padStart(6)}${'size'.padStart(11)}${'engine ms'.padStart(11)}${'decode ms'.padStart(11)}`);
 	const part = (label: string, p: ReturnType<typeof piece> & { rejected?: number }) =>
 		console.log(`${label.padEnd(43)}${String(p.files).padStart(6)}${kb(p.bytes).padStart(11)}  ${ms(p.engine!.median)}  ${ms(p.decode!.median)}` + (p.rejected ? `  (${p.rejected} rejected alone)` : ''));

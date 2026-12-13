@@ -47,7 +47,6 @@ export const children = frozen({
 	BlockStatement: ['body'],
 	EmptyStatement: [],
 	DebuggerStatement: [],
-	WithStatement: ['object', 'body'],
 	ReturnStatement: ['argument'],
 	LabeledStatement: ['body', 'label'],
 	BreakStatement: ['label'],

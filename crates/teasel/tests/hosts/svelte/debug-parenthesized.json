@@ -87,6 +87,7 @@
 							"end": 37,
 							"reference": 0,
 							"root": 1,
+							"parenthesized": true,
 							"name": "a"
 						}
 					]
@@ -117,6 +118,7 @@
 							"end": 53,
 							"reference": 2,
 							"root": 3,
+							"parenthesized": true,
 							"name": "b"
 						}
 					]
@@ -139,6 +141,7 @@
 							"end": 65,
 							"reference": 3,
 							"root": 4,
+							"parenthesized": true,
 							"name": "a"
 						}
 					]

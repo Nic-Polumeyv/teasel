@@ -9,8 +9,8 @@ use crate::interner::{Interner, StrId};
 pub(crate) enum Escape {
 	Char(char),
 	Code(u32),
-	/// A legacy octal escape or `\8`, `\9`: the character, where the error would stand, which.
-	Octal(char, usize, bool),
+	/// A legacy octal escape or `\8`, `\9`: where the error stands, which.
+	Octal(usize, bool),
 	Nothing,
 	Invalid(Code, usize),
 }
@@ -95,7 +95,7 @@ pub(crate) fn escape(src: &str, pos: usize) -> (Escape, usize) {
 			return (Escape::Nothing, at);
 		}
 		'\n' | '\u{2028}' | '\u{2029}' => return (Escape::Nothing, at),
-		'8' | '9' => return (Escape::Octal(c, at - 1, true), at),
+		'8' | '9' => return (Escape::Octal(at - 1, true), at),
 		'0'..='7' => {
 			let mut value = c.to_digit(8).unwrap();
 			let mut digits = 1;
@@ -112,7 +112,7 @@ pub(crate) fn escape(src: &str, pos: usize) -> (Escape, usize) {
 			let next_is_89 = matches!(bytes.get(at), Some(b'8' | b'9'));
 			let c = char::from_u32(value).unwrap();
 			if c != '\0' || digits > 1 || next_is_89 {
-				return (Escape::Octal(c, backslash, false), at);
+				return (Escape::Octal(backslash, false), at);
 			}
 			c
 		}
@@ -212,12 +212,12 @@ impl Values {
 			self.push_chunk(src, chunk_start, pos, &mut pending);
 			let (escape, next) = escape(src, pos + 1);
 			match escape {
-				Escape::Char(c) | Escape::Octal(c, ..) => {
+				Escape::Char(c) => {
 					self.flush(&mut pending);
 					self.buf.push(c);
 				}
 				Escape::Code(code) => self.push_code(code, &mut pending),
-				Escape::Nothing | Escape::Invalid(..) => {}
+				Escape::Nothing | Escape::Octal(..) | Escape::Invalid(..) => {}
 			}
 			pos = next;
 			chunk_start = pos;
@@ -326,9 +326,6 @@ pub(crate) fn number(text: &str) -> f64 {
 			b'o' | b'O' => return binary::<3>(&bytes[2..]),
 			b'b' | b'B' => return binary::<1>(&bytes[2..]),
 			_ => {}
-		}
-		if bytes.iter().all(|b| (b'0'..=b'7').contains(b)) {
-			return binary::<3>(bytes);
 		}
 	} else if bytes.len() <= 18 {
 		// tried: the float parser for these too, about 130 instructions more a number

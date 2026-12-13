@@ -18,8 +18,6 @@ pub enum CommentKind {
 	/// A block comment the input ends inside, kept under recovery.
 	Unclosed,
 	Hashbang,
-	HtmlOpen,
-	HtmlClose,
 }
 
 impl Comment {
@@ -32,8 +30,6 @@ impl Comment {
 		let (prefix, suffix) = match self.kind {
 			CommentKind::Line | CommentKind::Hashbang | CommentKind::Unclosed => (2, 0),
 			CommentKind::Block => (2, 2),
-			CommentKind::HtmlOpen => (4, 0),
-			CommentKind::HtmlClose => (3, 0),
 		};
 		self.start as usize + prefix..self.end as usize - suffix
 	}
@@ -275,7 +271,7 @@ pub struct Ast {
 	pub spare: crate::parser::entry::Spare,
 	/// The scope analysis, when `scopes::analyze` ran.
 	pub scopes: Option<crate::scopes::Scopes>,
-	/// Whether a node was written in parentheses, when `Options::parenthesized` asks.
+	/// Whether a node was written in parentheses, which a component's parse marks.
 	pub parenthesized: NodeSet,
 	/// The keys TypeScript adds to a node, by the node; empty in a JavaScript tree.
 	pub extras: Slots<Extras>,
@@ -577,7 +573,6 @@ crate::layout::kinds! {
 	pub enum NodeKind in node_layout {
 		Program {
 			body: List,
-			module: bool,
 		},
 
 		Identifier {
@@ -761,10 +756,6 @@ crate::layout::kinds! {
 		},
 		EmptyStatement,
 		DebuggerStatement,
-		WithStatement {
-			object: NodeId,
-			body: NodeId,
-		},
 		ReturnStatement {
 			argument: Option<NodeId>,
 		},

@@ -46,7 +46,7 @@ fn dump(ast: &Ast, id: NodeId) -> String {
 }
 
 fn expr(src: &str) -> String {
-	let options = Options(Options::MODULE);
+	let options = Options(0);
 	match at(Entry::Expression, src, 0, options, "") {
 		Ok((ast, id, _)) => dump(&ast, id),
 		Err(e) => format!("error {}: {}", e.pos, e.text),
@@ -111,7 +111,7 @@ fn expression_entry_point() {
 
 #[test]
 fn stop_at() {
-	let options = Options(Options::MODULE);
+	let options = Options(0);
 	let end = |src: &str, stop: &str| at(Entry::Expression, src, 1, options, stop).unwrap().2;
 	assert_eq!(end("{xs as item}", "as"), 3);
 	assert_eq!(end("{xs as item, i (item.id)}", "as"), 3);
@@ -137,7 +137,7 @@ fn stop_at() {
 /// `?` marks an optional parameter, so it needs the arrow that makes the list parameters.
 #[test]
 fn optional_marker_needs_an_arrow() {
-	let options = Options(Options::MODULE);
+	let options = Options(0);
 	let error = |src: &str| {
 		let error = at(Entry::Expression, src, 0, options, "").unwrap_err();
 		(error.code, error.pos)
@@ -151,7 +151,7 @@ fn optional_marker_needs_an_arrow() {
 
 #[test]
 fn accessor_belongs_to_a_property() {
-	let options = Options(Options::MODULE);
+	let options = Options(0);
 	let error = |src: &str| {
 		let error = at(Entry::Program, src, 0, options, "").unwrap_err();
 		(error.code, error.pos)
@@ -184,7 +184,7 @@ fn program_at_an_offset_of_a_cut_text() {
 		&src[..26],
 		8,
 		Entry::Program,
-		Options(Options::MODULE | Options::TYPESCRIPT),
+		Options(Options::TYPESCRIPT),
 		"",
 	))
 	.unwrap();
@@ -195,7 +195,7 @@ fn program_at_an_offset_of_a_cut_text() {
 /// A host's own syntax may carry a type parameter list, as a generic snippet does.
 #[test]
 fn type_parameters_entry() {
-	let options = Options(Options::MODULE);
+	let options = Options(0);
 	let end = |src: &str| at(Entry::TypeParameters, src, 3, options, "").unwrap().2;
 	assert_eq!(end("foo<T extends () => void>(x: T)"), 25);
 	assert_eq!(end("foo<T = '>'>()"), 12);
@@ -215,29 +215,21 @@ fn type_parameters_entry() {
 
 #[test]
 fn failed_attempts_leave_nothing() {
-	let options = Options(Options::MODULE | Options::PARENTHESIZED);
+	let options = Options(0);
 	// every `<` tries type arguments over the rest of the list
 	let list = (0..300).map(|i| format!("a{i} < b{i}")).collect::<Vec<_>>().join(", ");
 	let (ast, _, _) = at(Entry::Expression, &format!("[{list}]"), 0, options, "").unwrap();
 	assert!(ast.nodes.len() < 4 * 300 + 8, "{} nodes", ast.nodes.len());
 	assert!(ast.extras.is_empty());
 	// a generic arrow is tried first: the parens it saw go with it
-	let (ast, root, _) = at(Entry::Expression, "<T>(a)", 0, options, "").unwrap();
-	let NodeKind::TypeAssertion { expression, .. } = ast.node(root).kind else {
-		panic!()
-	};
-	assert!(ast.is_parenthesized(expression));
-	assert_eq!(
-		(0..ast.nodes.len() as u32)
-			.filter(|&i| ast.is_parenthesized(NodeId::at(i)))
-			.count(),
-		1
-	);
+	let json = crate::estree::parse("<script lang=\"ts\"><T>(a);</script>", Entry::Svelte, options);
+	assert!(json.contains(r#""type":"Identifier","start":22,"end":23,"reference":0,"parenthesized":true"#), "{json}");
+	assert_eq!(json.matches("\"parenthesized\":true").count(), 1, "{json}");
 }
 
 #[test]
 fn failed_attempt_leaves_no_scope() {
-	let options = Options(Options::MODULE);
+	let options = Options(0);
 	// the type assertion `<T>(x)` is tried and given up for the arrow: were its scope left open,
 	// neither name would be declared twice in one scope
 	for (src, twice) in [
@@ -255,7 +247,7 @@ fn failed_attempt_leaves_no_scope() {
 
 #[test]
 fn a_predicate_recovers_past_a_bad_character() {
-	let options = Options(Options::MODULE | Options::ERROR_RECOVERY);
+	let options = Options(Options::ERROR_RECOVERY);
 	for src in ["function f(x): x ¬ is X {}", "function f(x): asserts x ¬ is X {}"] {
 		let (ast, _, _) = one(crate::parse_at(src, 0, Entry::Program, typescript(options), "")).unwrap();
 		assert!(
@@ -269,7 +261,7 @@ fn a_predicate_recovers_past_a_bad_character() {
 
 #[test]
 fn an_export_list_reads_the_top_scope() {
-	let options = Options(Options::MODULE);
+	let options = Options(0);
 	let undefined = |src: &str| match at(Entry::Program, src, 0, options, "") {
 		Ok(_) => None,
 		Err(error) if error.code == crate::error::Code::UndefinedExport => Some(error.pos),
@@ -306,7 +298,7 @@ fn an_export_list_reads_the_top_scope() {
 
 #[test]
 fn nested_ambiguity_is_linear() {
-	let options = Options(Options::MODULE);
+	let options = Options(0);
 	let n = 24;
 	let nest = |open: &str, middle: &str, close: &str| format!("x = {}{middle}{};", open.repeat(n), close.repeat(n));
 	// each of these took twice as long per level while a failed reading was read again
@@ -327,7 +319,7 @@ fn nested_ambiguity_is_linear() {
 
 #[test]
 fn a_list_item_fails_where_it_stands() {
-	let options = Options(Options::MODULE);
+	let options = Options(0);
 	let error = |src: &str| {
 		let error = at(Entry::Program, src, 0, options, "").unwrap_err();
 		(error.code, error.pos)
@@ -341,7 +333,7 @@ fn a_list_item_fails_where_it_stands() {
 
 #[test]
 fn an_asserted_cast_is_no_parameter() {
-	let options = Options(Options::MODULE);
+	let options = Options(0);
 	let error = |src: &str| at(Entry::Program, src, 0, options, "").unwrap_err().pos;
 	assert_eq!(error("(a as T: U = 1) => 1;"), 7);
 	assert_eq!(error("(a!: T = 1) => 1;"), 3);
@@ -351,7 +343,7 @@ fn an_asserted_cast_is_no_parameter() {
 #[test]
 fn an_async_rest_ends_after_its_annotation() {
 	let src = "const f = async (first, ...rest: number[]) => rest;";
-	let (ast, _, _) = at(Entry::Program, src, 0, Options(Options::MODULE), "").unwrap();
+	let (ast, _, _) = at(Entry::Program, src, 0, Options(0), "").unwrap();
 	let rest = (0..ast.nodes.len() as u32)
 		.map(NodeId::at)
 		.find(|&id| matches!(ast.node(id).kind, NodeKind::RestElement { .. }))
@@ -361,7 +353,7 @@ fn an_async_rest_ends_after_its_annotation() {
 
 #[test]
 fn a_generic_head_checks_its_defaults() {
-	let options = Options(Options::MODULE);
+	let options = Options(0);
 	let error = |src: &str| {
 		let error = at(Entry::Program, src, 0, options, "").unwrap_err();
 		(error.code, error.pos)
@@ -378,15 +370,17 @@ fn a_generic_head_checks_its_defaults() {
 }
 
 fn erase(src: &str) -> (String, String) {
-	let options = Options(Options::MODULE | Options::TYPESCRIPT | Options::ERASE);
-	let json = crate::estree::parse(src, Entry::Program, 0, options);
-	let (tree, kept) = json.split_once(",\"typescript\":").unwrap_or_else(|| panic!("{json}"));
+	let options = Options(Options::TYPESCRIPT | Options::ERASE);
+	let json = crate::estree::parse(src, Entry::Program, options);
+	let (tree, rest) = json.split_once(",\"comments\":").unwrap_or_else(|| panic!("{json}"));
+	let (_, rest) = rest.split_once(",\"typescript\":").unwrap();
+	let (kept, _) = rest.split_once(",\"scopes\":").unwrap();
 	let types: Vec<&str> = tree
 		.split("\"type\":\"")
 		.skip(1)
 		.map(|part| &part[..part.find('"').unwrap()])
 		.collect();
-	(types.join(" "), kept.trim_end_matches('}').to_owned())
+	(types.join(" "), kept.to_owned())
 }
 
 #[test]
