@@ -34,10 +34,8 @@ pub struct Scratch {
 	pub(super) met: super::entry::Met,
 	/// The first bytes the host's stops start with, one bit each: a token starting with none is no stop.
 	pub(super) stop_firsts: [u64; 4],
-	/// One of the stops is a word TypeScript reads too: the entry may have to be read again.
+	/// One of the stops is a word TypeScript reads too: the read may have to be read again.
 	pub(super) stop_assertion: bool,
-	/// The text the stops above were read from.
-	pub(super) stops_of: String,
 }
 
 pub(crate) const MAX_DEPTH: u32 = 1000;
@@ -128,7 +126,7 @@ pub(crate) struct Parser<'a, const TS: bool> {
 	pub(super) tok: Token,
 	pub(super) prev_end: u32,
 	pub(super) ast: &'a mut Ast,
-	pub(super) scratch: &'a mut Scratch,
+	pub(super) scratch: Box<Scratch>,
 	/// Where the assignment expression being read starts: an arrow function can start only there.
 	pub(super) arrow_at: u32,
 	/// Where the first `yield` and `await` stand in the parameters being read.
@@ -176,8 +174,6 @@ pub(crate) struct Parser<'a, const TS: bool> {
 	/// Where TypeScript last read a host stop word as its own; and where the entry, read again, stops.
 	pub(super) stop_word_at: Option<u32>,
 	pub(super) forced_stop: Option<u32>,
-	/// Where the read started: a program starts there.
-	pub(super) base: u32,
 	/// More nodes than this is a read that stopped consuming input.
 	pub(super) tree_limit: usize,
 	/// Where the keyword read as a name stands: one spelled with an escape is no error there.
@@ -288,61 +284,6 @@ fn assignment(kind: Kind) -> Option<AssignmentOperator> {
 }
 
 impl<'a, const TS: bool> Parser<'a, TS> {
-	/// A parser reading with `lexer`, nothing read; TypeScript's tables are the caller's to clear.
-	pub(super) fn with_lexer(
-		src: &'a str,
-		ast: &'a mut Ast,
-		scratch: &'a mut Scratch,
-		options: crate::parser::Options,
-		lexer: Lexer<'a>,
-	) -> Self {
-		Parser {
-			src,
-			lexer,
-			tok: Token {
-				start: 0,
-				end: 0,
-				kind: Kind::Eof,
-				flags: 0,
-			},
-			prev_end: 0,
-			ast,
-			scratch,
-			arrow_at: u32::MAX,
-			yield_pos: 0,
-			await_pos: 0,
-			bare_arrow: false,
-			covering: false,
-			lists_forgotten: false,
-			ctx: Ctx {
-				can_await: true,
-				..Ctx::default()
-			},
-			depth: 0,
-			error: false,
-			err: None,
-			err_at: 0,
-			err_first: false,
-			in_type: false,
-			modifiers_ok: false,
-			options,
-			walker: false,
-			recover: false,
-			speculating: 0,
-			track: false,
-			stops: "",
-			nest: 0,
-			open: [0; 3],
-			unmatched: false,
-			stop_hit: false,
-			stop_word_at: None,
-			forced_stop: None,
-			base: 0,
-			tree_limit: usize::MAX,
-			liberal_at: u32::MAX,
-		}
-	}
-
 	/// The token at the cursor is the word `word`, written without an escape.
 	#[inline(always)]
 	pub(super) fn is_word(&self, word: &[u8]) -> bool {
@@ -2079,7 +2020,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		if !self.lists_forgotten {
 			self.forget_lists();
 		}
-		self.scratch
+		&mut self.scratch
 	}
 
 	// forgotten by `begin` for every read: test262 +0.15%, its files 15 tokens each

@@ -1,11 +1,11 @@
 use crate::ast::Extras;
 use crate::ast::{Ast, List, NodeId, NodeKind};
 use crate::layout::Ty;
-use crate::parser::tests::{Failed, dump as dump_with, expand, one, typescript};
+use crate::parser::tests::{Failed, Piece, dump as dump_with, expand, one, read, typescript};
 use crate::parser::{Entry, Options};
 
-fn at(entry: Entry, src: &str, offset: u32, options: Options, stop: &str) -> Result<(Ast, NodeId, u32), Failed> {
-	one(crate::parse_at(src, offset, entry, typescript(options), stop))
+fn at(piece: Piece, src: &str, offset: u32, options: Options, stop: &'static str) -> Result<(Ast, NodeId, u32), Failed> {
+	one(read(piece, src, offset, typescript(options), stop))
 }
 
 /// The keys TypeScript added to a node, after its own rendering.
@@ -47,7 +47,7 @@ fn dump(ast: &Ast, id: NodeId) -> String {
 
 fn expr(src: &str) -> String {
 	let options = Options(0);
-	match at(Entry::Expression, src, 0, options, "") {
+	match at(Piece::Expression, src, 0, options, "") {
 		Ok((ast, id, _)) => dump(&ast, id),
 		Err(e) => format!("error {}: {}", e.pos, e.text),
 	}
@@ -112,7 +112,7 @@ fn expression_entry_point() {
 #[test]
 fn stop_at() {
 	let options = Options(0);
-	let end = |src: &str, stop: &str| at(Entry::Expression, src, 1, options, stop).unwrap().2;
+	let end = |src: &str, stop: &'static str| at(Piece::Expression, src, 1, options, stop).unwrap().2;
 	assert_eq!(end("{xs as item}", "as"), 3);
 	assert_eq!(end("{xs as item, i (item.id)}", "as"), 3);
 	assert_eq!(end("{xs as [a, b = 1]}", "as"), 3);
@@ -139,21 +139,21 @@ fn stop_at() {
 fn optional_marker_needs_an_arrow() {
 	let options = Options(0);
 	let error = |src: &str| {
-		let error = at(Entry::Expression, src, 0, options, "").unwrap_err();
+		let error = at(Piece::Expression, src, 0, options, "").unwrap_err();
 		(error.code, error.pos)
 	};
 	assert_eq!(error("(a, b?)"), (crate::error::Code::UnexpectedToken, 6));
 	assert_eq!(error("(a?)"), (crate::error::Code::UnexpectedToken, 4));
 	assert_eq!(error("f(a?)"), (crate::error::Code::UnexpectedToken, 4));
-	assert!(at(Entry::Expression, "(a, b?) => a", 0, options, "").is_ok());
-	assert!(at(Entry::Expression, "f((a?) => a)", 0, options, "").is_ok());
+	assert!(at(Piece::Expression, "(a, b?) => a", 0, options, "").is_ok());
+	assert!(at(Piece::Expression, "f((a?) => a)", 0, options, "").is_ok());
 }
 
 #[test]
 fn accessor_belongs_to_a_property() {
 	let options = Options(0);
 	let error = |src: &str| {
-		let error = at(Entry::Program, src, 0, options, "").unwrap_err();
+		let error = at(Piece::Module, src, 0, options, "").unwrap_err();
 		(error.code, error.pos)
 	};
 	use crate::error::Code;
@@ -180,14 +180,10 @@ fn accessor_belongs_to_a_property() {
 #[test]
 fn program_at_an_offset_of_a_cut_text() {
 	let src = "<script>let a: number = 1;</script>{a}";
-	let (ast, root, _) = one(crate::parse_at(
-		&src[..26],
-		8,
-		Entry::Program,
-		Options(Options::TYPESCRIPT),
-		"",
-	))
-	.unwrap();
+	let mut ast = Ast::sized(src.len());
+	let mut reader = crate::parser::entry::Reader::open(src, Options(Options::TYPESCRIPT), &mut ast);
+	let root = reader.program(8, 26, true).unwrap();
+	reader.close();
 	assert_eq!((ast.node(root).start, ast.node(root).end), (8, 26));
 	assert_eq!(ast.comments.len(), 0);
 }
@@ -196,16 +192,16 @@ fn program_at_an_offset_of_a_cut_text() {
 #[test]
 fn type_parameters_entry() {
 	let options = Options(0);
-	let end = |src: &str| at(Entry::TypeParameters, src, 3, options, "").unwrap().2;
+	let end = |src: &str| at(Piece::TypeParameters, src, 3, options, "").unwrap().2;
 	assert_eq!(end("foo<T extends () => void>(x: T)"), 25);
 	assert_eq!(end("foo<T = '>'>()"), 12);
 	assert_eq!(end("foo<const T, U extends T[]>"), 27);
 	assert_eq!(
-		at(Entry::TypeParameters, "foo<>", 3, options, "").unwrap_err().code,
+		at(Piece::TypeParameters, "foo<>", 3, options, "").unwrap_err().code,
 		crate::error::Code::EmptyTypeParameters
 	);
 	assert_eq!(
-		crate::parse_at("foo<T>", 3, Entry::TypeParameters, options, "")
+		read(Piece::TypeParameters, "foo<T>", 3, options, "")
 			.1
 			.unwrap_err()
 			.code,
@@ -218,7 +214,7 @@ fn failed_attempts_leave_nothing() {
 	let options = Options(0);
 	// every `<` tries type arguments over the rest of the list
 	let list = (0..300).map(|i| format!("a{i} < b{i}")).collect::<Vec<_>>().join(", ");
-	let (ast, _, _) = at(Entry::Expression, &format!("[{list}]"), 0, options, "").unwrap();
+	let (ast, _, _) = at(Piece::Expression, &format!("[{list}]"), 0, options, "").unwrap();
 	assert!(ast.nodes.len() < 4 * 300 + 8, "{} nodes", ast.nodes.len());
 	assert!(ast.extras.is_empty());
 }
@@ -232,7 +228,7 @@ fn failed_attempt_leaves_no_scope() {
 		("let b; <T>(x) => { let a; let a; };", "a;"),
 		("let b; <T>(x) => { let a; }; let b;", "b;"),
 	] {
-		let error = one(crate::parse_at(src, 0, Entry::Program, typescript(options), "")).unwrap_err();
+		let error = at(Piece::Module, src, 0, options, "").unwrap_err();
 		assert_eq!(
 			(error.code, error.pos),
 			(crate::error::Code::Redeclaration, src.rfind(twice).unwrap() as u32),
@@ -245,7 +241,7 @@ fn failed_attempt_leaves_no_scope() {
 fn a_predicate_recovers_past_a_bad_character() {
 	let options = Options(Options::ERROR_RECOVERY);
 	for src in ["function f(x): x ¬ is X {}", "function f(x): asserts x ¬ is X {}"] {
-		let (ast, _, _) = one(crate::parse_at(src, 0, Entry::Program, typescript(options), "")).unwrap();
+		let (ast, _, _) = at(Piece::Module, src, 0, options, "").unwrap();
 		assert!(
 			ast.nodes
 				.iter()
@@ -258,7 +254,7 @@ fn a_predicate_recovers_past_a_bad_character() {
 #[test]
 fn an_export_list_reads_the_top_scope() {
 	let options = Options(0);
-	let undefined = |src: &str| match at(Entry::Program, src, 0, options, "") {
+	let undefined = |src: &str| match at(Piece::Module, src, 0, options, "") {
 		Ok(_) => None,
 		Err(error) if error.code == crate::error::Code::UndefinedExport => Some(error.pos),
 		Err(error) => panic!("{src}: {error}"),
@@ -308,7 +304,7 @@ fn nested_ambiguity_is_linear() {
 		nest("a ? async (b) : c => ", "d", ""),
 	] {
 		let started = std::time::Instant::now();
-		one(crate::parse_at(&src, 0, Entry::Program, typescript(options), "")).unwrap();
+		at(Piece::Module, &src, 0, options, "").unwrap();
 		assert!(started.elapsed().as_millis() < 100, "{src}");
 	}
 }
@@ -317,7 +313,7 @@ fn nested_ambiguity_is_linear() {
 fn a_list_item_fails_where_it_stands() {
 	let options = Options(0);
 	let error = |src: &str| {
-		let error = at(Entry::Program, src, 0, options, "").unwrap_err();
+		let error = at(Piece::Module, src, 0, options, "").unwrap_err();
 		(error.code, error.pos)
 	};
 	use crate::error::Code;
@@ -330,7 +326,7 @@ fn a_list_item_fails_where_it_stands() {
 #[test]
 fn an_asserted_cast_is_no_parameter() {
 	let options = Options(0);
-	let error = |src: &str| at(Entry::Program, src, 0, options, "").unwrap_err().pos;
+	let error = |src: &str| at(Piece::Module, src, 0, options, "").unwrap_err().pos;
 	assert_eq!(error("(a as T: U = 1) => 1;"), 7);
 	assert_eq!(error("(a!: T = 1) => 1;"), 3);
 	assert_eq!(error("(...a: T += 1) => 1;"), 9);
@@ -339,7 +335,7 @@ fn an_asserted_cast_is_no_parameter() {
 #[test]
 fn an_async_rest_ends_after_its_annotation() {
 	let src = "const f = async (first, ...rest: number[]) => rest;";
-	let (ast, _, _) = at(Entry::Program, src, 0, Options(0), "").unwrap();
+	let (ast, _, _) = at(Piece::Module, src, 0, Options(0), "").unwrap();
 	let rest = (0..ast.nodes.len() as u32)
 		.map(NodeId::at)
 		.find(|&id| matches!(ast.node(id).kind, NodeKind::RestElement { .. }))
@@ -351,7 +347,7 @@ fn an_async_rest_ends_after_its_annotation() {
 fn a_generic_head_checks_its_defaults() {
 	let options = Options(0);
 	let error = |src: &str| {
-		let error = at(Entry::Program, src, 0, options, "").unwrap_err();
+		let error = at(Piece::Module, src, 0, options, "").unwrap_err();
 		(error.code, error.pos)
 	};
 	use crate::error::Code;

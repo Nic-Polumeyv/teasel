@@ -3,10 +3,13 @@ use std::string::String;
 use super::{Arg, ESCAPED, Lexer, NEWLINE_BEFORE, Token};
 use crate::ast::{Ast, Comment, CommentKind, NodeId, NodeKind};
 use crate::interner::Interner;
+use crate::parser::tests::{Piece, read};
 use crate::{Entry, Options, SyntaxError};
 
 fn lexer(src: &str) -> Lexer<'_> {
-	Lexer::new(src, true)
+	let mut lexer = Lexer::new(src, true);
+	lexer.start(0);
+	lexer
 }
 
 /// Every token of a text, a `/` read as the operator.
@@ -60,15 +63,14 @@ fn error(src: &str) -> (String, u32) {
 
 /// The one expression of `src` as the parser reads it.
 fn expression(src: &str) -> (Ast, NodeId) {
-	let (ast, parsed) = crate::parse_at(src, 0, Entry::Expression, Options::default(), "");
-	let (list, _) = parsed.unwrap_or_else(|e| panic!("{src:?}: {}", e.describe(&ast.strings)));
-	let id = ast.list(list)[0].unwrap();
-	(ast, id)
+	let (ast, parsed) = read(Piece::Expression, src, 0, Options::default(), "");
+	let (roots, _) = parsed.unwrap_or_else(|e| panic!("{src:?}: {}", e.describe(&ast.strings)));
+	(ast, roots[0])
 }
 
 /// The error of the expression `src`, described, where it starts and ends.
 fn expression_error(src: &str) -> Result<(), (String, u32, u32)> {
-	let (ast, parsed) = crate::parse_at(src, 0, Entry::Expression, Options::default(), "");
+	let (ast, parsed) = read(Piece::Expression, src, 0, Options::default(), "");
 	parsed.map(|_| ()).map_err(|e| (e.describe(&ast.strings), e.pos, e.end))
 }
 
@@ -557,9 +559,9 @@ fn every_keyword_reads_back() {
 #[test]
 fn a_list_is_read_as_its_tokens_decide() {
 	let read_as = |src: &str, options: Options| {
-		let (ast, parsed) = crate::parse_at(src, 0, Entry::Program, options, "");
-		let Ok((list, _)) = parsed else { return "error" };
-		let NodeKind::Program { body, .. } = ast.node(ast.list(list)[0].unwrap()).kind else { panic!() };
+		let (ast, parsed) = crate::parse(src, Entry::Program, options, None);
+		let Ok(root) = parsed else { return "error" };
+		let NodeKind::Program { body, .. } = ast.node(root).kind else { panic!() };
 		let NodeKind::ExpressionStatement { expression, .. } = ast.node(ast.list(body)[0].unwrap()).kind else {
 			panic!()
 		};

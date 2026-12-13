@@ -6,7 +6,8 @@ use crate::ast::{List, NodeId, NodeKind};
 use crate::error::{Code, SyntaxError};
 use crate::parser::scan::{find, find_pair, is_space};
 use crate::parser::unicode::{is_id_continue, is_id_start};
-use crate::parser::{Entry as JsEntry, Options, Result};
+use crate::parser::Result;
+use crate::parser::entry::Read;
 
 /// Whether the component is TypeScript: a script tag says `lang="ts"`.
 pub(crate) fn typescript(src: &str) -> bool {
@@ -105,63 +106,57 @@ pub(crate) fn reserved(word: &str) -> bool {
 impl<'a> Walker<'a> {
 	/// One expression read strictly, so that recovery cannot stand in for what is not one, and
 	/// taken back unless `keep` says it ended where it should.
-	pub(super) fn trial(&mut self, stop: &str, keep: impl FnOnce(&mut Self) -> bool) -> Option<List> {
-		let (start, comments, mark) = (self.at, self.tree().comments.len(), self.tree().mark());
-		let options = self.options;
-		self.options = options.without(Options::ERROR_RECOVERY);
-		let read = self.js(JsEntry::Expression, stop);
-		self.options = options;
-		if let Ok(roots) = read
+	pub(super) fn trial(&mut self, stop: &'static str, keep: impl FnOnce(&mut Self) -> bool) -> Option<NodeId> {
+		let (start, comments, mark) = (self.at, self.reader.comments().len(), self.tree().mark());
+		let read = self.reader.expression(start, stop, false);
+		if let Ok(root) = self.moved(read)
 			&& keep(self)
 		{
-			return Some(roots);
+			return Some(root);
 		}
 		self.at = start;
-		self.ast().comments.truncate(comments);
+		self.reader.comments().truncate(comments);
 		self.ast().truncate(mark);
 		None
 	}
 
-	/// The JavaScript at the cursor, read by the parser into the same tree; the
-	/// cursor moves past it.
-	pub(super) fn js(&mut self, entry: JsEntry, stop: &str) -> Result<List> {
-		if self.options.has(Options::TYPESCRIPT) {
-			self.js_in::<true>(entry, stop)
-		} else {
-			self.js_in::<false>(entry, stop)
-		}
-	}
-
-	fn js_in<const TS: bool>(&mut self, entry: JsEntry, stop: &str) -> Result<List> {
-		let mut ast = self.ast.take().unwrap();
-		let (roots, end, stopped) =
-			crate::parser::entry::walker_entry::<TS>(self.src, self.at, self.options, stop, entry, &mut ast);
-		self.ast = Some(ast);
+	/// What the parser read at the cursor, which moves past it.
+	fn moved<T>(&mut self, (read, end, stopped): Read<T>) -> Result<T> {
 		self.stopped = stopped;
-		let roots = roots?;
+		let root = read?;
 		self.at = end;
-		Ok(roots)
+		Ok(root)
 	}
 
-	/// The one root a JavaScript entry read.
-	pub(super) fn first(&self, roots: List) -> NodeId {
-		self.tree().nth(roots, 0).unwrap()
-	}
-
-	pub(super) fn program(&mut self, start: u32, end: u32) -> Result<NodeId> {
-		if self.options.has(Options::TYPESCRIPT) {
-			self.program_in::<true>(start, end)
+	/// The expression at the cursor, or a pattern when `pattern` says so, up to one of `stop`.
+	pub(super) fn js(&mut self, pattern: bool, stop: &'static str) -> Result<NodeId> {
+		let (at, recover) = (self.at, self.recovering());
+		let read = if pattern {
+			self.reader.pattern(at, stop, recover)
 		} else {
-			self.program_in::<false>(start, end)
-		}
+			self.reader.expression(at, stop, recover)
+		};
+		self.moved(read)
 	}
 
-	fn program_in<const TS: bool>(&mut self, start: u32, end: u32) -> Result<NodeId> {
-		let mut ast = self.ast.take().unwrap();
-		let src = &self.src[..end as usize];
-		let program = crate::parser::entry::walker_program::<TS>(src, start, self.options, &mut ast);
-		self.ast = Some(ast);
-		program
+	pub(super) fn statement(&mut self) -> Result<NodeId> {
+		let read = self.reader.statement(self.at, self.recovering());
+		self.moved(read)
+	}
+
+	pub(super) fn params(&mut self) -> Result<List> {
+		let read = self.reader.params(self.at, self.recovering());
+		self.moved(read)
+	}
+
+	pub(super) fn type_parameters(&mut self) -> Result<NodeId> {
+		let read = self.reader.type_parameters(self.at, self.recovering());
+		self.moved(read)
+	}
+
+	/// The script from `start` to `end`.
+	pub(super) fn program(&mut self, start: u32, end: u32) -> Result<NodeId> {
+		self.reader.program(start, end, true)
 	}
 
 	/// An empty identifier standing where one could not be read.
@@ -202,17 +197,13 @@ impl<'a> Walker<'a> {
 	}
 
 	/// The expression one reads in `{expression}`.
-	pub(super) fn expression_of(&mut self, stop: &str) -> Result<NodeId> {
-		let roots = self.js(JsEntry::Expression, stop)?;
-		Ok(self.first(roots))
+	pub(super) fn expression_of(&mut self, stop: &'static str) -> Result<NodeId> {
+		self.js(false, stop)
 	}
 
-	pub(super) fn pattern(&mut self, stop: &str) -> Result<NodeId> {
+	pub(super) fn pattern(&mut self, stop: &'static str) -> Result<NodeId> {
 		let start = self.at;
-		match self.js(JsEntry::Pattern, stop) {
-			Ok(roots) => Ok(self.first(roots)),
-			Err(error) => Err(self.pattern_error(start, error)),
-		}
+		self.js(true, stop).map_err(|error| self.pattern_error(start, error))
 	}
 
 	/// What Svelte says of what stands at `start` for a pattern, before any of its JavaScript is

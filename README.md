@@ -142,7 +142,7 @@ The crate has no dependencies.
 ```rust
 use teasel::{Entry, Options};
 
-let (ast, parsed) = teasel::parse_at(source, 0, Entry::Svelte, Options::default(), "");
+let (ast, parsed) = teasel::parse(source, Entry::Svelte, Options::default(), None);
 let json = teasel::estree::parse(source, Entry::Svelte, Options::default());
 ```
 

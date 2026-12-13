@@ -18,7 +18,7 @@ pub(crate) mod tests;
 #[cfg(test)]
 mod ts_tests;
 
-use crate::ast::{Ast, List};
+use crate::ast::{Ast, NodeId};
 use crate::error::SyntaxError;
 
 /// Errors travel boxed so every `Result` stays two words wide.
@@ -53,49 +53,39 @@ impl Options {
 	}
 }
 
-/// What a parse reads at its offset.
+/// What a whole source is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Entry {
+	/// A JavaScript module, in TypeScript when the options say so.
 	#[default]
 	Program,
-	Expression,
-	Pattern,
-	Params,
-	Statement,
-	TypeParameters,
-	/// A CSS stylesheet on its own, the whole source.
+	/// A CSS stylesheet.
 	StyleSheet,
-	/// A Svelte component, the whole source.
+	/// A Svelte component.
 	Svelte,
 }
 
-/// Parses one `entry` starting at `start` of a source, with positions of the whole: a program, a
-/// stylesheet, or what a host embedding JavaScript in a larger syntax reads at a point of it. A
-/// program reads to the end, where a hashbang at `start` is what it would be in the middle of a
-/// file; anything else stops where its grammar ends, or at one of `stop`, the
-/// host's own tokens separated by spaces, read outside every bracket the parse opened where the
-/// expression could end (TypeScript may read one as its own, see `Parser::reads_stop`). Returns
-/// the tree, its roots (one node, or the patterns of a parameter list) and the offset after
-/// everything the parse consumed. `reused` is an emptied tree from an earlier parse, its room kept.
-pub(crate) fn parse_at(
-	src: &str,
-	start: u32,
-	entry: Entry,
-	options: Options,
-	stop: &str,
-	reused: Option<Box<Ast>>,
-) -> (Box<Ast>, Result<(List, u32)>) {
-	if entry == Entry::StyleSheet {
-		let (mut ast, root) = crate::svelte::parse_stylesheet(src, reused);
-		let parsed = root.map(|root| (ast.add_list(&[Some(root)]), src.len() as u32));
-		return (ast, parsed);
-	}
-	if entry == Entry::Svelte {
-		let (mut ast, root) = crate::svelte::parse_component(src, options, reused);
-		let parsed = root.map(|root| (ast.add_list(&[Some(root)]), src.len() as u32));
-		return (ast, parsed);
-	}
-	entry::parse_at(src, start, entry, options, stop, reused)
+/// Parses the whole of `src` as `entry` says it is, into `reused` when there is one: the tree of an
+/// earlier parse, emptied, its room kept. Returns the tree and its root.
+pub fn parse(src: &str, entry: Entry, options: Options, reused: Option<Box<Ast>>) -> (Box<Ast>, Result<NodeId>) {
+	let mut ast = match reused {
+		Some(mut ast) => {
+			ast.clear();
+			ast
+		}
+		None => Box::new(Ast::sized(src.len())),
+	};
+	let root = match entry {
+		Entry::StyleSheet => crate::svelte::parse_stylesheet(src, &mut ast),
+		Entry::Svelte => crate::svelte::parse_component(src, options, &mut ast),
+		Entry::Program => {
+			let mut reader = entry::Reader::open(src, options, &mut ast);
+			let program = reader.program(0, src.len() as u32, false);
+			reader.close();
+			program
+		}
+	};
+	(ast, root)
 }
 
 /// The words that are more than a name somewhere: their facts, as bits.
@@ -317,7 +307,7 @@ pub(crate) struct Lexer<'a> {
 
 impl<'a> Lexer<'a> {
 	pub(crate) fn new(src: &'a str, keep_comments: bool) -> Self {
-		let mut lexer = Lexer {
+		Lexer {
 			src,
 			pos: 0,
 			error: None,
@@ -327,35 +317,24 @@ impl<'a> Lexer<'a> {
 			at_sign: false,
 			recover: false,
 			fail_pos: 0,
-		};
-		lexer.skip_hashbang();
-		lexer
-	}
-
-	/// A lexer at `pos` of a text, with the comments read so far: a hashbang is one only where
-	/// the text starts.
-	pub(crate) fn at(src: &'a str, pos: usize, comments: Vec<Comment>) -> Self {
-		let mut lexer = Lexer {
-			src,
-			pos,
-			error: None,
-			escaped_keyword: None,
-			comments,
-			keep_comments: true,
-			at_sign: false,
-			recover: false,
-			fail_pos: 0,
-		};
-		lexer.skip_hashbang();
-		lexer
-	}
-
-	fn skip_hashbang(&mut self) {
-		if self.pos == 0 && self.src.starts_with("#!") {
-			let end = 2 + line_end(&self.src.as_bytes()[2..]);
-			self.comment(0, end, CommentKind::Hashbang);
-			self.pos = end;
 		}
+	}
+
+	/// The cursor at `pos` for a read of its own: a hashbang is one only where the text starts.
+	pub(crate) fn start(&mut self, pos: usize) {
+		self.set_pos(pos);
+		self.fail_pos = 0;
+		if pos == 0 && self.src.starts_with("#!") {
+			self.hashbang();
+		}
+	}
+
+	#[cold]
+	#[inline(never)]
+	fn hashbang(&mut self) {
+		let end = 2 + line_end(&self.src.as_bytes()[2..]);
+		self.comment(0, end, CommentKind::Hashbang);
+		self.pos = end;
 	}
 
 	pub(crate) fn pos(&self) -> usize {

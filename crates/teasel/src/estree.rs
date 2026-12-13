@@ -65,11 +65,11 @@ impl<'a> Writer<'a> {
 	}
 
 	/// An answer as JSON: the root as `node`; a parse that failed has `node` null and its `error`.
-	pub(crate) fn answer(mut self, entry: Entry, parsed: Result<List, SyntaxError>) -> String {
+	pub(crate) fn answer(mut self, entry: Entry, parsed: Result<NodeId, SyntaxError>) -> String {
 		self.markup = matches!(entry, Entry::Svelte | Entry::StyleSheet);
 		self.json.object();
-		let written = parsed.and_then(|roots| {
-			self.field("node", self.ast.list(roots)[0].unwrap());
+		let written = parsed.and_then(|root| {
+			self.field("node", root);
 			match self.deep.take() {
 				Some(deep) if !self.options.has(Options::ERROR_RECOVERY) => {
 					self.json = Json::default();

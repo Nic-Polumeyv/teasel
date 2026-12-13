@@ -1,11 +1,13 @@
-//! The entries the engine and the Svelte walker call, with the host's stop tokens, the bracket
-//! counts they and recovery read, and recovery itself.
+//! The reader: a source's parser, opened once, its cursor moved by every read of the source. The
+//! engine reads a module with it, the Svelte walker each piece of JavaScript in a component. With
+//! the host's stop tokens, the bracket counts they and recovery read, and recovery itself.
 
-use super::parse::{Parser, Scratch};
+use super::checks::SCOPE_TOP;
+use super::parse::{Ctx, Parser, Scratch};
 use super::{ESCAPED, Kind, Lexer, Token};
-use crate::ast::{Ast, List, NodeId, NodeKind};
+use crate::ast::{Ast, Comment, List, NodeId, NodeKind};
 use crate::error::{Code, SyntaxError};
-use crate::parser::{Entry, Options, Result};
+use crate::parser::{Options, Result};
 
 /// The parser's buffers, kept by the tree between parses.
 #[derive(Default)]
@@ -17,93 +19,87 @@ impl std::fmt::Debug for Spare {
 	}
 }
 
-/// `parser::parse_at` for a JavaScript entry.
-pub(crate) fn parse_at(
-	src: &str,
-	start: u32,
-	entry: Entry,
-	options: Options,
-	stop: &str,
-	reused: Option<Box<Ast>>,
-) -> (Box<Ast>, Result<(List, u32)>) {
-	let end = src.len() as u32;
-	let budget = if entry == Entry::Program {
-		(end - start) as usize
-	} else {
-		0
+/// What a read gives: its root, the offset after everything it consumed, and whether it ended at
+/// one of the host's stops.
+pub(crate) type Read<T> = (Result<T>, u32, bool);
+
+/// A source's parser, reading JavaScript, or TypeScript when the options say so.
+pub(crate) enum Reader<'a> {
+	Js(Parser<'a, false>),
+	Ts(Parser<'a, true>),
+}
+
+/// `$body` with `$parser` the reader's parser, whichever language it reads.
+macro_rules! each {
+	($reader:expr, $parser:ident => $body:expr) => {
+		match $reader {
+			Reader::Js($parser) => $body,
+			Reader::Ts($parser) => $body,
+		}
 	};
-	let ast = reused.unwrap_or_else(|| Box::new(Ast::sized(budget)));
-	if options.has(Options::TYPESCRIPT) {
-		read::<true>(src, start, end, entry, options, stop, ast)
-	} else {
-		read::<false>(src, start, end, entry, options, stop, ast)
+}
+
+impl<'a> Reader<'a> {
+	/// A reader of `src` writing into `ast`, nothing read: the tree's comments and buffers are its
+	/// own until it closes.
+	pub(crate) fn open(src: &'a str, options: Options, ast: &'a mut Ast) -> Self {
+		if options.has(Options::TYPESCRIPT) {
+			Reader::Ts(Parser::open(src, options, ast))
+		} else {
+			Reader::Js(Parser::open(src, options, ast))
+		}
 	}
-}
 
-fn read<const TS: bool>(
-	src: &str,
-	start: u32,
-	end: u32,
-	entry: Entry,
-	options: Options,
-	stop: &str,
-	mut ast: Box<Ast>,
-) -> (Box<Ast>, Result<(List, u32)>) {
-	let mut scratch = ast.spare.0.take().unwrap_or_default();
-	let roots = {
-		let mut parser = Parser::<TS>::open(src, start, options, stop, &mut ast, &mut scratch);
-		let roots = parser.read_roots(entry).map(|roots| {
-			let end = if entry == Entry::Program {
-				end
-			} else {
-				parser.consumed_end()
-			};
-			(roots, end)
-		});
-		parser.close();
-		roots
-	};
-	ast.spare.0 = Some(scratch);
-	(ast, roots)
-}
+	pub(crate) fn close(self) {
+		each!(self, parser => parser.close())
+	}
 
-/// What the Svelte walker's `js_in` does, by the new parser: the roots, where the read ended and
-/// whether it ended at one of the walker's stops.
-pub(crate) fn walker_entry<const TS: bool>(
-	src: &str,
-	at: u32,
-	options: Options,
-	stop: &str,
-	entry: Entry,
-	ast: &mut Box<Ast>,
-) -> (Result<List>, u32, bool) {
-	let mut scratch = ast.spare.0.take().unwrap_or_default();
-	let out = {
-		let mut parser = Parser::<TS>::open(src, at, options, stop, ast, &mut scratch);
-		parser.walker = true;
-		let roots = parser.read_roots(entry);
-		let end = parser.consumed_end();
-		let stopped = roots.is_ok() && parser.stopped();
-		parser.close();
-		(roots, end, stopped)
-	};
-	ast.spare.0 = Some(scratch);
-	out
-}
+	pub(crate) fn ast(&mut self) -> &mut Ast {
+		each!(self, parser => parser.ast)
+	}
 
-/// What the walker's `program_in` does: the script from `start` to the end of `src`.
-pub(crate) fn walker_program<const TS: bool>(src: &str, start: u32, options: Options, ast: &mut Box<Ast>) -> Result<NodeId> {
-	let mut scratch = ast.spare.0.take().unwrap_or_default();
-	let out = {
-		let mut parser = Parser::<TS>::open(src, start, options, "", ast, &mut scratch);
-		parser.walker = true;
-		parser.begin();
-		let program = parser.program_root();
-		parser.close();
-		program
-	};
-	ast.spare.0 = Some(scratch);
-	out
+	pub(crate) fn tree(&self) -> &Ast {
+		each!(self, parser => parser.ast)
+	}
+
+	/// The comments read so far.
+	pub(crate) fn comments(&mut self) -> &mut Vec<Comment> {
+		each!(self, parser => &mut parser.lexer.comments)
+	}
+
+	/// The text from `start` to `end` as a program: a module, or a script of a component, whose
+	/// markup may declare what it exports.
+	pub(crate) fn program(&mut self, start: u32, end: u32, script: bool) -> Result<NodeId> {
+		each!(self, parser => parser.program(start, end, script))
+	}
+
+	/// The expression at `at`. It ends where its grammar does, or at one of `stop`, the host's
+	/// tokens separated by spaces, read outside every bracket the expression opened where it could
+	/// end (TypeScript may read one as its own, see `Parser::reads_stop`).
+	pub(crate) fn expression(&mut self, at: u32, stop: &'a str, recover: bool) -> Read<NodeId> {
+		each!(self, parser => parser.read(at, stop, recover, Parser::expression_root, Parser::stand_in))
+	}
+
+	/// An assignment target at `at`, as `expression` reads one.
+	pub(crate) fn pattern(&mut self, at: u32, stop: &'a str, recover: bool) -> Read<NodeId> {
+		each!(self, parser => parser.read(at, stop, recover, Parser::pattern_root, Parser::stand_in))
+	}
+
+	/// A statement at `at`, as `expression` reads one, up to the `}` that closes its tag.
+	pub(crate) fn statement(&mut self, at: u32, recover: bool) -> Read<NodeId> {
+		each!(self, parser => parser.read(at, "}", recover, Parser::statement_root, Parser::stand_in))
+	}
+
+	/// A parenthesized parameter list at `at`, as `expression` reads one, up to the `}` that
+	/// closes its block: its patterns.
+	pub(crate) fn params(&mut self, at: u32, recover: bool) -> Read<List> {
+		each!(self, parser => parser.read(at, "}", recover, Parser::params_root, |_, _| List::EMPTY))
+	}
+
+	/// TypeScript's type parameters at `at`, as `expression` reads them; in JavaScript an error.
+	pub(crate) fn type_parameters(&mut self, at: u32, recover: bool) -> Read<NodeId> {
+		each!(self, parser => parser.read(at, "", recover, Parser::type_parameters_root, Parser::stand_in))
+	}
 }
 
 /// The bracket a kind opens, 1 to 3 (a template's `${` is a brace), or closes, 5 to 7.
@@ -160,79 +156,145 @@ pub(super) struct Brackets {
 	stop_hit: bool,
 }
 
-impl<'a, const TS: bool> Parser<'a, TS> {
-	/// A parser at `at` of `src`, writing into `ast`, with nothing read.
-	pub(crate) fn open(
-		src: &'a str,
-		at: u32,
-		options: Options,
-		stop: &'a str,
-		ast: &'a mut Ast,
-		scratch: &'a mut Scratch,
-	) -> Self {
-		let comments = std::mem::take(&mut ast.comments);
-		// a walker asks with a few short texts, the same one many times in a row
-		if scratch.stops_of != stop {
-			scratch.stops_of.clear();
-			scratch.stops_of.push_str(stop);
-			scratch.stop_ranges.clear();
-			scratch.stop_firsts = [0; 4];
-			scratch.stop_assertion = false;
-			for word in stop.split_ascii_whitespace() {
-				let range = stop.substr_range(word).unwrap();
-				scratch.stop_ranges.push((
-					range.start as u32,
-					range.end as u32,
-					word.starts_with(super::unicode::is_id_start),
-				));
-				let first = word.as_bytes()[0];
-				scratch.stop_firsts[first as usize >> 6] |= 1 << (first & 63);
-				scratch.stop_assertion |= word == "as" || word == "satisfies";
-			}
+impl Scratch {
+	/// The tables of the host's stops, `stop` separated by spaces.
+	#[inline(never)]
+	fn stops(&mut self, stop: &str) {
+		self.stop_ranges.clear();
+		self.stop_firsts = [0; 4];
+		self.stop_assertion = false;
+		for word in stop.split_ascii_whitespace() {
+			let range = stop.substr_range(word).unwrap();
+			self.stop_ranges.push((range.start as u32, range.end as u32, word.starts_with(super::unicode::is_id_start)));
+			let first = word.as_bytes()[0];
+			self.stop_firsts[first as usize >> 6] |= 1 << (first & 63);
+			self.stop_assertion |= word == "as" || word == "satisfies";
 		}
-		let mut lexer = Lexer::at(src, at as usize, comments);
+	}
+}
+
+impl<'a, const TS: bool> Parser<'a, TS> {
+	/// A parser of `src` writing into `ast`, nothing read.
+	#[inline(never)]
+	fn open(src: &'a str, options: Options, ast: &'a mut Ast) -> Self {
+		let mut scratch = ast.spare.0.take().unwrap_or_default();
+		// the stops of the parse before
+		scratch.stops("");
+		let mut lexer = Lexer::new(src, true);
+		lexer.comments = std::mem::take(&mut ast.comments);
 		lexer.at_sign = TS;
-		let mut parser = Self::with_lexer(src, ast, scratch, options, lexer);
-		parser.prev_end = at;
-		parser.tok = Token {
+		let at = Token {
+			start: 0,
+			end: 0,
+			kind: Kind::Eof,
+			flags: 0,
+		};
+		Parser {
+			src,
+			lexer,
+			tok: at,
+			prev_end: 0,
+			ast,
+			scratch,
+			arrow_at: u32::MAX,
+			yield_pos: 0,
+			await_pos: 0,
+			bare_arrow: false,
+			covering: false,
+			lists_forgotten: false,
+			ctx: Ctx {
+				can_await: true,
+				..Ctx::default()
+			},
+			depth: 0,
+			error: false,
+			err: None,
+			err_at: 0,
+			err_first: false,
+			in_type: false,
+			modifiers_ok: false,
+			options,
+			walker: false,
+			recover: false,
+			speculating: 0,
+			track: false,
+			stops: "",
+			nest: 0,
+			open: [0; 3],
+			unmatched: false,
+			stop_hit: false,
+			stop_word_at: None,
+			forced_stop: None,
+			tree_limit: 16 * src.len() + 256,
+			liberal_at: u32::MAX,
+		}
+	}
+
+	/// The comments and the buffers back in the tree.
+	fn close(self) {
+		self.ast.comments = self.lexer.comments;
+		self.ast.spare.0 = Some(self.scratch);
+	}
+
+	/// The text the parser reads, from the start of the source: more nodes than its limit is a read
+	/// that stopped consuming input.
+	fn narrow(&mut self, src: &'a str) {
+		self.src = src;
+		self.lexer.src = src;
+		self.tree_limit = 16 * src.len() + 256;
+	}
+
+	/// The cursor at `at` and the first token read there, for a read of its own that ends at one of
+	/// `stop`: nothing a read before left behind is kept.
+	fn begin(&mut self, at: u32, stop: &'a str, recover: bool) {
+		// a walker asks with a few short texts, the same one many times in a row
+		if stop != self.stops {
+			self.scratch.stops(stop);
+			self.stops = stop;
+		}
+		self.lexer.start(at as usize);
+		self.lexer.recover = recover;
+		self.recover = recover;
+		self.track = recover || !(stop.is_empty() || stop == "}");
+		self.prev_end = at;
+		self.yield_pos = 0;
+		self.await_pos = 0;
+		self.bare_arrow = false;
+		self.arrow_at = u32::MAX;
+		self.covering = false;
+		self.lists_forgotten = false;
+		self.ctx = Ctx {
+			can_await: true,
+			..Ctx::default()
+		};
+		self.depth = 0;
+		self.error = false;
+		self.err = None;
+		self.err_first = false;
+		self.in_type = false;
+		self.modifiers_ok = false;
+		self.speculating = 0;
+		self.set_brackets(Brackets::default());
+		self.stop_word_at = None;
+		self.forced_stop = None;
+		self.liberal_at = u32::MAX;
+		self.scratch.items.clear();
+		self.scratch.checks.clear();
+		if TS {
+			self.scratch.ts.clear();
+		}
+		let before = Token {
 			start: at,
 			end: at,
 			kind: Kind::Eof,
 			flags: 0,
 		};
-		parser.base = at;
-		parser.recover = options.has(Options::ERROR_RECOVERY);
-		parser.lexer.recover = parser.recover;
-		parser.stops = stop;
-		parser.track = parser.recover || !(stop.is_empty() || stop == "}");
-		parser.tree_limit = 16 * src.len() + 256;
-		parser
-	}
-
-	/// The first token, read before anything is parsed.
-	pub(crate) fn begin(&mut self) {
-		self.error = false;
-		self.err = None;
-		self.err_first = false;
-		self.scratch.items.clear();
-		self.scratch.checks.clear();
-		if TS {
-			self.scratch.ts.clear();
-			self.in_type = false;
-		}
-		self.bare_arrow = false;
-		self.arrow_at = u32::MAX;
-		let before = self.tok;
+		self.tok = before;
 		self.tok = self.next_token(true);
 		if self.track {
 			// the host's token first: nothing to read, which is the host's to report
 			self.tracked(before, true);
 		}
-	}
-
-	/// The comments of the read, back in the tree.
-	pub(crate) fn close(&mut self) {
-		self.ast.comments = std::mem::take(&mut self.lexer.comments);
 	}
 
 	/// The error a failed strict read ends with.
@@ -257,88 +319,92 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				.is_some_and(|(start, _)| start < self.prev_end)
 	}
 
-	/// The whole text from where the parser was opened, as a program.
-	pub(crate) fn program_root(&mut self) -> Result<NodeId> {
-		match self.program_from(self.base) {
+	#[inline(never)]
+	fn program(&mut self, start: u32, end: u32, script: bool) -> Result<NodeId> {
+		let whole = self.src;
+		self.narrow(&whole[..end as usize]);
+		self.begin(start, "", self.options.has(Options::ERROR_RECOVERY));
+		self.walker = script;
+		let program = match self.program_from(start) {
 			Some(program) => Ok(program),
 			None => self.failure(),
-		}
+		};
+		self.narrow(whole);
+		program
 	}
 
-	/// The roots of one `entry`.
-	pub(crate) fn read_roots(&mut self, entry: Entry) -> Result<List> {
-		let first = self.tok.start;
-		self.begin();
-		if entry == Entry::Program {
-			let program = self.program_root()?;
-			return Ok(self.ast.add_list(&[Some(program)]));
-		}
-		match self.read_entry(entry) {
-			// under recovery, what was read is skipped and an empty identifier stands where it failed
-			Err(error) if self.recovering() => {
-				let at = error.pos;
-				self.skip_to_end();
-				self.prev_end = self.prev_end.max(at);
-				if entry == Entry::Params {
-					Ok(List::EMPTY)
-				} else {
-					let name = self.ast.strings.intern("");
-					let end = self.consumed_end().max(first);
-					let placeholder = self.ast.add(NodeKind::Identifier { name }, first, end);
-					Ok(self.ast.add_list(&[Some(placeholder)]))
-				}
-			}
-			result => result,
-		}
-	}
-
-	/// One entry other than a program at the token at the cursor, in a scope of its own.
-	fn read_entry(&mut self, entry: Entry) -> Result<List> {
+	/// What `root` reads at `at`, in a scope of its own; under recovery, a read that failed is
+	/// skipped and what `stand_in` makes at `at` takes its place.
+	// inlined into each kind of read, the WebAssembly module was 4 KB larger (2026-12-13)
+	#[inline(never)]
+	fn read<T>(
+		&mut self,
+		at: u32,
+		stop: &'a str,
+		recover: bool,
+		root: fn(&mut Self) -> T,
+		stand_in: fn(&mut Self, u32) -> T,
+	) -> Read<T> {
+		self.begin(at, stop, recover);
 		// counted and tested at each token like the other stops, a lone `}` took 2 to 4% of a
 		// component's parse: every entry's grammar ends at it, and only first is it the host's
 		if !self.track && self.tok.kind == Kind::BraceR && !self.stops.is_empty() {
 			self.stop_here();
 		}
-		self.enter_scope(super::checks::SCOPE_TOP);
-		let start = self.tok.start;
-		let root = match entry {
-			Entry::Expression => {
-				// only a word TypeScript reads too can make the entry be read again
-				let before = (TS && self.scratch.stop_assertion).then(|| self.snapshot());
-				let first = self.sequence();
-				match (self.stop_word_at.take(), before) {
-					// a word both the host and TypeScript read is the host's at its last use
-					(Some(at), Some(before)) => {
-						self.restore(before);
-						self.forced_stop = Some(at);
-						self.sequence()
-					}
-					_ => first,
+		self.enter_scope(SCOPE_TOP);
+		let node = root(self);
+		let read = match self.entry_failed() {
+			false => Ok(node),
+			true => match self.failure() {
+				Err(error) if self.recovering() => {
+					self.skip_to_end();
+					self.prev_end = self.prev_end.max(error.pos);
+					Ok(stand_in(self, at))
 				}
-			}
-			Entry::Pattern => self.pattern_root(),
-			Entry::Params => {
-				let list = self.params_root();
-				if self.entry_failed() {
-					return self.failure();
-				}
-				return Ok(list);
-			}
-			Entry::Statement => self.statement(0),
-			Entry::TypeParameters if TS => self.parse_type_parameters(super::ts::TypeParameterModifiers::Const),
-			Entry::TypeParameters => self.raise(self.tok.start, Code::NotTypescript),
-			Entry::Program | Entry::StyleSheet | Entry::Svelte => unreachable!(),
+				failed => failed,
+			},
 		};
-		if self.entry_failed() {
-			return self.failure();
+		let stopped = read.is_ok() && self.stopped();
+		(read, self.consumed_end(), stopped)
+	}
+
+	/// An empty identifier from `at` over what a failed read consumed.
+	fn stand_in(&mut self, at: u32) -> NodeId {
+		let name = self.ast.strings.intern("");
+		let end = self.consumed_end().max(at);
+		self.ast.add(NodeKind::Identifier { name }, at, end)
+	}
+
+	fn expression_root(&mut self) -> NodeId {
+		let first = self.tok.start;
+		// only a word TypeScript reads too can make the read be read again
+		let before = (TS && self.scratch.stop_assertion).then(|| self.snapshot());
+		let mut root = self.sequence();
+		if let (Some(at), Some(before)) = (self.stop_word_at.take(), before) {
+			// a word both the host and TypeScript read is the host's at its last use
+			self.restore(before);
+			self.forced_stop = Some(at);
+			root = self.sequence();
 		}
 		// a node's span starts at its first token unless parentheses stand around all of it. Marking
 		// every node written in parentheses sent each to the decoder's interpreter: 5 to 7% of an
 		// erasing parse of sheer-ui, 2% of a plain one (2026-12-13)
-		if self.walker && entry == Entry::Expression && self.ast.node(root).start > start {
+		if !self.entry_failed() && self.ast.node(root).start > first {
 			self.ast.set_parenthesized(root);
 		}
-		Ok(self.ast.add_list(&[Some(root)]))
+		root
+	}
+
+	fn statement_root(&mut self) -> NodeId {
+		self.statement(0)
+	}
+
+	fn type_parameters_root(&mut self) -> NodeId {
+		if TS {
+			self.parse_type_parameters(super::ts::TypeParameterModifiers::Const)
+		} else {
+			self.raise(self.tok.start, Code::NotTypescript)
+		}
 	}
 
 	/// An assignment target on its own: an identifier or a destructuring pattern, as it would

@@ -1,13 +1,13 @@
 //! What the Node addon and the WebAssembly module call.
 
 use crate::Options;
-use crate::ast::{Ast, List};
+use crate::ast::{Ast, NodeId};
 use crate::error::SyntaxError;
 use crate::interner::StrId;
 use crate::comments::attach;
 use crate::handed::Raw;
 use crate::layout::{Field, Ty};
-use crate::parser::{Entry, parse_at};
+use crate::parser::Entry;
 use crate::positions::{Cursor, Positions};
 use crate::recipe::{Op, Rest, Slot};
 use crate::scopes;
@@ -339,14 +339,15 @@ pub fn parse(source: &str, options: Options, entry: Entry) {
 	read(source, options, entry, |ast, parsed, options, words| {
 		let failed = parsed.is_err();
 		prepare(ast, &positions, options, failed);
-		// the roots by number, the options the answer was read with, each view's length, where the
-		// tree's buffers sit folded into two words: the decoder keeps its views while that holds;
-		// then a failed parse's error: its code, its span as JavaScript counts it, its two
-		// arguments as strings of the tree, `u32::MAX` for one it does not have
+		// how many roots, one or none, and the root by number, the options the answer was read with,
+		// each view's length, where the tree's buffers sit folded into two words: the decoder keeps
+		// its views while that holds; then a failed parse's error: its code, its span as JavaScript
+		// counts it, its two arguments as strings of the tree, `u32::MAX` for one it does not have
 		words.clear();
-		let roots = parsed.map_or(&[][..], |roots| ast.list(roots));
-		words.push(roots.len() as u32);
-		words.extend(roots.iter().map(|root| root.unwrap().index()));
+		words.push(u32::from(!failed));
+		if let Ok(root) = parsed {
+			words.push(root.index());
+		}
 		words.push((options.0 & !FAILED) | if failed { FAILED } else { 0 });
 		let mut sits = 0u64;
 		let mut note = |buffer: Option<&mut dyn Raw>| {
@@ -418,13 +419,13 @@ pub fn entry(index: f64) -> Result<Entry, String> {
 const FAILED: u32 = 1 << 31;
 
 /// Parses with the session's tree, in TypeScript when a component's script tag
-/// says so, erasing only TypeScript; `finish` gets the tree, its roots or the error the parse
+/// says so, erasing only TypeScript; `finish` gets the tree, its root or the error the parse
 /// failed with, the options as they ended up and the words.
 pub(crate) fn read<R>(
 	source: &str,
 	options: Options,
 	entry: Entry,
-	finish: impl FnOnce(&mut Ast, Result<List, SyntaxError>, Options, &mut Words) -> R,
+	finish: impl FnOnce(&mut Ast, Result<NodeId, SyntaxError>, Options, &mut Words) -> R,
 ) -> R {
 	let typescript = options.has(Options::TYPESCRIPT) || entry == Entry::Svelte && svelte::typescript(source);
 	let options = if typescript {
@@ -434,20 +435,13 @@ pub(crate) fn read<R>(
 	};
 	SESSION.with(|session| {
 		let session = &mut *session.borrow_mut();
-		let reused = session.tree.take().map(|mut ast| {
-			ast.clear();
-			ast
-		});
-		let (mut ast, parsed) = parse_at(source, 0, entry, options, "", reused);
-		let mut parsed = match parsed {
-			Ok((roots, _)) => Ok(roots),
-			Err(error) => Err(*error),
-		};
-		if let Ok(roots) = parsed
+		let (mut ast, parsed) = crate::parser::parse(source, entry, options, session.tree.take());
+		let mut parsed = parsed.map_err(|error| *error);
+		if let Ok(root) = parsed
 			&& entry != Entry::StyleSheet
 		{
-			attach(&mut ast, source, roots);
-			scopes::analyze(&mut ast, roots);
+			attach(&mut ast, source, root);
+			scopes::analyze(&mut ast, root);
 			if let Some(error) = ast.scopes.as_mut().unwrap().error.take()
 				&& !options.has(Options::ERROR_RECOVERY)
 			{

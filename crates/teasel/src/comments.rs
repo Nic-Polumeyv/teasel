@@ -19,15 +19,11 @@ pub(crate) struct Spare {
 	steps: Vec<Step>,
 }
 
-/// Attaches the comments to the trees under `roots`, in order, replacing any earlier attachment;
-/// what is left trails the last one.
-pub(crate) fn attach(ast: &mut Ast, source: &str, roots: List) {
+/// Attaches the comments to the tree under `root`, in order, replacing any earlier attachment;
+/// what is left trails the root.
+pub(crate) fn attach(ast: &mut Ast, source: &str, root: NodeId) {
 	let mut attached = std::mem::take(&mut ast.attached);
 	attached.clear();
-	let Some(last) = ast.list(roots).last().copied().flatten() else {
-		ast.attached = attached;
-		return;
-	};
 	if ast.comments.is_empty() {
 		ast.attached = attached;
 		return;
@@ -42,10 +38,7 @@ pub(crate) fn attach(ast: &mut Ast, source: &str, roots: List) {
 		steps,
 		asked: (u32::MAX, false),
 	};
-	for i in 0..roots.len {
-		let root = attacher.ast.nth(roots, i).unwrap();
-		attacher.walk(root);
-	}
+	attacher.walk(root);
 	let rest = attacher.next;
 	let spare = Spare {
 		scratch: attacher.scratch,
@@ -53,12 +46,12 @@ pub(crate) fn attach(ast: &mut Ast, source: &str, roots: List) {
 	};
 	let mut attached = attacher.attached;
 	ast.attaching = spare;
-	let last_node = *ast.node(last);
+	let last_node = *ast.node(root);
 	if rest < ast.comments.len() as u32
 		&& !last_node.kind.is_svelte()
 		&& (ast.comments[rest as usize].start >= last_node.end || matches!(last_node.kind, NodeKind::Program { .. }))
 	{
-		let trailing = &mut attached.entry(last).trailing;
+		let trailing = &mut attached.entry(root).trailing;
 		for index in rest..ast.comments.len() as u32 {
 			trailing.push(index);
 		}
@@ -285,6 +278,7 @@ enum Place {
 #[cfg(test)]
 mod tests {
 	use crate::ast::{Ast, NodeId};
+	use crate::parser::tests::{Piece, read};
 	use crate::{Entry, Options};
 
 	/// Every node with comments, in source order: `Kind leading=[..] trailing=[..]`.
@@ -319,22 +313,21 @@ mod tests {
 	}
 
 	fn module(src: &str) -> Vec<String> {
-		at(Entry::Program, src, 0, 0)
+		at(Piece::Module, src, 0, 0)
 	}
 
 	fn typescript(src: &str) -> Vec<String> {
-		at(Entry::Program, src, 0, Options::TYPESCRIPT)
+		at(Piece::Module, src, 0, Options::TYPESCRIPT)
 	}
 
 	fn expression(src: &str, offset: u32) -> Vec<String> {
-		at(Entry::Expression, src, offset, 0)
+		at(Piece::Expression, src, offset, 0)
 	}
 
-	fn at(entry: Entry, src: &str, offset: u32, on: u32) -> Vec<String> {
-		let options = Options(on);
-		let (mut ast, parsed) = crate::parse_at(src, offset, entry, options, "");
+	fn at(piece: Piece, src: &str, offset: u32, on: u32) -> Vec<String> {
+		let (mut ast, parsed) = read(piece, src, offset, Options(on), "");
 		let (roots, _) = parsed.unwrap();
-		super::attach(&mut ast, src, roots);
+		super::attach(&mut ast, src, roots[0]);
 		attached(&ast, src)
 	}
 
@@ -399,9 +392,8 @@ mod tests {
 	fn an_async_rest_takes_the_comment_after_its_annotation() {
 		let src = "async (...a: T[] /* c */) => {}";
 		let options = Options(Options::TYPESCRIPT);
-		let (mut ast, parsed) = crate::parse_at(src, 0, Entry::Program, options, "");
-		let (roots, _) = parsed.unwrap();
-		super::attach(&mut ast, src, roots);
+		let (mut ast, parsed) = crate::parse(src, Entry::Program, options, None);
+		super::attach(&mut ast, src, parsed.unwrap());
 		assert_eq!(attached(&ast, src), [r#"RestElement leading=[] trailing=[" c "]"#]);
 	}
 
