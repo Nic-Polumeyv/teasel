@@ -54,7 +54,7 @@ fn expr(src: &str) -> String {
 }
 
 #[test]
-fn expression_entry_point() {
+fn an_expression_read() {
 	assert_eq!(
 		expr(r#"(a: number, b?: string) => a"#),
 		r#"ArrowFunctionExpression { params: [Identifier { name: "a" } +{type_annotation: TypeAnnotation { type_annotation: Keyword(Number) }}, Identifier { name: "b" } +{type_annotation: TypeAnnotation { type_annotation: Keyword(String) }, optional}], body: Identifier { name: "a" }, expression: true, is_async: false }"#
@@ -181,7 +181,7 @@ fn accessor_belongs_to_a_property() {
 fn program_at_an_offset_of_a_cut_text() {
 	let src = "<script>let a: number = 1;</script>{a}";
 	let mut ast = Ast::sized(src.len());
-	let mut reader = crate::parser::entry::Reader::open(src, Options(Options::TYPESCRIPT), &mut ast);
+	let mut reader = crate::parser::reader::Reader::open(src, Options(Options::TYPESCRIPT), &mut ast);
 	let root = reader.program(8, 26, true).unwrap();
 	reader.close();
 	assert_eq!((ast.node(root).start, ast.node(root).end), (8, 26));

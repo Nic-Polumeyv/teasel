@@ -75,30 +75,31 @@ impl<'a> Reader<'a> {
 
 	/// The expression at `at`. It ends where its grammar does, or at one of `stop`, the host's
 	/// tokens separated by spaces, read outside every bracket the expression opened where it could
-	/// end (TypeScript may read one as its own, see `Parser::reads_stop`).
-	pub(crate) fn expression(&mut self, at: u32, stop: &'a str, recover: bool) -> Read<NodeId> {
-		each!(self, parser => parser.read(at, stop, recover, Parser::expression_root, Parser::stand_in))
+	/// end (TypeScript may read one as its own, see `Parser::reads_stop`). `strict`: an error ends
+	/// the read whatever the options say, as a read the host may take back needs.
+	pub(crate) fn expression(&mut self, at: u32, stop: &'a str, strict: bool) -> Read<NodeId> {
+		each!(self, parser => parser.read(at, stop, strict, Parser::expression_root, Parser::stand_in))
 	}
 
 	/// An assignment target at `at`, as `expression` reads one.
-	pub(crate) fn pattern(&mut self, at: u32, stop: &'a str, recover: bool) -> Read<NodeId> {
-		each!(self, parser => parser.read(at, stop, recover, Parser::pattern_root, Parser::stand_in))
+	pub(crate) fn pattern(&mut self, at: u32, stop: &'a str) -> Read<NodeId> {
+		each!(self, parser => parser.read(at, stop, false, Parser::pattern_root, Parser::stand_in))
 	}
 
 	/// A statement at `at`, as `expression` reads one, up to the `}` that closes its tag.
-	pub(crate) fn statement(&mut self, at: u32, recover: bool) -> Read<NodeId> {
-		each!(self, parser => parser.read(at, "}", recover, Parser::statement_root, Parser::stand_in))
+	pub(crate) fn statement(&mut self, at: u32) -> Read<NodeId> {
+		each!(self, parser => parser.read(at, "}", false, Parser::statement_root, Parser::stand_in))
 	}
 
 	/// A parenthesized parameter list at `at`, as `expression` reads one, up to the `}` that
 	/// closes its block: its patterns.
-	pub(crate) fn params(&mut self, at: u32, recover: bool) -> Read<List> {
-		each!(self, parser => parser.read(at, "}", recover, Parser::params_root, |_, _| List::EMPTY))
+	pub(crate) fn params(&mut self, at: u32) -> Read<List> {
+		each!(self, parser => parser.read(at, "}", false, Parser::params_root, |_, _| List::EMPTY))
 	}
 
 	/// TypeScript's type parameters at `at`, as `expression` reads them; in JavaScript an error.
-	pub(crate) fn type_parameters(&mut self, at: u32, recover: bool) -> Read<NodeId> {
-		each!(self, parser => parser.read(at, "", recover, Parser::type_parameters_root, Parser::stand_in))
+	pub(crate) fn type_parameters(&mut self, at: u32) -> Read<NodeId> {
+		each!(self, parser => parser.read(at, "", false, Parser::type_parameters_root, Parser::stand_in))
 	}
 }
 
@@ -256,7 +257,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		self.lexer.recover = recover;
 		self.recover = recover;
 		self.track = false;
-		self.prev_end = at;
 		self.yield_pos = 0;
 		self.await_pos = 0;
 		self.bare_arrow = false;
@@ -313,7 +313,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 
 	/// Whether the read failed: the grammar met an error, the lexer did, or a keyword written
 	/// with an escape was read as that keyword.
-	fn entry_failed(&self) -> bool {
+	fn read_failed(&self) -> bool {
 		self.error
 			|| self.lexer.error.is_some()
 			|| self
@@ -344,19 +344,19 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		&mut self,
 		at: u32,
 		stop: &'a str,
-		recover: bool,
+		strict: bool,
 		root: fn(&mut Self) -> T,
 		stand_in: fn(&mut Self, u32) -> T,
 	) -> Read<T> {
-		self.begin(at, stop, recover);
+		self.begin(at, stop, !strict && self.options.has(Options::ERROR_RECOVERY));
 		// counted and tested at each token like the other stops, a lone `}` took 2 to 4% of a
-		// component's parse: every entry's grammar ends at it, and only first is it the host's
+		// component's parse: every read's grammar ends at it, and only first is it the host's
 		if !self.track && self.tok.kind == Kind::BraceR && !self.stops.is_empty() {
 			self.stop_here();
 		}
 		self.enter_scope(SCOPE_TOP);
 		let node = root(self);
-		let read = match self.entry_failed() {
+		let read = match self.read_failed() {
 			false => Ok(node),
 			true => match self.failure() {
 				Err(error) if self.recovering() => {
@@ -392,7 +392,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		// a node's span starts at its first token unless parentheses stand around all of it. Marking
 		// every node written in parentheses sent each to the decoder's interpreter: 5 to 7% of an
 		// erasing parse of sheer-ui, 2% of a plain one (2026-12-13)
-		if !self.entry_failed() && self.ast.node(root).start > first {
+		if !self.read_failed() && self.ast.node(root).start > first {
 			self.ast.set_parenthesized(root);
 		}
 		root

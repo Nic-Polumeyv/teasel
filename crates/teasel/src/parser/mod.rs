@@ -3,8 +3,8 @@
 //! returned.
 
 pub(crate) mod checks;
-pub(crate) mod entry;
 pub(crate) mod parse;
+pub(crate) mod reader;
 pub(crate) mod regexp;
 pub(crate) mod scan;
 pub(crate) mod stmt;
@@ -36,8 +36,8 @@ impl Options {
 	/// JavaScript is not erased.
 	pub const ERASE: u32 = 2;
 	/// An error does not end the parse: a missing operand, name or pattern is an empty
-	/// `Identifier` of no width where it was expected, and a statement or entry that cannot be
-	/// read is skipped to the next stop token or unmatched closer, an empty `Identifier`
+	/// `Identifier` of no width where it was expected, and a statement or a host's read that cannot be
+	/// made is skipped to the next stop token or unmatched closer, an empty `Identifier`
 	/// standing for it.
 	pub const ERROR_RECOVERY: u32 = 4;
 
@@ -79,7 +79,7 @@ pub fn parse(src: &str, entry: Entry, options: Options, reused: Option<Box<Ast>>
 		Entry::StyleSheet => crate::svelte::parse_stylesheet(src, &mut ast),
 		Entry::Svelte => crate::svelte::parse_component(src, options, &mut ast),
 		Entry::Program => {
-			let mut reader = entry::Reader::open(src, options, &mut ast);
+			let mut reader = reader::Reader::open(src, options, &mut ast);
 			let program = reader.program(0, src.len() as u32, false);
 			reader.close();
 			program

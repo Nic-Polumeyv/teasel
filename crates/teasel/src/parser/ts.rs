@@ -198,7 +198,7 @@ pub(super) struct TokSnap {
 	in_type: bool,
 	lex_error: Option<LexError>,
 	escaped_keyword: Option<(u32, u32)>,
-	pub(super) brackets: super::entry::Brackets,
+	pub(super) brackets: super::reader::Brackets,
 }
 
 /// What a statement's read adds to the parser's state, as it stood before it.
@@ -214,7 +214,7 @@ pub(super) struct Kept {
 	ast: crate::ast::Mark,
 	items: usize,
 	ctx: Ctx,
-	brackets: super::entry::Brackets,
+	brackets: super::reader::Brackets,
 }
 
 /// Enough to read again from here as if nothing had been read.

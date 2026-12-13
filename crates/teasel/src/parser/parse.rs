@@ -31,7 +31,7 @@ pub struct Scratch {
 	/// The brackets open during a scan: closer, opener, what a `/` is after the closer.
 	frames: Vec<(Kind, u32, Slash)>,
 	/// What the parser held when the error it is unwinding from was met: recovery reads on from there.
-	pub(super) met: super::entry::Met,
+	pub(super) met: super::reader::Met,
 	/// The first bytes the host's stops start with, one bit each: a token starting with none is no stop.
 	pub(super) stop_firsts: [u64; 4],
 	/// One of the stops is a word TypeScript reads too: the read may have to be read again.
@@ -171,7 +171,7 @@ pub(crate) struct Parser<'a, const TS: bool> {
 	pub(super) unmatched: bool,
 	/// The token at the cursor is one of the host's, outside every bracket.
 	pub(super) stop_hit: bool,
-	/// Where TypeScript last read a host stop word as its own; and where the entry, read again, stops.
+	/// Where TypeScript last read a host stop word as its own; and where the read, made again, stops.
 	pub(super) stop_word_at: Option<u32>,
 	pub(super) forced_stop: Option<u32>,
 	/// More nodes than this is a read that stopped consuming input.
@@ -758,7 +758,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 								self.stop_here();
 								return left;
 							}
-							// read as the assertion for now; the entry decides afterwards which one was the host's
+							// read as the assertion for now; `expression_root` decides afterwards which one was the host's
 							self.stop_word_at = Some(self.tok.start);
 						}
 						left = self.assertion(left, left_start, is_as);

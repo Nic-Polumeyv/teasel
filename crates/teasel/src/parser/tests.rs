@@ -1,5 +1,5 @@
 use crate::ast::{Ast, NodeId, NodeKind};
-use crate::parser::entry::{Read, Reader};
+use crate::parser::reader::{Read, Reader};
 
 /// How many allocations the test binary made, for the bench.
 pub(crate) static ALLOCATIONS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -55,16 +55,21 @@ pub(crate) enum Piece {
 pub(crate) fn read(piece: Piece, src: &str, offset: u32, options: Options, stop: &'static str) -> (Ast, Result<(Vec<NodeId>, u32), SyntaxError>) {
 	let mut ast = Ast::sized(src.len());
 	let mut reader = Reader::open(src, options, &mut ast);
-	let recover = options.has(Options::ERROR_RECOVERY);
+	let fixed = match piece {
+		Piece::Expression | Piece::Pattern => stop,
+		Piece::Statement | Piece::Params => "}",
+		Piece::TypeParameters | Piece::Module => "",
+	};
+	assert_eq!(stop, fixed, "{piece:?} is read up to {fixed:?}");
 	let one = |(read, end, _): Read<NodeId>| (read.map(|root| vec![root]), end);
 	let (roots, end) = match piece {
 		Piece::Module => (reader.program(offset, src.len() as u32, false).map(|root| vec![root]), src.len() as u32),
-		Piece::Expression => one(reader.expression(offset, stop, recover)),
-		Piece::Pattern => one(reader.pattern(offset, stop, recover)),
-		Piece::Statement => one(reader.statement(offset, recover)),
-		Piece::TypeParameters => one(reader.type_parameters(offset, recover)),
+		Piece::Expression => one(reader.expression(offset, stop, false)),
+		Piece::Pattern => one(reader.pattern(offset, stop)),
+		Piece::Statement => one(reader.statement(offset)),
+		Piece::TypeParameters => one(reader.type_parameters(offset)),
 		Piece::Params => {
-			let (read, end, _) = reader.params(offset, recover);
+			let (read, end, _) = reader.params(offset);
 			(read.map(|list| reader.tree().list(list).iter().flatten().copied().collect()), end)
 		}
 	};
@@ -93,8 +98,8 @@ fn at(piece: Piece, src: &str, offset: u32, options: Options, stop: &'static str
 	one(read(piece, src, offset, options, stop))
 }
 
-fn params(src: &str, offset: u32, options: Options, stop: &'static str) -> Result<(Ast, Vec<NodeId>, u32), Failed> {
-	roots(read(Piece::Params, src, offset, options, stop))
+fn params(src: &str, offset: u32, options: Options) -> Result<(Ast, Vec<NodeId>, u32), Failed> {
+	roots(read(Piece::Params, src, offset, options, "}"))
 }
 
 fn program(src: &str, options: Options) -> Result<Ast, Failed> {
@@ -229,6 +234,55 @@ fn a_decided_list_is_read_right() {
 	}
 }
 
+/// A read forgets the read before it: after any read on the same reader, as a component is
+/// read, a read gives what it gives on a reader of its own.
+#[test]
+fn a_read_forgets_the_read_before() {
+	let firsts = [
+		"a as T<}", "a < b}", "(a, b}", "`x${a}", "`x${", "a => {", "<T>(a}", "yield}", "await a}", "async (a}", "/re}",
+		"class { #p }}", "a ? b}", "{ a, b }}", "function* () { yield", "x: for (;;) break x}", "a satisfies}",
+		"new.target}", "a\\u0062c}", "\"open}", "/* open", "@d class {}}", "let}", "[a, b] = c}", "(a: T)}", "<T,>(}",
+		"a!}", "0x}", "#p in a}", "import.meta}", "super.x}", "a ?? b || c}", "<T>(a: }", "a < b > (c}", "(a: T) => }",
+		"async <T>(}", "((((a}", "f(a, (b) => (c, {d: [e, }", "a ? (b) : c => }", "(a = yield, b = await) => }", "({a = 1})}",
+	];
+	let seconds = [
+		"a >> b}", "a > b}", "(a) => a}", "<T>(a: T) => a}", "x = y}", "yield}", "await}", "/re/g}", "`t${a}`}",
+		"a as T}", "b}", "{ a }}", "async () => await a}", "function* () { yield 1 }}",
+		"class { #p = 1; m() { this.#p } }}", "x: 1}", "a +}", "(a,}", "a b}", "({a = 1})}", "(a, b) => }", "<T>(a) => }",
+		"a as}", "yield = 1}", "(await) => a}", "f(...)}",
+	];
+	for bits in [0, Options::TYPESCRIPT, Options::ERROR_RECOVERY, Options::TYPESCRIPT | Options::ERROR_RECOVERY] {
+		for (first, second) in firsts.iter().flat_map(|first| seconds.iter().map(move |second| (first, second))) {
+			let src = format!("{first}{second}");
+			let at = first.len() as u32;
+			let answer = |before: Option<u8>| {
+				let mut ast = Ast::sized(src.len());
+				let mut reader = Reader::open(&src, Options(bits), &mut ast);
+				match before {
+					Some(0) => drop(reader.expression(0, "}", false)),
+					Some(1) => drop(reader.expression(0, "}", true)),
+					Some(2) => drop(reader.pattern(0, "}")),
+					Some(3) => drop(reader.statement(0)),
+					Some(4) => drop(reader.params(0)),
+					Some(_) => drop(reader.type_parameters(0)),
+					None => {}
+				}
+				let (read, end, stopped) = reader.expression(at, "}", false);
+				reader.close();
+				let read = match read {
+					Ok(root) => Ok((ast.node(root).start, ast.node(root).end, dump(&ast, root, &|_, _| String::new()))),
+					Err(error) => Err((error.code, error.pos, error.end)),
+				};
+				(read, end, stopped)
+			};
+			let alone = answer(None);
+			for before in 0..6 {
+				assert_eq!(answer(Some(before)), alone, "{first:?} read as {before}, then {second:?}, options {bits}");
+			}
+		}
+	}
+}
+
 #[test]
 fn consumed_end() {
 	let options = Options(0);
@@ -236,8 +290,8 @@ fn consumed_end() {
 	assert_eq!(end("{a /* c */ }", 1), 10);
 	assert_eq!(end("{(a) }", 1), 4);
 	assert_eq!(end("{a} /* c */", 1), 2);
-	assert_eq!(at(Piece::Statement, "{@const x = 1}", 2, options, "").unwrap().2, 13);
-	assert_eq!(params("{#snippet s(a) /* c */}", 11, options, "").unwrap().2, 22);
+	assert_eq!(at(Piece::Statement, "{@const x = 1}", 2, options, "}").unwrap().2, 13);
+	assert_eq!(params("{#snippet s(a) /* c */}", 11, options).unwrap().2, 22);
 }
 
 fn span(src: &str) -> (u32, u32) {
@@ -391,7 +445,7 @@ fn deep_trees() {
 }
 
 #[test]
-fn entry_points() {
+fn each_kind_of_read() {
 	let options = Options(0);
 	let (ast, id, _) = at(Piece::Pattern, "{#each items as {a, b = 1}, i}", 16, options, "").unwrap();
 	assert_eq!(
@@ -404,7 +458,7 @@ fn entry_points() {
 	assert_eq!(ast.node(id).end, 20);
 	assert!(at(Piece::Pattern, "{#each items as 1}", 16, options, "").is_err());
 
-	let (ast, list, end) = params("{#snippet row(a, {b}, ...rest)}", 13, options, "").unwrap();
+	let (ast, list, end) = params("{#snippet row(a, {b}, ...rest)}", 13, options).unwrap();
 	let dumped: Vec<String> = list.iter().map(|p| dump(&ast, *p, &plain)).collect();
 	assert_eq!(
 		dumped,
@@ -416,12 +470,12 @@ fn entry_points() {
 	);
 	assert_eq!(end, 30);
 	assert_eq!(
-		params("{#snippet row(a, a)}", 13, options, "").unwrap_err().text,
+		params("{#snippet row(a, a)}", 13, options).unwrap_err().text,
 		"duplicate_parameter"
 	);
 	// Parameters are read as bindings, as an arrow's are.
 	let params_error = |src: &str| {
-		let e = params(src, 13, options, "").unwrap_err();
+		let e = params(src, 13, options).unwrap_err();
 		(e.text, e.pos)
 	};
 	assert_eq!(params_error("{#snippet row(a.b)}"), ("unexpected_token".into(), 15));
@@ -437,15 +491,15 @@ fn entry_points() {
 		.stack_size(stack)
 		.spawn(move || {
 			let deep = format!("({}a{})", "[".repeat(20_000), "]".repeat(20_000));
-			assert_eq!(params(&deep, 0, options, "").unwrap_err().code, Code::NestingDepth);
+			assert_eq!(params(&deep, 0, options).unwrap_err().code, Code::NestingDepth);
 			let news = format!("(a = {}a)", "new ".repeat(20_000));
-			assert_eq!(params(&news, 0, options, "").unwrap_err().code, Code::NestingDepth);
+			assert_eq!(params(&news, 0, options).unwrap_err().code, Code::NestingDepth);
 		})
 		.unwrap()
 		.join()
 		.unwrap();
 
-	let (ast, id, _) = at(Piece::Statement, "{@const x = a + 1}", 2, options, "").unwrap();
+	let (ast, id, _) = at(Piece::Statement, "{@const x = a + 1}", 2, options, "}").unwrap();
 	assert_eq!(
 		dump(&ast, id, &plain),
 		r#"VariableDeclaration { declarations: [VariableDeclarator { id: Identifier { name: "x" }, init: Some(BinaryExpression { operator: Add, left: Identifier { name: "a" }, right: NumberLiteral { value: 1.0 } }) }], kind: Const }"#
@@ -621,13 +675,13 @@ fn recovery() {
 	let (ast, _, _) = JS.recovered("x; ) y", 0, Piece::Module, module, "");
 	assert_eq!(script_body(&ast).len(), 2);
 
-	// entries: what follows the root is the host's, as in strict mode; a parameter list that fails is empty
+	// reads: what follows the root is the host's, as in strict mode; a parameter list that fails is empty
 	let (ast, roots, end) = JS.recovered("{a b}", 1, Piece::Expression, module, "}");
 	assert_eq!(
 		(dump(&ast, roots[0], &plain).as_str(), end),
 		(r#"Identifier { name: "a" }"#, 2)
 	);
-	let (_, roots, end) = JS.recovered("(a, , b)", 0, Piece::Params, module, "");
+	let (_, roots, end) = JS.recovered("(a, , b)", 0, Piece::Params, module, "}");
 	assert_eq!((roots.len(), end), (3, 8));
 	let (ast, roots, end) = JS.recovered("{#each xs as [a, }", 13, Piece::Pattern, module, "}");
 	assert_eq!(dump(&ast, roots[0], &plain), r#"Identifier { name: "" }"#);
@@ -1122,7 +1176,7 @@ fn sample(mut work: impl FnMut()) -> (Vec<Vec<usize>>, usize) {
 /// One piece at a byte offset as JSON, no comments attached and no scopes.
 fn written(source: &str, piece: Piece, offset: u32, options: Options) -> String {
 	let positions = crate::positions::Positions::new(source);
-	let (ast, parsed) = read(piece, source, offset, options, "");
+	let (ast, parsed) = read(piece, source, offset, options, if piece == Piece::Statement { "}" } else { "" });
 	crate::estree::Writer::new(&ast, source, &positions, options).answer(Entry::Program, parsed.map(|(roots, _)| roots[0]))
 }
 
@@ -1163,7 +1217,7 @@ fn byte_at(source: &str, utf16: u32) -> u32 {
 
 // over every file of test262-parser-tests that parses
 #[test]
-fn an_entry_reads_what_the_program_read() {
+fn a_read_gives_what_the_program_gave() {
 	let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/test262-parser-tests");
 	if !root.exists() {
 		eprintln!("skipped: no tests/test262-parser-tests");
@@ -1191,7 +1245,7 @@ fn an_entry_reads_what_the_program_read() {
 				let from = node.find(",\"end\":").unwrap() + 7;
 				let digits = node[from..].find(|c: char| !c.is_ascii_digit()).unwrap();
 				let end: u32 = node[from..from + digits].parse().unwrap();
-				// a directive is what a statement is in the prologue: the entry cannot know that
+				// a directive is what a statement is in the prologue: the read cannot know that
 				let prologue = &node[..node.len() - 1];
 				if !program.contains(node) && !program.contains(&format!("{prologue},\"directive\":")) {
 					differ.push(format!("{dir}/{name} at {at}: {}", node.chars().take(120).collect::<String>()));

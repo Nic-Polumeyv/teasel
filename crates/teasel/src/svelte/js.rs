@@ -7,7 +7,7 @@ use crate::error::{Code, SyntaxError};
 use crate::parser::scan::{find, find_pair, is_space};
 use crate::parser::unicode::{is_id_continue, is_id_start};
 use crate::parser::Result;
-use crate::parser::entry::Read;
+use crate::parser::reader::Read;
 
 /// Whether the component is TypeScript: a script tag says `lang="ts"`.
 pub(crate) fn typescript(src: &str) -> bool {
@@ -108,7 +108,7 @@ impl<'a> Walker<'a> {
 	/// taken back unless `keep` says it ended where it should.
 	pub(super) fn trial(&mut self, stop: &'static str, keep: impl FnOnce(&mut Self) -> bool) -> Option<NodeId> {
 		let (start, comments, mark) = (self.at, self.reader.comments().len(), self.tree().mark());
-		let read = self.reader.expression(start, stop, false);
+		let read = self.reader.expression(start, stop, true);
 		if let Ok(root) = self.moved(read)
 			&& keep(self)
 		{
@@ -130,27 +130,26 @@ impl<'a> Walker<'a> {
 
 	/// The expression at the cursor, or a pattern when `pattern` says so, up to one of `stop`.
 	pub(super) fn js(&mut self, pattern: bool, stop: &'static str) -> Result<NodeId> {
-		let (at, recover) = (self.at, self.recovering());
 		let read = if pattern {
-			self.reader.pattern(at, stop, recover)
+			self.reader.pattern(self.at, stop)
 		} else {
-			self.reader.expression(at, stop, recover)
+			self.reader.expression(self.at, stop, false)
 		};
 		self.moved(read)
 	}
 
 	pub(super) fn statement(&mut self) -> Result<NodeId> {
-		let read = self.reader.statement(self.at, self.recovering());
+		let read = self.reader.statement(self.at);
 		self.moved(read)
 	}
 
 	pub(super) fn params(&mut self) -> Result<List> {
-		let read = self.reader.params(self.at, self.recovering());
+		let read = self.reader.params(self.at);
 		self.moved(read)
 	}
 
 	pub(super) fn type_parameters(&mut self) -> Result<NodeId> {
-		let read = self.reader.type_parameters(self.at, self.recovering());
+		let read = self.reader.type_parameters(self.at);
 		self.moved(read)
 	}
 

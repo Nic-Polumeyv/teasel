@@ -28,8 +28,7 @@ crate::layout::names! {
 		Namespace = "namespace",
 		/// A TypeScript enum body, where the members are names.
 		Enum = "enum",
-		/// A component's fragment or a block's body, where the markup's expressions sit; and the scope
-		/// of an expression, statement or pattern the reader reads alone.
+		/// A component's fragment or a block's body, where the markup's expressions sit.
 		Fragment = "fragment",
 	}
 }

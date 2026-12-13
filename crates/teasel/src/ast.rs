@@ -268,7 +268,7 @@ pub struct Ast {
 	/// Where each interned string starts in UTF-16 units, when the text has characters past ASCII.
 	pub units: Handed<u32>,
 	/// The buffers the last parse worked in, for the next one.
-	pub spare: crate::parser::entry::Spare,
+	pub spare: crate::parser::reader::Spare,
 	/// The scope analysis, when `scopes::analyze` ran.
 	pub scopes: Option<crate::scopes::Scopes>,
 	/// The markup expressions written whole in parentheses.

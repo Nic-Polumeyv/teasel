@@ -17,12 +17,13 @@ use crate::ast::{Ast, ElementType, List, NodeId, NodeKind};
 use crate::error::{Code, SyntaxError};
 use crate::interner::StrId;
 use crate::parser::scan::{find, is_space};
-use crate::parser::entry::Reader;
+use crate::parser::reader::Reader;
 use crate::parser::{Options, Result};
 
 /// Parses a Svelte component into `ast`: its tree with the JavaScript inside it, positions of the
 /// whole source. Returns its root.
-// inlined into `parser::parse`, a JavaScript parse ran 47 more instructions
+// inlined into its caller, a JavaScript parse ran 47 more instructions (measured on `parse_at`, which
+// `parser::parse` has since replaced)
 #[inline(never)]
 pub(crate) fn parse_component(src: &str, options: Options, ast: &mut Ast) -> Result<NodeId> {
 	let cut = src.trim_end_matches(is_space);
