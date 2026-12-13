@@ -1614,6 +1614,8 @@ impl Ast {
 			ExportDefaultDeclaration { declaration } => {
 				extras.export_kind == Some(Kind::Type) || self.erases(declaration)
 			}
+			// TypeScript's parameter; an each block's index recovered under that name is read by place
+			Identifier { name } => self.str(name) == "this",
 			_ => false,
 		}
 	}
