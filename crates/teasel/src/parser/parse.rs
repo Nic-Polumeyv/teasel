@@ -294,15 +294,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			&& &self.src.as_bytes()[t.start as usize..t.end as usize] == word
 	}
 
-	/// The next token of the lexer, split where a type stands.
-	pub(super) fn next_token(&mut self, regex: bool) -> Token {
-		let token = self.lexer.next(regex);
-		if TS && self.in_type {
-			return self.split_angle(token);
-		}
-		token
-	}
-
 	/// `bump` where brackets are counted and the host's stops tested: with stops, or under recovery.
 	#[cold]
 	#[inline(never)]

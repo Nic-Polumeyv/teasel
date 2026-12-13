@@ -255,7 +255,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		self.lexer.start(at as usize);
 		self.lexer.recover = recover;
 		self.recover = recover;
-		self.track = recover || !(stop.is_empty() || stop == "}");
+		self.track = false;
 		self.prev_end = at;
 		self.yield_pos = 0;
 		self.await_pos = 0;
@@ -290,8 +290,11 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			flags: 0,
 		};
 		self.tok = before;
-		self.tok = self.next_token(true);
-		if self.track {
+		// read by a copy of the lexer of its own here, the WebAssembly module was 6.6 KB larger and
+		// the add-on 5.6 KB (2026-12-13)
+		self.bump(true);
+		if recover || !(stop.is_empty() || stop == "}") {
+			self.track = true;
 			// the host's token first: nothing to read, which is the host's to report
 			self.tracked(before, true);
 		}
