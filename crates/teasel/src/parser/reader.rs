@@ -392,8 +392,21 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		// a node's span starts at its first token unless parentheses stand around all of it. Marking
 		// every node written in parentheses sent each to the decoder's interpreter: 5 to 7% of an
 		// erasing parse of sheer-ui, 2% of a plain one (2026-12-13)
-		if !self.read_failed() && self.ast.node(root).start > first {
-			self.ast.set_parenthesized(root);
+		if !self.read_failed() {
+			let mut left = root;
+			let mut around = self.ast.node(root).start > first;
+			// erasing, the root is what its wrappers leave. A wrapper shares an edge with what it
+			// wraps unless parentheses stand between them
+			if TS && self.options.has(Options::ERASE) {
+				while let Some(inner) = self.ast.wrapped(left) {
+					let (outer, within) = (self.ast.node(left), self.ast.node(inner));
+					around |= within.start > outer.start && within.end < outer.end;
+					left = inner;
+				}
+			}
+			if around {
+				self.ast.set_parenthesized(left);
+			}
 		}
 		root
 	}
