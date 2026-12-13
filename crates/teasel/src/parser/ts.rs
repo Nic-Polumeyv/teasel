@@ -499,7 +499,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		if let Some(state) = s.state {
 			self.scratch.ts.state = state;
 		}
-		self.forget(s.ast);
+		self.ast.truncate(s.ast);
 		self.scratch.items.truncate(s.items);
 		self.ctx = s.ctx;
 		let (unmatched, stop_hit) = (self.unmatched, self.stop_hit);
@@ -521,7 +521,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		if let Some(state) = s.state {
 			self.scratch.ts.state = state;
 		}
-		self.forget(s.ast);
+		self.ast.truncate(s.ast);
 		self.scratch.items.truncate(s.items);
 		self.ctx = s.ctx;
 		self.arrow_at = s.arrow_at;

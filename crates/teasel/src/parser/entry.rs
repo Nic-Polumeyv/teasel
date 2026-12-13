@@ -82,15 +82,6 @@ pub(crate) fn walker_entry<const TS: bool>(
 		let mut parser = Parser::<TS>::open(src, at, options, stop, ast, &mut scratch);
 		parser.walker = true;
 		let roots = parser.read_roots(entry);
-		// marking every node written in parentheses sent each to the decoder's interpreter, 5 to 6% of
-		// a parse of sheer-ui (2026-12-12): Svelte asks it of an expression the markup holds, no deeper
-		if entry == Entry::Expression
-			&& let Ok(roots) = roots
-			&& let Some(wrapped) = parser.wrapped
-			&& parser.ast.list(roots)[0] == Some(wrapped)
-		{
-			parser.ast.set_parenthesized(wrapped);
-		}
 		let end = parser.consumed_end();
 		let stopped = roots.is_ok() && parser.stopped();
 		parser.close();
@@ -309,6 +300,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			self.stop_here();
 		}
 		self.enter_scope(super::checks::SCOPE_TOP);
+		let start = self.tok.start;
 		let root = match entry {
 			Entry::Expression => {
 				// only a word TypeScript reads too can make the entry be read again
@@ -339,6 +331,12 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		};
 		if self.entry_failed() {
 			return self.failure();
+		}
+		// a node's span starts at its first token unless parentheses stand around all of it. Marking
+		// every node written in parentheses sent each to the decoder's interpreter: 5 to 7% of an
+		// erasing parse of sheer-ui, 2% of a plain one (2026-12-13)
+		if self.walker && entry == Entry::Expression && self.ast.node(root).start > start {
+			self.ast.set_parenthesized(root);
 		}
 		Ok(self.ast.add_list(&[Some(root)]))
 	}

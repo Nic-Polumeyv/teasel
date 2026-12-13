@@ -157,8 +157,6 @@ pub(crate) struct Parser<'a, const TS: bool> {
 	pub(super) options: crate::parser::Options,
 	/// The Svelte walker asks: the markup may declare what a script exports.
 	pub(super) walker: bool,
-	/// What the parentheses closed last stand around.
-	pub(super) wrapped: Option<NodeId>,
 	/// Reading goes on past an error.
 	pub(super) recover: bool,
 	/// Inside an attempt, where a read fails as a strict one would.
@@ -329,7 +327,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			modifiers_ok: false,
 			options,
 			walker: false,
-			wrapped: None,
 			recover: false,
 			speculating: 0,
 			track: false,
@@ -1527,7 +1524,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		} else {
 			self.scratch.items.pop().unwrap().unwrap()
 		};
-		self.wrapped = Some(value);
 		value
 	}
 
@@ -1599,7 +1595,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		// under recovery an empty identifier stands in the parentheses
 		let name = self.ast.strings.intern("");
 		let value = self.ast.add(NodeKind::Identifier { name }, close.start, close.start);
-		self.wrapped = Some(value);
 		value
 	}
 
@@ -1653,13 +1648,12 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				} else {
 					self.scratch.items.pop().unwrap().unwrap()
 				};
-				self.wrapped = Some(value);
 				return Some(value);
 			}
 		}
 		let (back, mark) = back.unwrap();
 		self.restore_tokens(back);
-		self.forget(mark);
+		self.ast.truncate(mark);
 		self.scratch.items.truncate(base);
 		None
 	}
@@ -1734,7 +1728,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		let inner = (self.yield_pos, self.await_pos);
 		self.yield_pos = if outer.0 != 0 { outer.0 } else { inner.0 };
 		self.await_pos = if outer.1 != 0 { outer.1 } else { inner.1 };
-		self.wrapped = Some(item);
 		Some(item)
 	}
 
@@ -2016,14 +2009,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		let old = (self.yield_pos, self.await_pos);
 		(self.yield_pos, self.await_pos) = (0, 0);
 		old
-	}
-
-	/// Takes back what a failed attempt added to the tree.
-	pub(super) fn forget(&mut self, mark: crate::ast::Mark) {
-		if self.wrapped.is_some_and(|wrapped| wrapped.index() as usize >= mark.nodes) {
-			self.wrapped = None;
-		}
-		self.ast.truncate(mark);
 	}
 
 	pub(super) fn restore_yield_await(&mut self, (yield_pos, await_pos): (u32, u32)) {
