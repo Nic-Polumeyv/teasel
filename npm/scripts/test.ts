@@ -22,9 +22,9 @@ type Any = any;
 const read: (text: string, options?: Any) => Any = m.parse;
 const js: (text: string) => Any = m.parseModule;
 // what the package asks of the engine for no one: a module in TypeScript, erased or recovered, by the engine's word
-const { decode, WORD } = await import('../src/decode.ts');
+const { reader, WORD } = await import('../src/decode.ts');
 const { engine } = await import('#engine');
-const raw = (text: string, word: number): Any => decode(engine.parse(text, word), text, engine);
+const raw: (text: string, word: number) => Any = reader(engine);
 // a parse that could not answer returned its error, which is what `says`
 const refused = (answer: Any, says: object | ((error: Any) => boolean)) => {
 	assert.deepEqual([Object.keys(answer), Object.keys(answer.error)], [['node', 'error'], ['code', 'args', 'pos', 'end']]);
@@ -577,7 +577,11 @@ if (name !== 'native') {
 	assert.equal(css('a { b: c }').node.children[0].type, 'Rule');
 	// a source that grows the memory past 256 MiB leaves it to the instance the next parse replaces
 	const { engine } = await import('#engine');
-	const memory = () => (engine.tree(true).find((view) => typeof view === 'object') as Uint32Array).buffer.byteLength;
+	// the last answer's views, which sit in the memory
+	let views: readonly unknown[] = [];
+	const own = engine.parse;
+	(engine as { parse: typeof own }).parse = (...args) => (views = own(...args));
+	const memory = () => (views.find((view) => typeof view === 'object') as Uint32Array).buffer.byteLength;
 	assert.equal(js(`/*${'c'.repeat(1 << 27)}*/`).node.body.length, 0);
 	assert.ok(memory() > 1 << 28, `${name} grew to ${memory()}`);
 	assert.equal(read('<a>{x}</a>').node.fragment.nodes[0].name, 'a');

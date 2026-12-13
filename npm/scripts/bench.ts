@@ -39,8 +39,9 @@ async function svelteInternal(): Promise<(text: string) => unknown> {
 // a piece cut out of a component, read as TypeScript when the component was: the package's own functions go by a script tag the piece has lost
 async function pieces() {
 	const { engine } = await import('../dist/engine/node.js');
-	const { decode, WORD } = await import('../src/decode.ts');
-	return (text: string, typescript: boolean, language: number) => decode(engine.parse(text, (typescript ? WORD.typescript : 0) | language), text, engine);
+	const { reader, WORD } = await import('../src/decode.ts');
+	const read = reader(engine);
+	return (text: string, typescript: boolean, language: number) => read(text, (typescript ? WORD.typescript : 0) | language);
 }
 
 // a child: one job, timed alone, because the decoder builds code per option set, and one process given several parses each of them slower

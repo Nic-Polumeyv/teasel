@@ -332,35 +332,38 @@ const fn ty(ty: Ty) -> &'static str {
 }
 
 /// The whole source as `options` say it is: a program, a stylesheet or a Svelte component. Its
-/// words at `words`.
-pub fn parse(source: &str, options: Options) {
+/// words at `words`. Returns where the answer's buffers sit, the tree's and the words', folded: a
+/// bridge keeps its views while that holds.
+pub fn parse(source: &str, options: Options) -> u64 {
 	let positions = Positions::new(source);
 	read(source, options, |ast, parsed, options, words| {
 		let failed = parsed.is_err();
 		prepare(ast, &positions, options, failed);
 		// the root by number, 0 for a failed parse, the options the answer was read with,
-		// each view's length, where the tree's buffers sit folded into two words: the decoder keeps
-		// its views while that holds; then a failed parse's error: its code, its span as JavaScript
+		// each view's length; then a failed parse's error: its code, its span as JavaScript
 		// counts it, its two arguments as strings of the tree, `u32::MAX` for one it does not have
 		words.clear();
 		words.push(parsed.as_ref().map_or(0, |root| root.index()));
 		words.push((options.0 & !FAILED) | if failed { FAILED } else { 0 });
 		let mut sits = 0u64;
-		let mut note = |buffer: Option<&mut dyn Raw>| {
+		let mut fold = |buffer: &dyn Raw| {
+			sits = (sits ^ buffer.as_ptr() as u64 ^ (buffer.capacity_bytes() as u64) << 32)
+				.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+		};
+		ast.views(&mut |buffer| {
 			words.push(buffer.as_ref().map_or(0, |buffer| buffer.elements() as u32));
 			if let Some(buffer) = buffer {
-				sits = (sits ^ buffer.as_ptr() as u64 ^ (buffer.capacity_bytes() as u64) << 32)
-					.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+				fold(buffer);
 			}
-		};
-		ast.views(&mut note);
-		words.extend_from_slice(&[sits as u32, (sits >> 32) as u32]);
+		});
 		if let Err(error) = parsed {
 			let span = positions.span(&mut Cursor::default(), error.pos, error.end);
 			let [first, second] = error.args.map(|arg| arg.map_or(u32::MAX, StrId::index));
 			words.extend_from_slice(&[error.code as u32, span.start, span.end, first, second]);
 		}
-	});
+		fold(words);
+		sits
+	})
 }
 
 /// What every parse on a thread reuses: the tree, emptied, and the answer's buffers.
@@ -383,20 +386,15 @@ pub fn words<R>(f: impl FnOnce(&mut Words) -> R) -> R {
 	SESSION.with(|session| f(&mut session.borrow_mut().words))
 }
 
-/// Visits the buffers of the last parse's tree on this thread, kept until the next parse takes
-/// it, in the order `layout_json` names them; false before any parse.
-pub fn tree(f: &mut dyn FnMut(Option<&mut dyn Raw>)) -> bool {
+/// Visits the buffers of the last answer on this thread, kept until the next parse takes them: the
+/// tree's in the order `layout_json` names them, then the words. Nothing before any parse.
+pub fn views(f: &mut dyn FnMut(Option<&mut dyn Raw>)) {
 	SESSION.with(|session| {
-		let Some(ast) = &mut session.borrow_mut().tree else {
-			return false;
-		};
-		let mut count = 0;
-		ast.views(&mut |buffer| {
-			count += 1;
-			f(buffer)
-		});
-		debug_assert_eq!(count, crate::ast::VIEWS.len());
-		true
+		let session = &mut *session.borrow_mut();
+		if let Some(ast) = &mut session.tree {
+			ast.views(&mut |buffer| f(buffer));
+			f(Some(&mut session.words));
+		}
 	})
 }
 

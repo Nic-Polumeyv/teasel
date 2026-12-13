@@ -8,11 +8,9 @@ interface Exports {
 	readonly memory: WebAssembly.Memory;
 	alloc(len: number): number;
 	parse(ptr: number, len: number, capacity: number, word: number): number;
-	words_ptr(): number;
-	words_len(): number;
 	text_ptr(): number;
 	text_len(): number;
-	tree(): number;
+	views(): number;
 	layout(): void;
 }
 
@@ -83,41 +81,38 @@ function bytes(text: string): [ptr: number, len: number, capacity: number] {
 }
 
 const text = () => utf8.decode(new Uint8Array(wasm.memory.buffer, wasm.text_ptr(), wasm.text_len()));
-const words = () => new Uint32Array(wasm.memory.buffer, wasm.words_ptr(), wasm.words_len());
-
+// each view's address, room in bytes and element size, as `views` last told them
+const VIEWS = 93;
 let held: { buffer: ArrayBuffer; at: Uint32Array; views: Tree[number][] } | undefined;
 
 const engine: Engine = {
+	layout() {
+		guarded(() => wasm.layout());
+		return text();
+	},
+	// the answer sits in the module's memory until the next parse: a view is made anew when its buffer moved or the memory grew
 	parse(source, word) {
 		// a memory never shrinks, so one a huge source grew past 256 MiB goes with its instance, which costs 0.9 ms to replace
 		if (wasm.memory.buffer.byteLength > 1 << 28) {
 			wasm = new WebAssembly.Instance(module, {}).exports as unknown as Exports;
 		}
-		if (guarded(() => wasm.parse(...bytes(source), word)) !== 0) throw new Error(text());
-		return words();
-	},
-	layout() {
-		guarded(() => wasm.layout());
-		return text();
-	},
-	// the tree sits in the module's memory until the next parse: a view is made anew when its buffer moved or the memory grew
-	tree(moved) {
-		if (!moved && held !== undefined && held.buffer === wasm.memory.buffer) return held.views;
-		// the count of views, then each one's address, room in bytes and element size; the call allocates nothing, so the words' view stays
-		const address = wasm.tree();
+		const moved = guarded(() => wasm.parse(...bytes(source), word));
+		if (moved === 1) throw new Error(text());
 		const { buffer } = wasm.memory;
-		const at = new Uint32Array(buffer, address, 148);
-		held ??= { buffer, at: new Uint32Array(148), views: [] };
-		const same = held.buffer === buffer;
+		const same = held?.buffer === buffer;
+		if (same && moved === 0) return held!.views;
+		// the call allocates nothing, so the memory stays
+		const at = new Uint32Array(buffer, wasm.views(), VIEWS);
+		held ??= { buffer, at: new Uint32Array(VIEWS), views: [] };
 		held.buffer = buffer;
 		// a new array: whoever kept the last one sees that a view in it changed
 		held.views = held.views.slice();
-		for (let i = 1; i < 1 + 3 * at[0]; i += 3) {
+		for (let i = 0; i < VIEWS; i += 3) {
 			const ptr = at[i], bytes = at[i + 1], size = at[i + 2];
 			if (same && held.at[i] === ptr && held.at[i + 1] === bytes) continue;
 			held.at[i] = ptr;
 			held.at[i + 1] = bytes;
-			held.views[(i - 1) / 3] = ptr === 0 ? undefined : size === 8 ? new Float64Array(buffer, ptr, bytes >> 3) : size === 1 ? new Uint8Array(buffer, ptr, bytes) : new Uint32Array(buffer, ptr, bytes >> 2);
+			held.views[i / 3] = ptr === 0 ? undefined : size === 8 ? new Float64Array(buffer, ptr, bytes >> 3) : size === 1 ? new Uint8Array(buffer, ptr, bytes) : new Uint32Array(buffer, ptr, bytes >> 2);
 		}
 		return held.views;
 	},

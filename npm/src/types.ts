@@ -180,19 +180,13 @@ export type Code = Extract<(typeof CODES)[number], readonly [string]>[0] | 'js_p
 
 // ── the engine
 
-/** Each view of the layout's `views`, as long as its buffer's room; `undefined` for a table no parse filled yet. */
+/** An answer's views: each of the layout's `views` as long as its buffer's room, `undefined` for a table no parse filled yet, then the answer's words. */
 export type Tree = readonly (Uint32Array | Float64Array | Uint8Array | undefined)[];
 
-/** What parses, as the reader sees it. */
-export interface Views {
+/** What parses: the addon or the WebAssembly module. */
+export interface Engine {
 	/** The tree's memory layout, the names of its views and the recipes, as JSON. */
 	readonly layout: () => string;
-	/** The views of the last parse's tree; `moved` when a buffer of it has since this reader last took them. The same array as long as no view in it changed, `moved` aside. */
-	readonly tree: (moved: boolean) => Tree;
-}
-
-/** What parses: the addon or the WebAssembly module. */
-export interface Engine extends Views {
-	/** A source parsed whole as its option word says: a JavaScript module unless the word says CSS or Svelte; nothing of it is kept. The answer is its words. */
-	readonly parse: (source: string, word: number) => Uint32Array;
+	/** A source parsed whole as its option word says: a JavaScript module unless the word says CSS or Svelte; nothing of it is kept. The answer's views, the same array as the last parse gave as long as no view in it moved. */
+	readonly parse: (source: string, word: number) => Tree;
 }

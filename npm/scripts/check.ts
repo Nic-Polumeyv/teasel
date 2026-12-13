@@ -7,8 +7,7 @@ import { join } from 'node:path';
 import { load } from '../dist/engine/addon.js';
 import { engine as native } from '../dist/engine/node.js';
 import { compile } from '../dist/engine/wasm.js';
-import { decode, LINKED, REFERENCE, SCOPE, WORD } from '../dist/decode.js';
-import type { Engine } from '../dist/types.js';
+import { LINKED, reader, REFERENCE, SCOPE, WORD } from '../dist/decode.js';
 import { target } from './target.ts';
 
 // without the addon node.js is the wasm engine already, and every diff would pass
@@ -28,10 +27,8 @@ for (const dir of process.argv.slice(2)) walk(dir);
 let checked = 0;
 let failed = 0;
 
-// what a parse answers or throws, read off the engine directly
-function outcome(engine: Engine, source: string, on: number) {
-	return decode(engine.parse(source, on), source, engine);
-}
+// what a parse answers or throws, read off each engine directly
+const by_native = reader(native), by_wasm = reader(wasm);
 
 const show = (value: unknown) => (typeof value === 'bigint' ? `${value}n` : JSON.stringify(value));
 
@@ -60,7 +57,7 @@ function report(name: string, difference: string | null) {
 // JSON has no RegExp or BigInt, so the writer spells a regular expression's or a BigInt's value null
 const as_json = (_: string, value: unknown) => (value instanceof RegExp || typeof value === 'bigint' ? null : value);
 
-type Decoded = ReturnType<typeof decode>;
+type Decoded = ReturnType<typeof by_native>;
 
 // the binary prints as numbers what the decoder links as objects, beside each node's position
 function numbered(answer: Decoded) {
@@ -123,9 +120,9 @@ function numbered(answer: Decoded) {
 // the addon's answers as JSON, each with the batch job that asks the binary for the same
 const jobs: { name: string; source: string; on: number; tree: string }[] = [];
 function json(name: string, source: string, on: number) {
-	const tree = JSON.stringify(numbered(decode(native.parse(source, on), source, native)), as_json);
+	const tree = JSON.stringify(numbered(by_native(source, on)), as_json);
 	jobs.push({ name, source, on, tree });
-	report(`${name} wasm`, differ(outcome(wasm, source, on), outcome(native, source, on)));
+	report(`${name} wasm`, differ(by_wasm(source, on), by_native(source, on)));
 }
 
 const script_re = /<script((?:\s+(?:"[^"]*"|'[^']*'|[^>"'])*)?)>([\s\S]*?)<\/script>/g;

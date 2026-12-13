@@ -5,8 +5,7 @@ import { compile } from './wasm.ts';
 
 const native = load();
 const encoder = new TextEncoder();
-let tree: Tree | undefined;
-let words: Uint32Array;
+let tree: Tree;
 let scratch = new Uint8Array(1 << 16);
 
 function bytes(text: string) {
@@ -19,8 +18,7 @@ function bytes(text: string) {
 }
 
 export const engine: Engine = native === undefined ? compile() : {
-	parse: (source, word) => (words = native.parse(bytes(source), word) ?? words),
 	layout: native.layout,
-	// the addon keeps one array of views a tree and sets what moved: asked only then
-	tree: (moved) => (moved || tree === undefined ? (tree = native.tree()!) : tree),
+	// a copy of the array the addon keeps and sets: whoever kept the last one sees that a view in it changed
+	parse: (source, word) => (tree = native.parse(bytes(source), word)?.slice() ?? tree),
 };

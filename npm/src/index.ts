@@ -1,5 +1,5 @@
 import type { Comment, Node, Program } from 'estree';
-import { decode, failed, PARENT, REFERENCE, SCOPE, WORD } from './decode.ts';
+import { failed, PARENT, reader, REFERENCE, SCOPE, WORD } from './decode.ts';
 import { CODES } from './codes.ts';
 import type { Failed, Parsed, Reference, Scope } from './types.ts';
 import { engine } from '#engine';
@@ -30,10 +30,12 @@ export const children = own;
 /** The fields TypeScript may add to a node of any type, holding nodes: annotations, type parameters and arguments, what a class implements, decorators. */
 export { extras } from './children.ts';
 
+const answer = reader(engine);
+
 function read<T>(text: string, word: number): Parsed<T> | Failed {
 	if (typeof text !== 'string') throw new TypeError('a parse takes a string');
 	try {
-		return decode(engine.parse(text, word), text, engine) as Parsed<T> | Failed;
+		return answer(text, word) as Parsed<T> | Failed;
 	} catch (thrown) {
 		// a tree deeper than the caller's stack has room for overflowed the decoder, or the WebAssembly engine
 		if (!(thrown instanceof RangeError)) throw thrown;
