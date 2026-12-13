@@ -15,7 +15,6 @@ export interface Scope {
 		| 'for'
 		| 'switch'
 		| 'static-block'
-		| 'with'
 		| 'namespace'
 		| 'enum'
 		| 'fragment';

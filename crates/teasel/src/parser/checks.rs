@@ -673,10 +673,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 						self.raise_name(start, Code::StrictBinding, name);
 						return;
 					}
-					if binding == Binding::Lexical && self.ast.strings.is(name, "let") {
-						self.raise(start, Code::LetAsBinding);
-						return;
-					}
 				}
 				if is_bind {
 					if clashes {

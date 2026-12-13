@@ -2315,7 +2315,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			return match self.tok.kind {
 				Kind::Function => {
 					self.tnext();
-					self.function(start, false, true, false, false)
+					self.function(start, false, true, false)
 				}
 				Kind::Const if const_enum => {
 					self.tnext();

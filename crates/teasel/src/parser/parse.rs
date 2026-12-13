@@ -1321,7 +1321,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			Kind::New => self.construct(start),
 			Kind::Function => {
 				self.bump(false);
-				self.function(start, false, false, false, false)
+				self.function(start, false, false, false)
 			}
 			Kind::Class => self.class(false, false),
 			Kind::Import => self.import_expression(start, for_new),
@@ -1431,7 +1431,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		let id = self.ident();
 		if self.tok.kind == Kind::Function && !self.newline() && self.is_async(id) {
 			self.bump(false);
-			return self.function(start, true, false, false, false);
+			return self.function(start, true, false, false);
 		}
 		if self.arrow_at == start && !self.newline() {
 			if self.tok.kind == Kind::Arrow {

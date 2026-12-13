@@ -123,8 +123,6 @@ codes! {
 	StrictOctal = "Octal literal in strict mode",
 	/// A `\8` or `\9` escape in strict mode.
 	StrictEscape = "Invalid escape sequence",
-	/// `let` as the name of a `let`, `const`, `using` or class declaration.
-	LetAsBinding = "let is disallowed as a lexically bound name",
 	/// A name declared again where it cannot be; `args` names it.
 	Redeclaration = "Identifier '{}' has already been declared",
 	/// A label already in use; `args` names it.

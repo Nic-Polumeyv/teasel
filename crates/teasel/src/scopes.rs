@@ -25,7 +25,6 @@ crate::layout::names! {
 		For = "for",
 		Switch = "switch",
 		StaticBlock = "static-block",
-		With = "with",
 		/// A TypeScript namespace body.
 		Namespace = "namespace",
 		/// A TypeScript enum body, where the members are names.
@@ -1649,12 +1648,6 @@ impl<'a> Binder<'a> {
 			BlockStatement { body } => {
 				self.enter(ScopeKind::Block, Some(id), false);
 				self.statements(body);
-				self.exit();
-			}
-			WithStatement { object, body } => {
-				self.visit(object, Mode::Expression);
-				self.enter(ScopeKind::With, Some(id), false);
-				self.visit(body, Mode::Expression);
 				self.exit();
 			}
 			ReturnStatement { argument } => self.maybe(argument, Mode::Expression),

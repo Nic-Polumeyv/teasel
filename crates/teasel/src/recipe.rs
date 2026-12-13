@@ -323,7 +323,6 @@ pub static KINDS: ByKind = {
 		BlockStatement: &[Type("BlockStatement"), List("body", at!(body))],
 		EmptyStatement: &[Type("EmptyStatement")],
 		DebuggerStatement: &[Type("DebuggerStatement")],
-		WithStatement: &[Type("WithStatement"), Node("object", at!(object)), Node("body", at!(body))],
 		ReturnStatement: &[Type("ReturnStatement"), Opt("argument", at!(argument))],
 		LabeledStatement: &[Type("LabeledStatement"), Node("body", at!(body)), Node("label", at!(label))],
 		BreakStatement: &[Type("BreakStatement"), Opt("label", at!(label))],

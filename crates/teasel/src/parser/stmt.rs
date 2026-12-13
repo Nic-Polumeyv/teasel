@@ -11,15 +11,11 @@ use crate::error::{Code, SyntaxError};
 use crate::interner::{FastMap, StrId};
 
 /// Where a statement stands: in a list at the top of a program, in a block, under a `case`; or
-/// as the body of a label, of an `if`, of a label in an `if`, of anything else. A declaration
-/// needs one of the first three.
+/// as the body of another statement. A declaration needs one of the first three.
 const TOP: u8 = 0;
 const BLOCK: u8 = 1;
 const CASE: u8 = 2;
-const LABEL: u8 = 3;
-const IF: u8 = 4;
-const IF_LABEL: u8 = 5;
-const OTHER: u8 = 6;
+const BODY: u8 = 3;
 
 /// A function whose body is being read: what its parameters are checked against once the
 /// body's directives are known.
@@ -270,7 +266,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 					return self.fail();
 				}
 				self.bump(false);
-				self.function(start, false, true, false, place > CASE)
+				self.function(start, false, true, false)
 			}
 			Kind::Class => {
 				if place > CASE {
@@ -301,14 +297,14 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				self.bump(false);
 				let test = self.paren_expression();
 				self.push_label(LabelKind::Loop);
-				let body = self.statement(OTHER);
+				let body = self.statement(BODY);
 				self.scratch.checks.labels.pop();
 				self.add(NodeKind::WhileStatement { test, body }, start)
 			}
 			Kind::Do => {
 				self.bump(true);
 				self.push_label(LabelKind::Loop);
-				let body = self.statement(OTHER);
+				let body = self.statement(BODY);
 				self.scratch.checks.labels.pop();
 				self.expect(Kind::While, false);
 				let test = self.paren_expression();
@@ -406,7 +402,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		let expression = self.sequence();
 		if self.tok.kind == Kind::Colon && matches!(self.ast.node(expression).kind, NodeKind::Identifier { .. }) {
 			self.bump(true);
-			return self.labeled(start, expression, place);
+			return self.labeled(start, expression);
 		}
 		self.semicolon();
 		self.add(
@@ -420,7 +416,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 
 	#[cold]
 	#[inline(never)]
-	fn labeled(&mut self, start: u32, label: NodeId, place: u8) -> NodeId {
+	fn labeled(&mut self, start: u32, label: NodeId) -> NodeId {
 		let node = *self.ast.node(label);
 		let NodeKind::Identifier { name } = node.kind else {
 			unreachable!()
@@ -447,11 +443,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			kind,
 			statement_start,
 		});
-		let body = self.statement(match place {
-			TOP | BLOCK | CASE | LABEL => LABEL,
-			IF | IF_LABEL => IF_LABEL,
-			_ => OTHER,
-		});
+		let body = self.statement(BODY);
 		self.scratch.checks.labels.pop();
 		self.add(NodeKind::LabeledStatement { label, body }, start)
 	}
@@ -517,7 +509,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 						return Some(self.fail());
 					}
 					self.bump(false);
-					return Some(self.function(start, true, true, false, false));
+					return Some(self.function(start, true, true, false));
 				}
 			}
 			b"using" if !nested => {
@@ -605,10 +597,10 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	fn if_statement(&mut self, start: u32) -> NodeId {
 		self.bump(false);
 		let test = self.paren_expression();
-		let consequent = self.statement(IF);
+		let consequent = self.statement(BODY);
 		let alternate = if self.tok.kind == Kind::Else {
 			self.bump(true);
-			Some(self.statement(IF))
+			Some(self.statement(BODY))
 		} else {
 			None
 		};
@@ -887,7 +879,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			Some(self.sequence())
 		};
 		self.expect(Kind::ParenR, false);
-		let body = self.statement(OTHER);
+		let body = self.statement(BODY);
 		self.exit_scope();
 		self.scratch.checks.labels.pop();
 		self.add(
@@ -920,7 +912,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		}
 		let right = if is_in { self.sequence() } else { self.assign() };
 		self.expect(Kind::ParenR, false);
-		let body = self.statement(OTHER);
+		let body = self.statement(BODY);
 		self.exit_scope();
 		self.scratch.checks.labels.pop();
 		let kind = if is_in {
@@ -1246,19 +1238,8 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		}
 	}
 
-	/// A function after its `function`, which stands at `start` or after an `async` there;
-	/// `hanging` as the body of a label or an `if`, where it binds nothing and is no generator.
-	pub(super) fn function(
-		&mut self,
-		start: u32,
-		is_async: bool,
-		declaration: bool,
-		nullable: bool,
-		hanging: bool,
-	) -> NodeId {
-		if self.tok.kind == Kind::Star && hanging {
-			return self.fail();
-		}
+	/// A function after its `function`, which stands at `start` or after an `async` there.
+	pub(super) fn function(&mut self, start: u32, is_async: bool, declaration: bool, nullable: bool) -> NodeId {
 		let generator = self.tok.kind == Kind::Star;
 		if generator {
 			self.bump(false);
@@ -1271,7 +1252,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				return name;
 			}
 			// declared afterwards in TypeScript: an overload without a body would redeclare its implementation
-			if !hanging && !TS {
+			if !TS {
 				let binding = self.function_binding();
 				self.check_lval_simple(name, binding, false);
 				if self.error {
@@ -1292,7 +1273,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			id = Some(self.ident());
 		}
 		if TS {
-			return self.function_ts(start, id, is_async, generator, declaration, hanging, outer, old);
+			return self.function_ts(start, id, is_async, generator, declaration, outer, old);
 		}
 		self.expect(Kind::ParenL, false);
 		let params = self.binding_list(Kind::ParenR, false);
@@ -2179,7 +2160,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		match self.tok.kind {
 			Kind::Function => {
 				self.bump(false);
-				return self.function(start, false, true, true, false);
+				return self.function(start, false, true, true);
 			}
 			Kind::Class => return self.class(true, true),
 			Kind::Ident if self.is_word(b"async") => {
@@ -2187,7 +2168,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				self.bump(false);
 				if self.tok.kind == Kind::Function && !self.newline() && self.tok.flags & ESCAPED == 0 {
 					self.bump(false);
-					return self.function(start, true, true, true, false);
+					return self.function(start, true, true, true);
 				}
 				self.back(t, prev, comments);
 			}
@@ -2207,7 +2188,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		is_async: bool,
 		generator: bool,
 		declaration: bool,
-		hanging: bool,
 		outer: Ctx,
 		old: (u32, u32, u32),
 	) -> NodeId {
@@ -2251,9 +2231,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		if self.error {
 			return node;
 		}
-		if declaration
-			&& !hanging && let Some(name) = id
-		{
+		if declaration && let Some(name) = id {
 			let binding = if matches!(self.ast.node(node).kind, NodeKind::FunctionDeclaration { .. }) {
 				self.function_binding()
 			} else {

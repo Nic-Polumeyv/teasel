@@ -316,7 +316,6 @@ UseDirective
 VariableDeclaration
 VariableDeclarator
 WhileStatement
-WithStatement
 YieldExpression
 ^
 ^=
@@ -587,7 +586,6 @@ value
 var
 views
 void
-with
 write
 writes_of
 writes_of_at

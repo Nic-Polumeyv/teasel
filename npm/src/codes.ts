@@ -45,7 +45,6 @@ export const CODES = [
 	['strict_binding', 'Binding or assigning to {} in strict mode'],
 	['strict_octal', 'Octal literal in strict mode'],
 	['strict_escape', 'Invalid escape sequence'],
-	['let_as_binding', 'let is disallowed as a lexically bound name'],
 	['redeclaration', 'Identifier \'{}\' has already been declared'],
 	['duplicate_label', 'Label \'{}\' is already declared'],
 	['duplicate_parameter', 'Argument name clash'],

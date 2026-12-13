@@ -756,10 +756,6 @@ crate::layout::kinds! {
 		},
 		EmptyStatement,
 		DebuggerStatement,
-		WithStatement {
-			object: NodeId,
-			body: NodeId,
-		},
 		ReturnStatement {
 			argument: Option<NodeId>,
 		},
