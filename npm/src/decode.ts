@@ -97,8 +97,6 @@ interface Compiled {
 	kind: number;
 	/** The first of Svelte's kinds: every kind from it on is one. */
 	markup: number;
-	identifier: number;
-	name: number;
 	/** An extras record with nothing set. */
 	blank: Uint32Array;
 	R: Records;
@@ -177,8 +175,6 @@ function compile(engine: Views): Compiled {
 		words: layout.node.size >> 2,
 		kind: layout.node.kind,
 		markup: tag('Fragment'),
-		identifier: tag('Identifier'),
-		name: operations(layout.recipes.kinds[tag('Identifier')]).find((op) => op.key === 'name')!.at,
 		blank,
 		R,
 		rows: undefined,
@@ -432,7 +428,7 @@ interface Spelling<E, St> {
 	at(table: E, index: E): E;
 	/** The node with an id, built into the node at hand. */
 	built(id: E): E;
-	items(start: E, len: E, params: boolean): E;
+	items(start: E, len: E): E;
 	/** The word of a list's item by its place: a node's id plus one, zero for none. */
 	item(start: E, place: number): E;
 	/** The source a slice of the tree's names, and where the slice starts or ends. */
@@ -476,14 +472,13 @@ export const holds_nodes = (op: Op) =>
 	op.op === 'item' ||
 	op.op === 'itemkey' ||
 	op.op === 'comments' ||
-	op.op === 'params' ||
 	op.op === 'othername' ||
 	(op.op === 'opt' && op.ty === '?node') ||
 	((op.op === 'maybe' || op.op === 'extra') && op.ty !== '?enum') ||
 	(op.op === 'object' && op.inner.some(holds_nodes));
 
 /** An operation every node of the kind has: its value. */
-function value<E, St>(B: Spelling<E, St>, op: Op, none: Missing, erase: boolean): E {
+function value<E, St>(B: Spelling<E, St>, op: Op, none: Missing): E {
 	switch (op.op) {
 		case 'node':
 			return child(B, B.word(op.at));
@@ -503,12 +498,12 @@ function value<E, St>(B: Spelling<E, St>, op: Op, none: Missing, erase: boolean)
 			if (op.ty === '?enum') return B.at(B.table(op.names), B.byte(op.at));
 			if (op.ty === '?node') return child(B, B.word(op.at), true);
 			const [tag, from] = tagged(none.list, op.at);
-			return B.pick(B.eq(B.word(tag), B.lit(none.list.missing)), B.empty(), B.items(B.word(from), B.word(from + 4), false));
+			return B.pick(B.eq(B.word(tag), B.lit(none.list.missing)), B.empty(), B.items(B.word(from), B.word(from + 4)));
 		}
 		case 'extra': {
 			const own = [B.word, B.byte];
 			[B.word, B.byte] = [B.extra, B.extrabyte];
-			const out = value(B, { ...op, op: 'maybe' }, none, erase);
+			const out = value(B, { ...op, op: 'maybe' }, none);
 			[B.word, B.byte] = own;
 			return out;
 		}
@@ -529,8 +524,7 @@ function value<E, St>(B: Spelling<E, St>, op: Op, none: Missing, erase: boolean)
 		case 'comments':
 			return B.comments();
 		case 'list':
-		case 'params':
-			return B.items(B.word(op.at), B.word(op.at + 4), op.op === 'params' && erase);
+			return B.items(B.word(op.at), B.word(op.at + 4));
 		case 'bool':
 			return B.eq(B.byte(op.at), B.lit(1));
 		case 'str':
@@ -564,7 +558,7 @@ function value<E, St>(B: Spelling<E, St>, op: Op, none: Missing, erase: boolean)
 		case 'emptylist':
 			return B.empty();
 		case 'object':
-			return B.object(op.inner.map((inner) => [inner.key, value(B, inner, none, erase)]));
+			return B.object(op.inner.map((inner) => [inner.key, value(B, inner, none)]));
 		case 'othername': {
 			const w = B.hold(B.word(op.at));
 			return B.othername(B.eq(w, B.word(op.at2)), B.dec(w));
@@ -579,7 +573,7 @@ function conditional<E, St>(B: Spelling<E, St>, op: Op, none: Missing, erase: bo
 	switch (op.op) {
 		case 'optlistkey': {
 			const [tag, from] = tagged(none.list, op.at);
-			return B.when(B.ne(B.word(tag), B.lit(none.list.missing)), () => [B.set(key, B.items(B.word(from), B.word(from + 4), false))]);
+			return B.when(B.ne(B.word(tag), B.lit(none.list.missing)), () => [B.set(key, B.items(B.word(from), B.word(from + 4)))]);
 		}
 		case 'optstrkey': {
 			const [tag, from] = tagged(none.str, op.at);
@@ -639,7 +633,7 @@ class Closures implements Spelling<Value, Stmt> {
 	table = (list: (string | true)[]): Value => () => list;
 	at = (table: Value, index: Value): Value => (S, V, b, n, L) => table(S, V, b, n, L)[index(S, V, b, n, L)];
 	built = (id: Value): Value => (S, V, b, n, L) => build(S, id(S, V, b, n, L), n);
-	items = (start: Value, len: Value, params_: boolean): Value => (S, V, b, n, L) => (params_ ? params : items)(S, start(S, V, b, n, L), len(S, V, b, n, L), n);
+	items = (start: Value, len: Value): Value => (S, V, b, n, L) => items(S, start(S, V, b, n, L), len(S, V, b, n, L), n);
 	item = (start: Value, place: number): Value => (S, V, b, n, L) => S.L[start(S, V, b, n, L) + place];
 	span = (id: Value): Value => (S, V, b, n, L) => {
 		const at = (id(S, V, b, n, L) - 1) * 2;
@@ -726,7 +720,7 @@ function program(ops: Op[], none: Missing, typescript: boolean): Program {
 		if (sometimes(op, typescript)) {
 			const set = conditional(B, op, none, true);
 			if (set !== undefined) body.push(set);
-		} else body.push(B.set(key_of(op), value(B, op, none, true)));
+		} else body.push(B.set(key_of(op), value(B, op, none)));
 	}
 	return (made[+typescript] = { slots: B.slots, lead: B.lead, body, size, extras: -1 });
 }
@@ -793,14 +787,6 @@ function items(S: State, start: number, len: number, parent: Decoded | undefined
 	return out;
 }
 
-// erasing drops TypeScript's `this` parameter
-function params(S: State, start: number, len: number, parent: Decoded | undefined) {
-	if (S.erase && len > 0 && S.L[start] !== 0) {
-		const first = (S.L[start] - 1) * S.C.words * 4 + S.C.kind;
-		if (S.N[first >> 2] === S.C.identifier && S.strings[S.N[(first + S.C.name) >> 2]] === 'this') return items(S, start + 1, len - 1, parent);
-	}
-	return items(S, start, len, parent);
-}
 
 const finite = (value: number) => (Number.isFinite(value) ? value : null);
 const bigint_value = (digits: string) => BigInt(digits.replaceAll('_', ''));
@@ -869,7 +855,7 @@ class Source implements Spelling<string, string> {
 	at = (table: string, index: string) => `${table}[${index}]`;
 	// a child's builder is looked up where the child is read: each site sees its own few kinds
 	built = (id: string, into = 'n') => `J[N[${id} * ${this.words} + ${this.kind >> 2}]](S, ${id}, ${into})`;
-	items = (start: string, len: string, params: boolean) => `${params ? 'params' : 'items'}(S, ${start}, ${len}, n)`;
+	items = (start: string, len: string) => `items(S, ${start}, ${len}, n)`;
 	item = (start: string, place: number) => `S.L[${start} + ${place}]`;
 	span = (id: string) => `S.source.slice(S.slices[(${id} - 1) * 2], S.slices[(${id} - 1) * 2 + 1])`;
 	edge = (id: string, end: boolean) => `S.slices[(${id} - 1) * 2${end ? ' + 1' : ''}]`;
@@ -946,7 +932,7 @@ function generate(C: Compiled, G: Language, config: number, ops: Op[], adds: Op[
 	const fill = (op: Op) => {
 		const lead = B.lead;
 		B.lead = tail;
-		const v = value(B, op, none, erase);
+		const v = value(B, op, none);
 		B.lead = lead;
 		tail.push(B.set(key_of(op), v));
 	};
@@ -958,7 +944,7 @@ function generate(C: Compiled, G: Language, config: number, ops: Op[], adds: Op[
 			if (holds_nodes(op)) {
 				props.push(`${JSON.stringify(key_of(op))}: undefined`);
 				fill(op);
-			} else props.push(`${JSON.stringify(key_of(op))}: ${value(B, op, none, erase)}`);
+			} else props.push(`${JSON.stringify(key_of(op))}: ${value(B, op, none)}`);
 		}
 		[B.word, B.byte] = own;
 	}
@@ -971,7 +957,7 @@ function generate(C: Compiled, G: Language, config: number, ops: Op[], adds: Op[
 		} else if (holds_nodes(ops[at])) {
 			props.push(`${JSON.stringify(key_of(ops[at]))}: undefined`);
 			fill(ops[at]);
-		} else props.push(`${JSON.stringify(key_of(ops[at]))}: ${value(B, ops[at], none, erase)}`);
+		} else props.push(`${JSON.stringify(key_of(ops[at]))}: ${value(B, ops[at], none)}`);
 	}
 	for (; at < ops.length; at++) {
 		const op = ops[at];
@@ -1003,7 +989,7 @@ function generate(C: Compiled, G: Language, config: number, ops: Op[], adds: Op[
 	if (facts) after.push(LATE);
 	const lead = B.lead;
 	const body = `const N = S.N, J = S.J, b = id * ${C.words}; ${lead.length !== 0 && lead[lead.length - 1].includes('return J[') ? lead.join(' ') : `if (${rare.join(' || ')}) return slow(S, id, parent); ${before.join(' ')} const p = id * S.ps + S.po; ${lead.join(' ')} const n = { ${props.join(', ')} }; ${slots.join(' ')} ${tail.join(' ')} ${after.join(' ')} return n;`}`;
-	return new Function('K', 'slow', 'items', 'params', 'strs', 'comments', 'finite', 'bigint', 'bigint_value', 'regexp', 'late', 'PARENT', 'SCOPE', 'REFERENCE', `return (S, id, parent) => { ${body} };`)(B.constants, slow, items, params, strs, comments, finite, bigint, bigint_value, regexp, late, PARENT, SCOPE, REFERENCE);
+	return new Function('K', 'slow', 'items', 'strs', 'comments', 'finite', 'bigint', 'bigint_value', 'regexp', 'late', 'PARENT', 'SCOPE', 'REFERENCE', `return (S, id, parent) => { ${body} };`)(B.constants, slow, items, strs, comments, finite, bigint, bigint_value, regexp, late, PARENT, SCOPE, REFERENCE);
 }
 
 function strs(S: State, start: number, len: number): string[] {
@@ -1054,11 +1040,11 @@ function row(C: Compiled, name: Table, ops: Op[], linked: Linked): Row {
 	const none = C.layout.none;
 	const props = ops.map((op) => {
 		const key = JSON.stringify(op.key), into = linked.into[op.key];
-		if (into === undefined) return `${key}: ${value(B, op, none, false)}`;
+		if (into === undefined) return `${key}: ${value(B, op, none)}`;
 		const t = into === name ? 'T' : `S.${into}`;
 		if (op.op === 'pair') return `${key}: ${t}.slice(${B.word(op.at)}, ${B.word(op.at + 4)})`;
 		if (op.op === 'int') return `${key}: ${t}[${B.word(op.at)}]`;
-		const v = B.hold(value(B, op, none, false));
+		const v = B.hold(value(B, op, none));
 		return `${key}: ${v} === null ? null : ${t}[${v}]`;
 	});
 	for (const key in linked.held) props.push(`${JSON.stringify(key)}: ${JSON.stringify(linked.held[key])}`);

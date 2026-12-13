@@ -1,0 +1,11 @@
+{
+	"node": null,
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"Setter cannot use rest params"
+		],
+		"pos": 18,
+		"end": 18
+	}
+}

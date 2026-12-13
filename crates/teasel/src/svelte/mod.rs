@@ -34,8 +34,8 @@ pub(crate) fn parse_component(src: &str, options: Options, reused: Option<Box<As
 /// The whole source as a CSS stylesheet; see `Walker::stylesheet`.
 // out of line as `parse_component` is
 #[inline(never)]
-pub(crate) fn parse_stylesheet(src: &str, options: Options, reused: Option<Box<Ast>>) -> (Box<Ast>, Result<NodeId>) {
-	let mut walker = Walker::new(src, src.len() as u32, options, reused);
+pub(crate) fn parse_stylesheet(src: &str, reused: Option<Box<Ast>>) -> (Box<Ast>, Result<NodeId>) {
+	let mut walker = Walker::new(src, src.len() as u32, Options::default(), reused);
 	let root = walker.stylesheet();
 	(walker.ast.take().unwrap(), root)
 }

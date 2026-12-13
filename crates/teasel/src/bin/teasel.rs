@@ -44,7 +44,7 @@ fn batch() -> io::Result<()> {
 			));
 		}
 		let source = String::from_utf8_lossy(&bytes);
-		out.write_all(estree::parse(&source, entry, 0, Options(flags)).as_bytes())?;
+		out.write_all(estree::parse(&source, entry, Options(flags)).as_bytes())?;
 		out.write_all(b"\n")?;
 		out.flush()?;
 	}
@@ -91,6 +91,6 @@ fn main() -> ExitCode {
 			return ExitCode::FAILURE;
 		}
 	};
-	println!("{}", estree::parse(&source, entry, 0, Options(flags)));
+	println!("{}", estree::parse(&source, entry, Options(flags)));
 	ExitCode::SUCCESS
 }

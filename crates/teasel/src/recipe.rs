@@ -28,8 +28,6 @@ pub enum Op {
 	List(&'static str, Slot),
 	/// Left out when missing.
 	OptListKey(&'static str, Slot),
-	/// A parameter list: erasing drops a leading `this`.
-	Params(&'static str, Slot),
 	Bool(&'static str, Slot),
 	/// An interned string.
 	Str(&'static str, Slot),
@@ -135,7 +133,6 @@ impl Op {
 			Extra(k, ExtraSlot(f)) => ("extra", k, Some(f), Rest::Nothing),
 			List(k, f) => ("list", k, Some(f), Rest::Nothing),
 			OptListKey(k, f) => ("optlistkey", k, Some(f), Rest::Nothing),
-			Params(k, f) => ("params", k, Some(f), Rest::Nothing),
 			Bool(k, f) => ("bool", k, Some(f), Rest::Nothing),
 			Str(k, f) => ("str", k, Some(f), Rest::Nothing),
 			OptStrKey(k, f) => ("optstrkey", k, Some(f), Rest::Nothing),
@@ -218,7 +215,7 @@ const fn fits(ops: &'static [Op]) -> &'static [Op] {
 			OtherName(_, slot, binding) => matches!((slot.ty, binding.ty), (Ty::Node, Ty::Node)),
 			Opt(_, slot) => matches!(slot.ty, Ty::OptNode | Ty::OptStr | Ty::OptU32 | Ty::OptSlice),
 			Maybe(_, slot) | Extra(_, ExtraSlot(slot)) => matches!(slot.ty, Ty::OptNode | Ty::OptList | Ty::OptEnum(_)),
-			List(_, slot) | Params(_, slot) | Item(_, slot, _) | ItemKey(_, slot, _) => matches!(slot.ty, Ty::List),
+			List(_, slot) | Item(_, slot, _) | ItemKey(_, slot, _) => matches!(slot.ty, Ty::List),
 			Slice(_, slot) | Edge(_, slot, _) => matches!(slot.ty, Ty::Slice),
 			SliceKey(_, slot) => matches!(slot.ty, Ty::OptSlice),
 			OptListKey(_, slot) => matches!(slot.ty, Ty::OptList),
@@ -302,9 +299,9 @@ pub static KINDS: ByKind = {
 		ChainExpression: &[Type("ChainExpression"), Node("expression", at!(expression))],
 		NewExpression: &[Type("NewExpression"), Node("callee", at!(callee)), List("arguments", at!(arguments))],
 		SequenceExpression: &[Type("SequenceExpression"), List("expressions", at!(expressions))],
-		ArrowFunctionExpression: &[Type("ArrowFunctionExpression"), Null("id"), Bool("expression", at!(expression)), ConstBool("generator", false), Bool("async", at!(is_async)), Params("params", at!(params)), Node("body", at!(body))],
-		FunctionExpression: &[Type("FunctionExpression"), Opt("id", at!(function.id)), ConstBool("expression", false), Bool("generator", at!(function.generator)), Bool("async", at!(function.is_async)), Params("params", at!(function.params)), Node("body", at!(function.body))],
-		FunctionDeclaration: &[Type("FunctionDeclaration"), Opt("id", at!(function.id)), ConstBool("expression", false), Bool("generator", at!(function.generator)), Bool("async", at!(function.is_async)), Params("params", at!(function.params)), Node("body", at!(function.body))],
+		ArrowFunctionExpression: &[Type("ArrowFunctionExpression"), Null("id"), Bool("expression", at!(expression)), ConstBool("generator", false), Bool("async", at!(is_async)), List("params", at!(params)), Node("body", at!(body))],
+		FunctionExpression: &[Type("FunctionExpression"), Opt("id", at!(function.id)), ConstBool("expression", false), Bool("generator", at!(function.generator)), Bool("async", at!(function.is_async)), List("params", at!(function.params)), Node("body", at!(function.body))],
+		FunctionDeclaration: &[Type("FunctionDeclaration"), Opt("id", at!(function.id)), ConstBool("expression", false), Bool("generator", at!(function.generator)), Bool("async", at!(function.is_async)), List("params", at!(function.params)), Node("body", at!(function.body))],
 		ClassExpression: &[Type("ClassExpression"), Opt("id", at!(class.id)), Opt("superClass", at!(class.super_class)), Node("body", at!(class.body))],
 		ClassDeclaration: &[Type("ClassDeclaration"), Opt("id", at!(class.id)), Opt("superClass", at!(class.super_class)), Node("body", at!(class.body))],
 		ClassBody: &[Type("ClassBody"), List("body", at!(body))],

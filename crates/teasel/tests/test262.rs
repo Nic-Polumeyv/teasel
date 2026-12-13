@@ -97,7 +97,7 @@ fn pinned_answers() {
 			if !scripts.contains(&path) {
 				lines.push(format!(
 					"{path} {:016x}",
-					hash(&parse(&source, Entry::Program, 0, Options(0)))
+					hash(&parse(&source, Entry::Program, Options(0)))
 				));
 			}
 		}

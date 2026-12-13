@@ -18,14 +18,10 @@ use crate::scopes::Role;
 // a level (x86_64 release), 6.1 MB of the 8 MB a main thread has on Linux and macOS
 const MAX_WALK: u32 = 10_240;
 
-/// One entry at a byte offset, as JSON.
-pub fn parse(source: &str, entry: Entry, offset: u32, options: Options) -> String {
-	assert!(
-		source.is_char_boundary(offset as usize),
-		"offset {offset} is not a character boundary"
-	);
+/// The whole source as `entry` reads it, as JSON.
+pub fn parse(source: &str, entry: Entry, options: Options) -> String {
 	let positions = Positions::new(source);
-	engine::read(source, options, entry, offset, |ast, parsed, options, _| {
+	engine::read(source, options, entry, |ast, parsed, options, _| {
 		Writer::new(ast, source, &positions, options).answer(entry, parsed)
 	})
 }
@@ -68,17 +64,12 @@ impl<'a> Writer<'a> {
 		}
 	}
 
-	/// An answer as JSON: the roots as `node`, one node or the patterns of a parameter list, then
-	/// what the options add; a parse that failed has `node` null and its `error`.
+	/// An answer as JSON: the root as `node`, then what the options add; a parse that failed has `node` null and its `error`.
 	pub(crate) fn answer(mut self, entry: Entry, parsed: Result<List, SyntaxError>) -> String {
 		self.markup = matches!(entry, Entry::Svelte | Entry::StyleSheet);
 		self.json.object();
 		let written = parsed.and_then(|roots| {
-			if entry == Entry::Params {
-				self.list("node", roots);
-			} else {
-				self.field("node", self.ast.list(roots)[0].unwrap());
-			}
+			self.field("node", self.ast.list(roots)[0].unwrap());
 			match self.deep.take() {
 				Some(deep) if !self.options.has(Options::ERROR_RECOVERY) => {
 					self.json = Json::default();
@@ -361,22 +352,6 @@ impl<'a> Writer<'a> {
 		self.json.end();
 	}
 
-	/// A parameter list; erasing drops TypeScript's `this` parameter.
-	pub(crate) fn params(&mut self, key: &'static str, list: List) {
-		if self.options.has(Options::ERASE)
-			&& let Some(&Some(first)) = self.ast.list(list).first()
-			&& let NodeKind::Identifier { name } = self.kind(first)
-			&& self.ast.str(name) == "this"
-		{
-			let rest = List {
-				start: list.start + 1,
-				len: list.len - 1,
-			};
-			return self.list(key, rest);
-		}
-		self.list(key, list)
-	}
-
 	pub(crate) fn bool(&mut self, key: &'static str, value: bool) {
 		self.key(key);
 		self.json.bool(value);
@@ -534,7 +509,6 @@ impl<'a> Writer<'a> {
 						self.list(key, list);
 					}
 				}
-				Op::Params(key, slot) => self.params(key, get(base, slot)),
 				Op::Bool(key, slot) => self.bool(key, get(base, slot)),
 				Op::Str(key, slot) => self.interned(key, get(base, slot)),
 				Op::OptStrKey(key, slot) => {

@@ -341,7 +341,7 @@ const fn ty(ty: Ty) -> &'static str {
 /// at `words`.
 pub fn parse(source: &str, options: Options, entry: Entry) {
 	let positions = Positions::new(source);
-	read(source, options, entry, 0, |ast, parsed, options, words| {
+	read(source, options, entry, |ast, parsed, options, words| {
 		let failed = parsed.is_err();
 		prepare(ast, &positions, options, failed);
 		// the roots by number, the options the answer was read with, each view's length, where the
@@ -431,7 +431,6 @@ pub(crate) fn read<R>(
 	source: &str,
 	options: Options,
 	entry: Entry,
-	offset: u32,
 	finish: impl FnOnce(&mut Ast, Result<List, SyntaxError>, Options, &mut Words) -> R,
 ) -> R {
 	let typescript = options.has(Options::TYPESCRIPT) || entry == Entry::Svelte && svelte::typescript(source);
@@ -448,7 +447,7 @@ pub(crate) fn read<R>(
 			ast.clear();
 			ast
 		});
-		let (mut ast, parsed) = parse_at(source, offset, entry, options, "", reused);
+		let (mut ast, parsed) = parse_at(source, 0, entry, options, "", reused);
 		let mut parsed = match parsed {
 			Ok((roots, _)) => Ok(roots),
 			Err(error) => Err(*error),
@@ -456,8 +455,8 @@ pub(crate) fn read<R>(
 		if let Ok(roots) = parsed
 			&& entry != Entry::StyleSheet
 		{
-			attach(&mut ast, source, roots, offset);
-			scopes::analyze(&mut ast, entry, roots);
+			attach(&mut ast, source, roots);
+			scopes::analyze(&mut ast, roots);
 			if let Some(error) = ast.scopes.as_mut().unwrap().error.take()
 				&& !options.has(Options::ERROR_RECOVERY)
 			{

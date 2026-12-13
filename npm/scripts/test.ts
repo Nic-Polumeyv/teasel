@@ -24,8 +24,7 @@ const js: (text: string) => Any = m.parseModule;
 // what the package asks of the engine for no one: a module in TypeScript, erased or recovered, by the engine's word
 const { decode, WORD } = await import('../src/decode.ts');
 const { engine } = await import('#engine');
-const JAVASCRIPT = 0, CSS = 1;
-const raw = (text: string, word: number, language = JAVASCRIPT): Any => decode(engine.parse(text, word, language), text, engine);
+const raw = (text: string, word: number): Any => decode(engine.parse(text, word, 0), text, engine);
 // a parse that could not answer returned its error, which is what `says`
 const refused = (answer: Any, says: object | ((error: Any) => boolean)) => {
 	assert.deepEqual([Object.keys(answer), Object.keys(answer.error)], [['node', 'error'], ['code', 'args', 'pos', 'end']]);
@@ -269,8 +268,6 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 	assert.deepEqual(sheet.node.children.map((rule: Any) => rule.type), ['Rule']);
 	assert.deepEqual(JSON.parse(JSON.stringify(sheet.node.comments)), [{ type: 'CSSComment', value: ' top ', start: 0, end: 9 }]);
 	refused(css('div { color: }'), (e: Any) => e.code === 'css_empty_declaration' && e.pos === 6 && e.end === 12);
-	const half = raw('a { b: c } div { color: } p { q: r }', WORD.errorRecovery, CSS);
-	assert.deepEqual(half.node.children.map((rule: Any) => rule.end), [10]);
 	assert.equal(program('"﻿a"; "bc"; zz').body[2].expression.name, 'zz');
 	assert.throws(() => read(42 as Any), TypeError);
 	const twice = 'let a = 1; f(a)';
