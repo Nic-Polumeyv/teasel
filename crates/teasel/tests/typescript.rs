@@ -34,10 +34,6 @@ const CHECKER: &[(&str, &str)] = &[
 	("1166", "computed property names of literal type: a type"),
 	("1169", "computed property names of literal type: a type"),
 	("1170", "computed property names of literal type: a type"),
-	(
-		"1189",
-		"an initializer in a for-in head: Annex B allows it in sloppy code",
-	),
 	("1202", "import assignments under an ES module target: an option"),
 	("1203", "export assignments under an ES module target: an option"),
 	(
@@ -59,7 +55,6 @@ const CHECKER: &[(&str, &str)] = &[
 	("1288", "verbatimModuleSyntax: an option"),
 	("1319", "a default export under a module kind: an option"),
 	("1337", "index signature parameter types"),
-	("1489", "a decimal with leading zeros: Annex B allows it in sloppy code"),
 	("1344", "a label on a var statement: ECMAScript allows it"),
 ];
 

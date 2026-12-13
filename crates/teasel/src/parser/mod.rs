@@ -71,8 +71,8 @@ pub enum Entry {
 
 /// Parses one `entry` starting at `start` of a source, with positions of the whole: a program, a
 /// stylesheet, or what a host embedding JavaScript in a larger syntax reads at a point of it. A
-/// program reads to the end, where a hashbang or an HTML comment at `start` is what it would be in
-/// the middle of a file; anything else stops where its grammar ends, or at one of `stop`, the
+/// program reads to the end, where a hashbang at `start` is what it would be in the middle of a
+/// file; anything else stops where its grammar ends, or at one of `stop`, the
 /// host's own tokens separated by spaces, read outside every bracket the parse opened where the
 /// expression could end (TypeScript may read one as its own, see `Parser::reads_stop`). Returns
 /// the tree, its roots (one node, or the patterns of a parameter list) and the offset after
