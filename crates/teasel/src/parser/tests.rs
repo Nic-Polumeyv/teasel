@@ -448,8 +448,8 @@ impl Api {
 	}
 
 	/// Parses under recovery and checks what the recovered tree promises: it never fails, its
-	/// roots end within what was consumed, a parent contains its children and a placeholder has
-	/// no width.
+	/// roots end within what was consumed, a parent contains its children and a placeholder
+	/// under a root has no width.
 	fn recovered(&self, src: &str, offset: u32, entry: Entry, options: Options, stop: &str) -> (Ast, Vec<NodeId>, u32) {
 		let recovering = options.with(Options::ERROR_RECOVERY);
 		let (ast, roots, end) = self
@@ -475,6 +475,7 @@ impl Api {
 			);
 			if let NodeKind::Identifier { name } = node.kind
 				&& ast.str(name).is_empty()
+				&& !roots.contains(&id)
 			{
 				assert_eq!(node.start, node.end, "{src:?}: a placeholder with width");
 			}

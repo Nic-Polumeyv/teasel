@@ -286,12 +286,8 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 					Ok(List::EMPTY)
 				} else {
 					let name = self.ast.strings.intern("");
-					let (start, end) = if self.walker {
-						(first, self.consumed_end().max(first))
-					} else {
-						(at, at)
-					};
-					let placeholder = self.ast.add(NodeKind::Identifier { name }, start, end);
+					let end = self.consumed_end().max(first);
+					let placeholder = self.ast.add(NodeKind::Identifier { name }, first, end);
 					Ok(self.ast.add_list(&[Some(placeholder)]))
 				}
 			}
