@@ -215,24 +215,16 @@ fn type_parameters_entry() {
 
 #[test]
 fn failed_attempts_leave_nothing() {
-	let options = Options(Options::MODULE | Options::PARENTHESIZED);
+	let options = Options(Options::MODULE);
 	// every `<` tries type arguments over the rest of the list
 	let list = (0..300).map(|i| format!("a{i} < b{i}")).collect::<Vec<_>>().join(", ");
 	let (ast, _, _) = at(Entry::Expression, &format!("[{list}]"), 0, options, "").unwrap();
 	assert!(ast.nodes.len() < 4 * 300 + 8, "{} nodes", ast.nodes.len());
 	assert!(ast.extras.is_empty());
 	// a generic arrow is tried first: the parens it saw go with it
-	let (ast, root, _) = at(Entry::Expression, "<T>(a)", 0, options, "").unwrap();
-	let NodeKind::TypeAssertion { expression, .. } = ast.node(root).kind else {
-		panic!()
-	};
-	assert!(ast.is_parenthesized(expression));
-	assert_eq!(
-		(0..ast.nodes.len() as u32)
-			.filter(|&i| ast.is_parenthesized(NodeId::at(i)))
-			.count(),
-		1
-	);
+	let json = crate::estree::parse("<script lang=\"ts\"><T>(a);</script>", Entry::Svelte, 0, options);
+	assert!(json.contains(r#""type":"Identifier","start":22,"end":23,"reference":0,"parenthesized":true"#), "{json}");
+	assert_eq!(json.matches("\"parenthesized\":true").count(), 1, "{json}");
 }
 
 #[test]

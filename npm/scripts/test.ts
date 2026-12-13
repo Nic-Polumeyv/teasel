@@ -103,13 +103,14 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 	assert.equal(snippet(`${TS}{#snippet foo<T = '>'>()}{/snippet}`).typeParams, "T = '>'");
 	refused(read('{#snippet foo<T>()}{/snippet}'), (e: Any) => e.code === 'js_parse_error' && e.args[0] === 'TypeScript syntax in JavaScript');
 	assert.equal(snippet('{#snippet s(a, b = 1)}{/snippet}').parameters.length, 2);
-	const marked = { parenthesized: true };
-	const tag = (source: string, options?: Options): Any => read(source, options).node.fragment.nodes[0].expression;
-	assert.equal(tag('{(a, b)}', marked).parenthesized, true);
-	assert.equal(tag('{((a))}', marked).parenthesized, true);
-	assert.equal(tag('{f((a))}', marked).arguments[0].parenthesized, true);
-	assert.equal('parenthesized' in tag('{(a) => a}', marked), false);
-	assert.equal('parenthesized' in tag('{(a, b)}'), false);
+	// a component marks what is written in parentheses, its scripts' too; a module does not
+	const tag = (source: string): Any => read(source).node.fragment.nodes[0].expression;
+	assert.equal(tag('{(a, b)}').parenthesized, true);
+	assert.equal(tag('{((a))}').parenthesized, true);
+	assert.equal(tag('{f((a))}').arguments[0].parenthesized, true);
+	assert.equal('parenthesized' in tag('{(a) => a}'), false);
+	assert.equal(read('<script>(a, b)</script>').node.instance.content.body[0].expression.parenthesized, true);
+	assert.equal('parenthesized' in program('(a, b)').body[0].expression, false);
 
 	refused(parse('x = ;'), (e: Any) => e.code === 'js_parse_error' && e.pos === 4 && e.end === 4 && e.args.length === 1);
 	refused(parse('x = '), (e: Any) => e.code === 'js_parse_error' && e.args[0] === 'Unexpected token' && e.pos === 4 && e.end === 4);
@@ -123,7 +124,8 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 	// a text is always a module, and the engine's other dials are not the package's to offer
 	assert.throws(() => parse('x', { sourceType: 'module' } as Any), TypeError);
 	assert.throws(() => read('x', { sourceType: 'module' } as Any), TypeError);
-	assert.throws(() => css('a {}', { parenthesized: true } as Any), TypeError);
+	assert.throws(() => css('a {}', { typescript: true } as Any), TypeError);
+	assert.throws(() => read('x', { parenthesized: true } as Any), TypeError);
 	const ts = { typescript: true };
 	assert.doesNotThrow(() => parse('class C { @dec #x = 1; @dec declare y: number; m(@dec p) {} }', ts));
 	assert.doesNotThrow(() => parse('const D = @dec class { @dec #x = 1 }', ts));
@@ -732,5 +734,5 @@ function types(text: string) {
 	// @ts-expect-error a component is always a module
 	m.parse(text, { sourceType: 'module' });
 	// @ts-expect-error a stylesheet takes no option of a component's
-	m.parseCss(text, { parenthesized: true });
+	m.parseCss(text, { typescript: true });
 }

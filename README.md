@@ -68,11 +68,12 @@ Each of the three returns an object, the answer. Its `node` is the tree, or `nul
 - `comments`: every comment in source order. The same objects go in `leadingComments`, `trailingComments` and `innerComments` on the nodes.
 - `scopes`, `bindings` and `references`, and for a component `roots`. See Scopes.
 
+A component's nodes written in parentheses have `parenthesized: true`; a module's do not.
+
 A stylesheet's answer has its `node` alone. The options:
 
 - `errorRecovery`: a tree where a parse would fail. See below.
 - `typescript: true` reads TypeScript, in the TS-ESTree shape. `typescript: 'erase'` reads it and removes the types in the same pass, and adds `typescript`, the list of what could not be removed because it does something at runtime: enums, namespaces with values, parameter properties, `export =`, `import =`, decorators and accessor fields.
-- `parenthesized` puts `parenthesized: true` on every node written in parentheses.
 
 `parseCss` takes `errorRecovery` alone. An unknown option, or a value an option does not take, throws a `TypeError`.
 

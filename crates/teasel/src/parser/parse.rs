@@ -158,8 +158,8 @@ pub(crate) struct Parser<'a, const TS: bool> {
 	/// The parameters about to be read are a class method's: they may be parameter properties.
 	pub(super) modifiers_ok: bool,
 	pub(super) options: crate::parser::Options,
-	/// The Svelte walker asks: the markup may declare what a script exports, and a placeholder
-	/// under recovery spans what was read.
+	/// The Svelte walker asks: the markup may declare what a script exports, a placeholder under
+	/// recovery spans what was read, and a node written in parentheses is marked.
 	pub(super) walker: bool,
 	/// Reading goes on past an error.
 	pub(super) recover: bool,
@@ -1532,7 +1532,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		} else {
 			self.scratch.items.pop().unwrap().unwrap()
 		};
-		if self.options.has(crate::parser::Options::PARENTHESIZED) {
+		if self.walker {
 			self.ast.set_parenthesized(value);
 		}
 		value
@@ -1606,7 +1606,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		// under recovery an empty identifier stands in the parentheses
 		let name = self.ast.strings.intern("");
 		let value = self.ast.add(NodeKind::Identifier { name }, close.start, close.start);
-		if self.options.has(crate::parser::Options::PARENTHESIZED) {
+		if self.walker {
 			self.ast.set_parenthesized(value);
 		}
 		value
@@ -1662,7 +1662,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				} else {
 					self.scratch.items.pop().unwrap().unwrap()
 				};
-				if self.options.has(crate::parser::Options::PARENTHESIZED) {
+				if self.walker {
 					self.ast.set_parenthesized(value);
 				}
 				return Some(value);
@@ -1745,7 +1745,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		let inner = (self.yield_pos, self.await_pos);
 		self.yield_pos = if outer.0 != 0 { outer.0 } else { inner.0 };
 		self.await_pos = if outer.1 != 0 { outer.1 } else { inner.1 };
-		if self.options.has(crate::parser::Options::PARENTHESIZED) {
+		if self.walker {
 			self.ast.set_parenthesized(item);
 		}
 		Some(item)

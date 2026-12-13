@@ -96,7 +96,7 @@ fn svelte_tests() {
 		eprintln!("skipped: no tests/svelte");
 		return;
 	}
-	let sets = [0, Options::ERROR_RECOVERY, Options::ERASE, Options::PARENTHESIZED];
+	let sets = [0, Options::ERROR_RECOVERY, Options::ERASE];
 	let mut list = Vec::new();
 	files(&root, &root, &mut list);
 	let mut lines = Vec::new();

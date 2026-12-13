@@ -1,6 +1,6 @@
 //! The command line: one file, or a batch of jobs, answered as JSON.
 //!
-//! `teasel [--module] [--typescript] [--parenthesized] [--erase]
+//! `teasel [--module] [--typescript] [--erase]
 //! [--recover] [--stylesheet|--svelte] FILE` prints the answer as JSON: the node as `node`, then
 //! what the options add; a parse that fails has `node` null and its `error`, as the package
 //! answers it. The file is JavaScript, or a stylesheet or a Svelte component.
@@ -68,7 +68,6 @@ fn main() -> ExitCode {
 		match arg.as_str() {
 			"--module" => flags |= Options::MODULE,
 			"--typescript" => flags |= Options::TYPESCRIPT,
-			"--parenthesized" => flags |= Options::PARENTHESIZED,
 			"--erase" => flags |= Options::ERASE,
 			"--recover" => flags |= Options::ERROR_RECOVERY,
 			"--stylesheet" => entry = Entry::StyleSheet,
@@ -82,7 +81,7 @@ fn main() -> ExitCode {
 	}
 	let Some(file) = file else {
 		eprintln!(
-			"usage: teasel [--module] [--typescript] [--parenthesized] [--erase] [--recover] [--stylesheet|--svelte] FILE"
+			"usage: teasel [--module] [--typescript] [--erase] [--recover] [--stylesheet|--svelte] FILE"
 		);
 		return ExitCode::FAILURE;
 	};

@@ -1096,18 +1096,18 @@ fn sample(mut work: impl FnMut()) -> (Vec<Vec<usize>>, usize) {
 }
 
 #[test]
-fn parenthesized_fact() {
-	let options = Options(Options::PARENTHESIZED);
-	let marked = |src: &str| {
-		let (ast, id, _) = at(Entry::Expression, src, 0, options, "").unwrap();
-		ast.is_parenthesized(id)
+fn a_component_marks_what_is_written_in_parentheses() {
+	let marks = |entry, src: &str| {
+		let json = crate::estree::parse(src, entry, 0, Options(Options::MODULE));
+		assert!(!json.starts_with("{\"node\":null"), "{json}");
+		json.matches("\"parenthesized\":true").count()
 	};
-	assert!(marked("(a, b)"));
-	assert!(marked("((a))"));
-	assert!(!marked("a, b"));
-	assert!(!marked("(a) => a"));
-	let (ast, _, _) = at(Entry::Expression, "(a, b)", 0, Options::default(), "").unwrap();
-	assert!((0..ast.nodes.len() as u32).all(|i| !ast.is_parenthesized(NodeId::at(i))));
+	assert_eq!(marks(Entry::Svelte, "{(a, b)}"), 1);
+	assert_eq!(marks(Entry::Svelte, "{((a))}"), 1);
+	assert_eq!(marks(Entry::Svelte, "{(a) => a}{a + b}"), 0);
+	assert_eq!(marks(Entry::Svelte, "<script>(a).b; (x, y); c; ((d));</script>"), 3);
+	assert_eq!(marks(Entry::Svelte, "<script>(a, b) => a; (c);</script>"), 1);
+	assert_eq!(marks(Entry::Program, "(a).b; (x, y); c; ((d));"), 0);
 }
 
 #[test]
@@ -1224,11 +1224,3 @@ fn an_offset_inside_a_character_is_refused() {
 	crate::estree::parse("é", Entry::Program, 1, crate::Options(crate::Options::MODULE));
 }
 
-#[test]
-fn parenthesized_bits() {
-	let options = crate::Options(crate::Options::MODULE | crate::Options::PARENTHESIZED);
-	let json = crate::estree::parse("(a).b; (x, y); c; ((d));", Entry::Program, 0, options);
-	assert_eq!(json.matches("\"parenthesized\":true").count(), 3, "{json}");
-	let json = crate::estree::parse("(a, b) => a; (c);", Entry::Program, 0, options);
-	assert_eq!(json.matches("\"parenthesized\":true").count(), 1, "{json}");
-}

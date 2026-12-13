@@ -275,7 +275,7 @@ pub struct Ast {
 	pub spare: crate::parser::entry::Spare,
 	/// The scope analysis, when `scopes::analyze` ran.
 	pub scopes: Option<crate::scopes::Scopes>,
-	/// Whether a node was written in parentheses, when `Options::parenthesized` asks.
+	/// Whether a node was written in parentheses, which a component's parse marks.
 	pub parenthesized: NodeSet,
 	/// The keys TypeScript adds to a node, by the node; empty in a JavaScript tree.
 	pub extras: Slots<Extras>,

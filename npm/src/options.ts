@@ -12,8 +12,6 @@ export interface Flags {
 	 * value name goes with the names; one written empty stays.
 	 */
 	typescript?: boolean | 'erase';
-	/** Mark a node the source wraps in parens with `parenthesized: true`, absent otherwise. */
-	parenthesized?: boolean;
 	/**
 	 * Read on past syntax errors instead of failing at the first: a missing
 	 * operand, name or pattern is an `Identifier` named `''` of no width where it was expected,
@@ -25,7 +23,7 @@ export interface Flags {
 }
 
 /** What `parse` and `parseModule` take. */
-export type Options = Pick<Flags, 'typescript' | 'parenthesized' | 'errorRecovery'>;
+export type Options = Pick<Flags, 'typescript' | 'errorRecovery'>;
 /** What `parseCss` takes. */
 export type CssOptions = Pick<Flags, 'errorRecovery'>;
 
@@ -33,7 +31,6 @@ export type CssOptions = Pick<Flags, 'errorRecovery'>;
 const ACCEPTED: { [K in keyof Flags]-?: readonly NonNullable<Flags[K]>[] } = {
 	sourceType: ['script', 'module'],
 	typescript: [false, true, 'erase'],
-	parenthesized: [false, true],
 	errorRecovery: [false, true],
 };
 /** Each option's slot in the engine's word: two bits holding the index of its value. */
@@ -41,7 +38,7 @@ export const SLOT = Object.fromEntries(Object.keys(ACCEPTED).map((key, slot) => 
 const known = (key: string): key is keyof Flags => Object.hasOwn(ACCEPTED, key);
 /** The word of JavaScript read as a module, which `parseModule` always asks for; a component's scripts are modules to the engine. */
 export const MODULE = 1 << (2 * SLOT.sourceType);
-export const OFFERED: readonly (keyof Flags)[] = ['typescript', 'parenthesized', 'errorRecovery'];
+export const OFFERED: readonly (keyof Flags)[] = ['typescript', 'errorRecovery'];
 export const OFFERED_CSS: readonly (keyof Flags)[] = ['errorRecovery'];
 
 /** The options that are on, as the word the engine takes; of `offered` alone, when a function of the package asks. */

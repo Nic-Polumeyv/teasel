@@ -154,15 +154,14 @@ for (const file of files) {
 		const typescript = /lang=["']?ts/.test(text);
 		component(file, text, {});
 		component(file, text, { typescript: typescript ? 'erase' : false });
-		component(file, text, { typescript, errorRecovery: true, parenthesized: true });
-		component(file, text, { typescript: typescript ? 'erase' : false, parenthesized: true });
+		component(file, text, { typescript, errorRecovery: true });
 	}
 	const sources: [string, boolean][] = svelte ? [...text.matchAll(script_re)].map((m) => [m[2], /lang=["']?ts/.test(m[1] ?? '')]) : [[text, file.endsWith('.ts')]];
 	for (const [source, typescript] of sources) {
 		const runs: Options[] = [
 			{ sourceType: 'module', typescript },
 			{ sourceType: 'module', typescript: typescript ? 'erase' : false },
-			{ typescript, parenthesized: true },
+			{ typescript },
 		];
 		for (const options of runs) json(file, source, options, JS);
 	}

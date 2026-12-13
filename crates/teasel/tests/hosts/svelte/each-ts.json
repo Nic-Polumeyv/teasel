@@ -685,6 +685,7 @@
 								"type": "TSAsExpression",
 								"start": 346,
 								"end": 355,
+								"parenthesized": true,
 								"expression": {
 									"type": "Identifier",
 									"start": 346,
