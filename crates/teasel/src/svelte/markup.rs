@@ -9,7 +9,7 @@ use crate::error::{Code, SyntaxError};
 use crate::interner::StrId;
 use crate::parser::scan::{find_pair, is_space};
 use crate::parser::unicode::{is_id_continue, is_id_start};
-use crate::parser::{Entry as JsEntry, Result};
+use crate::parser::Result;
 
 /// Whether the browser closes `current` when `next` opens inside it.
 pub(crate) fn closes(current: &str, next: &str) -> bool {
@@ -473,7 +473,7 @@ impl<'a> Walker<'a> {
 		};
 		self.at += len as u32;
 		let end = self.at;
-		self.ast().comments.push(crate::ast::Comment { kind, start, end });
+		self.reader.comments().push(crate::ast::Comment { kind, start, end });
 		true
 	}
 
@@ -693,7 +693,7 @@ impl<'a> Walker<'a> {
 			return Ok(());
 		}
 		if rule.rcdata {
-			let nodes = self.sequence(Done::Closing(name), "inside <textarea>", JsEntry::Expression)?;
+			let nodes = self.sequence(Done::Closing(name), "inside <textarea>", false)?;
 			if let Some(len) = closing_tag(self.rest(), name) {
 				self.at += len as u32;
 			}
@@ -965,7 +965,7 @@ impl<'a> Walker<'a> {
 		}
 		let Some((kind, arg, arg_start, modifiers)) = directive else {
 			let value = if has_value {
-				self.plain_value(JsEntry::Expression)?
+				self.plain_value(false)?
 			} else {
 				Held::Flag
 			};
@@ -976,13 +976,8 @@ impl<'a> Walker<'a> {
 			let node = self.attribute_node(name_id, value, start, end);
 			return Ok(Some((node, Some((Once::Attribute, name_id)))));
 		};
-		let entry = if kind == Directive::Let && !arg.is_empty() {
-			JsEntry::Pattern
-		} else {
-			JsEntry::Expression
-		};
 		let value = if has_value {
-			self.plain_value(entry)?
+			self.plain_value(kind == Directive::Let && !arg.is_empty())?
 		} else {
 			Held::Flag
 		};
@@ -1056,7 +1051,7 @@ impl<'a> Walker<'a> {
 
 	/// An attribute value: text with expressions, or one expression on its own; a slash right
 	/// before `>` is the value, `<a href=/>`.
-	fn plain_value(&mut self, entry: JsEntry) -> Result<Held> {
+	fn plain_value(&mut self, pattern: bool) -> Result<Held> {
 		if self.matches("/>") {
 			let slash = self.at;
 			self.at += 1;
@@ -1079,7 +1074,7 @@ impl<'a> Walker<'a> {
 			Some(q) => Done::Quote(q),
 			None => Done::Bare,
 		};
-		let chunks = self.sequence(done, "in attribute value", entry)?;
+		let chunks = self.sequence(done, "in attribute value", pattern)?;
 		if chunks.is_empty() && quote.is_none() {
 			let at = self.at;
 			return self.fail(at, at, Code::ExpectedAttributeValue, &[]);
@@ -1097,7 +1092,7 @@ impl<'a> Walker<'a> {
 	}
 
 	/// Text and expression chunks up to where `done` says.
-	fn sequence(&mut self, done: Done, place: &str, entry: JsEntry) -> Result<Vec<NodeId>> {
+	fn sequence(&mut self, done: Done, place: &str, pattern: bool) -> Result<Vec<NodeId>> {
 		let mut chunks = self.nodes.take();
 		let mut chunk_start = self.at;
 		loop {
@@ -1134,11 +1129,10 @@ impl<'a> Walker<'a> {
 				if self.matches("/>") || self.matches(">") {
 					return Err(self.cut_short(done, Code::UnexpectedToken));
 				}
-				let roots = match self.js(entry, "}") {
-					Ok(roots) => roots,
+				let expression = match self.js(pattern, "}") {
+					Ok(expression) => expression,
 					Err(error) => return Err(self.cut_by_tag_end(done, error)),
 				};
-				let expression = self.first(roots);
 				self.space();
 				if !self.eat("}") {
 					self.report(|walker| walker.cut_short(done, Code::ExpectedToken))?;

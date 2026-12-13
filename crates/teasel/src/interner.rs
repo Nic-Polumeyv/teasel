@@ -5,7 +5,7 @@ use std::hash::{BuildHasherDefault, Hasher};
 /// A multiply-rotate hasher for short keys, the shape rustc uses; SipHash was a measurable
 /// share of parse time.
 #[derive(Default)]
-pub struct FastHasher(u64);
+pub(crate) struct FastHasher(u64);
 
 const SEED: u64 = 0x51_7c_c1_b7_27_22_0a_95;
 
@@ -49,8 +49,8 @@ impl Hasher for FastHasher {
 	}
 }
 
-pub type FastMap<K, V> = HashMap<K, V, BuildHasherDefault<FastHasher>>;
-pub type FastSet<K> = std::collections::HashSet<K, BuildHasherDefault<FastHasher>>;
+pub(crate) type FastMap<K, V> = HashMap<K, V, BuildHasherDefault<FastHasher>>;
+pub(crate) type FastSet<K> = std::collections::HashSet<K, BuildHasherDefault<FastHasher>>;
 
 /// Index of an interned string. Not a `NonZero`: that cost a quarter of the parse.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

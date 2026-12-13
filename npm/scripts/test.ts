@@ -22,9 +22,9 @@ type Any = any;
 const read: (text: string, options?: Any) => Any = m.parse;
 const js: (text: string) => Any = m.parseModule;
 // what the package asks of the engine for no one: a module in TypeScript, erased or recovered, by the engine's word
-const { decode, WORD } = await import('../src/decode.ts');
+const { reader, WORD } = await import('../src/decode.ts');
 const { engine } = await import('#engine');
-const raw = (text: string, word: number): Any => decode(engine.parse(text, word, 0), text, engine);
+const raw: (text: string, word: number) => Any = reader(engine);
 // a parse that could not answer returned its error, which is what `says`
 const refused = (answer: Any, says: object | ((error: Any) => boolean)) => {
 	assert.deepEqual([Object.keys(answer), Object.keys(answer.error)], [['node', 'error'], ['code', 'args', 'pos', 'end']]);
@@ -111,9 +111,10 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 	const tag = (source: string): Any => read(source).node.fragment.nodes[0].expression;
 	assert.equal(tag('{(a, b)}').parenthesized, true);
 	assert.equal(tag('{((a))}').parenthesized, true);
-	assert.equal(tag('{f((a))}').arguments[0].parenthesized, true);
+	assert.equal('parenthesized' in tag('{f((a))}').arguments[0], false);
+	assert.equal('parenthesized' in tag('{(a) + b}'), false);
 	assert.equal('parenthesized' in tag('{(a) => a}'), false);
-	assert.equal(read('<script>(a, b)</script>').node.instance.content.body[0].expression.parenthesized, true);
+	assert.equal('parenthesized' in read('<script>(a, b)</script>').node.instance.content.body[0].expression, false);
 	assert.equal('parenthesized' in program('(a, b)').body[0].expression, false);
 
 	refused(parse('x = ;'), (e: Any) => e.code === 'js_parse_error' && e.pos === 4 && e.end === 4 && e.args.length === 1);
@@ -274,10 +275,10 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 	const whole = JSON.stringify(parse(twice).node);
 	assert.equal(read(`{${twice.slice(11)}}`).node.fragment.nodes[0].expression.type, 'CallExpression');
 	assert.equal(JSON.stringify(parse(twice).node), whole);
-	for (const language of [3, -1, 1.5, NaN]) {
-		assert.throws(() => engine.parse('a;', 0, language), / is no language/);
+	for (const word of [WORD.css | WORD.svelte, -1, 1.5, NaN]) {
+		assert.throws(() => engine.parse('a;', word), / is no option word/);
 	}
-	if (name === 'native') assert.throws(() => (load() as Addon).parse(new Uint8Array([0xff]), 0, 0), /the source is not UTF-8/);
+	if (name === 'native') assert.throws(() => (load() as Addon).parse(new Uint8Array([0xff]), 0), /the source is not UTF-8/);
 	const wide = 'x;'.repeat(200000);
 	assert.equal(program(wide).body.length, 200000);
 	assert.equal(program('y;').body.length, 1);
@@ -576,7 +577,11 @@ if (name !== 'native') {
 	assert.equal(css('a { b: c }').node.children[0].type, 'Rule');
 	// a source that grows the memory past 256 MiB leaves it to the instance the next parse replaces
 	const { engine } = await import('#engine');
-	const memory = () => (engine.tree(false, true).find((view) => typeof view === 'object') as Uint32Array).buffer.byteLength;
+	// the last answer's views, which sit in the memory
+	let views: readonly unknown[] = [];
+	const own = engine.parse;
+	(engine as { parse: typeof own }).parse = (...args) => (views = own(...args));
+	const memory = () => (views.find((view) => typeof view === 'object') as Uint32Array).buffer.byteLength;
 	assert.equal(js(`/*${'c'.repeat(1 << 27)}*/`).node.body.length, 0);
 	assert.ok(memory() > 1 << 28, `${name} grew to ${memory()}`);
 	assert.equal(read('<a>{x}</a>').node.fragment.nodes[0].name, 'a');

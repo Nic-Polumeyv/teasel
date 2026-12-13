@@ -39,8 +39,9 @@ async function svelteInternal(): Promise<(text: string) => unknown> {
 // a piece cut out of a component, read as TypeScript when the component was: the package's own functions go by a script tag the piece has lost
 async function pieces() {
 	const { engine } = await import('../dist/engine/node.js');
-	const { decode, WORD } = await import('../src/decode.ts');
-	return (text: string, typescript: boolean, language: number) => decode(engine.parse(text, typescript ? WORD.typescript : 0, language), text, engine);
+	const { reader, WORD } = await import('../src/decode.ts');
+	const read = reader(engine);
+	return (text: string, typescript: boolean, component: boolean) => read(text, (typescript ? WORD.typescript : 0) | (component ? WORD.svelte : 0));
 }
 
 // a child: one job, timed alone, because the decoder builds code per option set, and one process given several parses each of them slower
@@ -70,8 +71,8 @@ if (process.argv[2] === '--child') {
 			};
 			run =
 				job === 'teasel' ? ([text]) => parse(text)
-				: job === 'scripts' ? ([text, typescript]) => read(text, typescript, 0)
-				: ([text, typescript]) => read(text, typescript, 2);
+				: job === 'scripts' ? ([text, typescript]) => read(text, typescript, false)
+				: ([text, typescript]) => read(text, typescript, true);
 		}
 		const answer: Answer = { totals: [], engines: [] };
 		for (let round = 0; round < warmup + rounds; round++) {
@@ -176,8 +177,8 @@ async function main() {
 	}
 	if (docs.length === 0) throw new Error('no file both parsers accept');
 	// the pieces cut out may not stand alone: a script whose exports name template bindings, a template whose TypeScript lost its script
-	const scriptsOk = scripts.filter(([text, typescript]) => read(text, typescript, 0).node !== null);
-	const templatesOk = templates.filter(([text, typescript]) => read(text, typescript, 2).node !== null);
+	const scriptsOk = scripts.filter(([text, typescript]) => read(text, typescript, false).node !== null);
+	const templatesOk = templates.filter(([text, typescript]) => read(text, typescript, true).node !== null);
 
 	const time = (job: Job, inputs: Input[]) =>
 		new Promise<Answer>((resolve, reject) => {

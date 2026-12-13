@@ -198,7 +198,7 @@ pub(super) struct TokSnap {
 	in_type: bool,
 	lex_error: Option<LexError>,
 	escaped_keyword: Option<(u32, u32)>,
-	pub(super) brackets: super::entry::Brackets,
+	pub(super) brackets: super::reader::Brackets,
 }
 
 /// What a statement's read adds to the parser's state, as it stood before it.
@@ -214,7 +214,7 @@ pub(super) struct Kept {
 	ast: crate::ast::Mark,
 	items: usize,
 	ctx: Ctx,
-	brackets: super::entry::Brackets,
+	brackets: super::reader::Brackets,
 }
 
 /// Enough to read again from here as if nothing had been read.
@@ -639,8 +639,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	/// The token at the cursor read again as the place it stands in now reads it.
 	fn relex(&mut self) {
 		let newline = self.tok.flags & NEWLINE_BEFORE;
-		self.lexer.rewind(self.tok.start as usize);
-		let mut token = self.lexer.next(false);
+		let mut token = self.lexer.again(self.tok.start);
 		if self.in_type {
 			token = self.split_angle(token);
 		}

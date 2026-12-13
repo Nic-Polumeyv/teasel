@@ -5,7 +5,7 @@ use crate::ast::{Ast, List, NodeId, NodeKind, VariableKind};
 use crate::error::{Code, SyntaxError};
 use crate::parser::scan::is_space;
 use crate::parser::unicode::{is_id_continue, is_id_start};
-use crate::parser::{Entry as JsEntry, Result};
+use crate::parser::Result;
 
 /// A construct that starts with `{`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -622,7 +622,7 @@ impl<'a> Walker<'a> {
 
 	/// The pattern at the cursor, after a word of a block's that ended at `word`: whitespace
 	/// parts the two.
-	fn pattern_after(&mut self, word: u32, stop: &str) -> Result<NodeId> {
+	fn pattern_after(&mut self, word: u32, stop: &'static str) -> Result<NodeId> {
 		if self.at == word {
 			self.report_at(word, word, Code::ExpectedWhitespace, &[])?;
 		}
@@ -685,12 +685,11 @@ impl<'a> Walker<'a> {
 			return self.fail(at, at + word.len() as u32, Code::DeclarationTagInvalidType, &[]);
 		}
 		let at = self.at;
-		let comments = self.tree().comments.len();
-		let statement = match self.js(JsEntry::Statement, "}") {
+		let comments = self.reader.comments().len();
+		let statement = match self.statement() {
 			Err(error) if error.pos == self.len() => return self.fail(error.pos, error.pos, Code::UnexpectedEof, &[]),
 			read => read?,
 		};
-		let statement = self.first(statement);
 		let kind = self.tree().node(statement).kind;
 		match kind {
 			NodeKind::VariableDeclaration {
@@ -709,7 +708,7 @@ impl<'a> Walker<'a> {
 			// `{type}` is an expression after all
 			NodeKind::ExpressionStatement { .. } => {
 				self.at = at;
-				self.ast().comments.truncate(comments);
+				self.reader.comments().truncate(comments);
 				Ok(false)
 			}
 			_ => {
@@ -752,14 +751,13 @@ impl<'a> Walker<'a> {
 				CONSEQUENT
 			}
 			Block::Each => {
-				let roots = match self.trial("as", |walker| walker.stopped) {
-					Some(roots) => roots,
+				let expression = match self.trial("as", |walker| walker.stopped) {
+					Some(expression) => expression,
 					None => match self.trial("as ,", |walker| walker.stopped) {
-						Some(roots) => roots,
-						None => self.js(JsEntry::Expression, "as , }")?,
+						Some(expression) => expression,
+						None => self.expression_of("as , }")?,
 					},
 				};
-				let expression = self.first(roots);
 				open.set(EXPRESSION, Slot::Node(expression));
 				self.space();
 				if self.matches("as") {
@@ -838,8 +836,8 @@ impl<'a> Walker<'a> {
 				self.space();
 				if self.matches("<") {
 					self.space();
-					let roots = self.js(JsEntry::TypeParameters, "")?;
-					let node = *self.tree().node(self.first(roots));
+					let parameters = self.type_parameters()?;
+					let node = *self.tree().node(parameters);
 					// under recovery the list can end before its `>`, or hold nothing
 					let start = node.start + 1;
 					let closed = node.end > start && self.src.as_bytes()[node.end as usize - 1] == b'>';
@@ -849,7 +847,7 @@ impl<'a> Walker<'a> {
 					);
 				}
 				self.space();
-				let parameters = match self.js(JsEntry::Params, "}") {
+				let parameters = match self.params() {
 					Ok(parameters) => parameters,
 					Err(error) => return Err(self.parameters_error(error)),
 				};

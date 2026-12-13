@@ -9,7 +9,7 @@ use crate::layout::{Described, Ty};
 use crate::scopes::{Binding, Reference, Root, Scope};
 
 #[derive(Clone, Copy)]
-pub enum Op {
+pub(crate) enum Op {
 	/// The node's `type`, first.
 	Type(&'static str),
 	/// The `type` of a node without a span, first.
@@ -87,22 +87,22 @@ pub enum Op {
 
 /// A field's place: its byte offset from the record's start and its type.
 #[derive(Clone, Copy)]
-pub struct Slot {
+pub(crate) struct Slot {
 	pub at: usize,
 	pub ty: &'static Ty,
 }
 
 /// A field's place in the extras record.
 #[derive(Clone, Copy)]
-pub struct ExtraSlot(pub Slot);
+pub(crate) struct ExtraSlot(pub Slot);
 
 use Op::*;
 
 /// A recipe for each kind, by tag.
-pub type ByKind = [&'static [Op]; VARIANTS.len()];
+pub(crate) type ByKind = [&'static [Op]; VARIANTS.len()];
 
 /// What else an operation carries, past its key and field, as the layout tells it.
-pub enum Rest {
+pub(crate) enum Rest {
 	Nothing,
 	/// The binding's field of `othername`, the flags' of `regexp`.
 	Second(Slot),
@@ -121,7 +121,7 @@ pub enum Rest {
 impl Op {
 	/// The operation as the layout tells it: its name, its key, its field and the rest.
 	#[rustfmt::skip]
-	pub const fn told(&self) -> (&'static str, &'static str, Option<Slot>, Rest) {
+	pub(crate) const fn told(&self) -> (&'static str, &'static str, Option<Slot>, Rest) {
 		match *self {
 			Type(t) => ("type", t, None, Rest::Nothing),
 			Bare(t) => ("bare", t, None, Rest::Nothing),
@@ -165,14 +165,6 @@ impl Op {
 			EnumOr(k, f, other) => ("enumor", k, Some(f), Rest::Other(other)),
 		}
 	}
-}
-
-/// Whether a JavaScript or TypeScript node has this `type`.
-pub fn names_type(name: &str) -> bool {
-	KINDS
-		.iter()
-		.any(|ops| ops.iter().any(|op| matches!(op, Type(t) if *t == name)))
-		|| crate::ast::Keyword::NAMES.contains(&name)
 }
 
 const fn ty_of<R, T: Described>(_: fn(&R) -> &T) -> &'static Ty {
@@ -268,7 +260,7 @@ macro_rules! by_kind {
 }
 
 /// Every kind's recipe.
-pub static KINDS: ByKind = {
+pub(crate) static KINDS: ByKind = {
 	let (kinds, named) = by_kind! {
 		Program: &[Type("Program"), List("body", at!(body)), Text("sourceType", "module")],
 		Identifier: &[Type("Identifier"), Str("name", at!(name))],
@@ -458,7 +450,7 @@ pub static KINDS: ByKind = {
 };
 
 /// What TypeScript adds to every node of a kind from its extras record.
-pub static ADDS: ByKind = by_kind! { Extras;
+pub(crate) static ADDS: ByKind = by_kind! { Extras;
 	Identifier: PATTERN,
 	ArrayPattern: PATTERN,
 	ObjectPattern: PATTERN,
@@ -502,12 +494,12 @@ const FUNCTION: &[Op] = of!(Extras; &[Maybe("returnType", at!(return_type)), May
 const CLASS: &[Op] = of!(Extras; &[Maybe("typeParameters", at!(type_parameters)), Maybe("superTypeArguments", at!(super_type_arguments)), Maybe("implements", at!(implements)), Maybe("decorators", at!(decorators)), Bool("declare", at!(declare)), Bool("abstract", at!(is_abstract))]);
 
 /// The same when erasing: decorators, a proposal JavaScript itself has.
-pub const EXTRAS_ERASED: &[Op] = of!(Extras; &[OptListKey("decorators", at!(decorators))]);
+pub(crate) const EXTRAS_ERASED: &[Op] = of!(Extras; &[OptListKey("decorators", at!(decorators))]);
 
 /// Each table of the answer, its `scopes`, `bindings`, `references` and `roots`: its name, its
 /// record's size and how its rows are spelled.
 #[rustfmt::skip]
-pub const ROWS: &[(&str, usize, &[Op])] = &[
+pub(crate) const ROWS: &[(&str, usize, &[Op])] = &[
 	("scopes", size_of::<Scope>(), of!(Scope; &[Enum("kind", at!(kind)), Opt("parent", at!(parent)), Bool("topLevelAwait", at!(top_level_await))])),
 	("bindings", size_of::<Binding>(), of!(Binding; &[Str("name", at!(name)), Enum("kind", at!(kind)), Int("scope", at!(scope)), Bool("write", at!(write))])),
 	("references", size_of::<Reference>(), of!(Reference; &[Int("scope", at!(scope)), Opt("binding", at!(binding)), Bool("write", at!(write)), Bool("read", at!(read)), Bool("mutate", at!(mutate)), Bool("declares", at!(declares))])),

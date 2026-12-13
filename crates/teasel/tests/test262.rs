@@ -13,7 +13,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use teasel::estree::parse;
-use teasel::{Entry, Options, parse_at};
+use teasel::Options;
 
 /// Where the suite predates the language: class fields (ES2022) and a catch parameter declared
 /// again by the `var` of a for-of (Annex B.3.4).
@@ -67,7 +67,7 @@ fn verdicts() {
 	let mut wrong = Vec::new();
 	for dir in ["pass", "pass-explicit", "fail", "early"] {
 		for (path, source) in files(&root, dir) {
-			let parses = parse_at(&source, 0, Entry::Program, Options(0), "").1.is_ok();
+			let parses = teasel::parse(&source, Options(0), None).1.is_ok();
 			let other = SUPERSEDED.contains(&path.as_str()) || scripts.contains(&path);
 			if parses != dir.starts_with("pass") && !other {
 				wrong.push(path);
@@ -97,7 +97,7 @@ fn pinned_answers() {
 			if !scripts.contains(&path) {
 				lines.push(format!(
 					"{path} {:016x}",
-					hash(&parse(&source, Entry::Program, Options(0)))
+					hash(&parse(&source, Options(0)))
 				));
 			}
 		}

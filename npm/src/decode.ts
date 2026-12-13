@@ -1,7 +1,7 @@
 // Builds ESTree objects from the parser's own tree, read in place: the recipes say how each kind
 // is spelled and where its fields sit.
 
-import type { Tree, Views } from './types.ts';
+import type { Engine, Tree } from './types.ts';
 import { CODES } from './codes.ts';
 
 // symbol keys: ten times cheaper than a WeakMap entry, and skipped by JSON, Object.keys and for-in
@@ -40,7 +40,7 @@ export interface Layout {
 	/** The records beside the nodes and the tables, by their view's name. */
 	records: Record<'comments' | 'attached' | 'spans' | 'marks', { size: number; fields: Field[] }>;
 	none: Missing;
-	views: { js: string[]; ts?: string[] };
+	views: string[];
 	/** How each kind is spelled and what TypeScript adds to it, by tag; each table's name, its record's size and how its rows are spelled. */
 	recipes: { kinds: RawOp[][]; rows: [name: string, size: number, ops: RawOp[]][]; adds?: RawOp[][]; erased?: RawOp[] };
 }
@@ -64,8 +64,6 @@ interface Op {
 
 interface Language {
 	layout: Layout;
-	/** Each view's place in the tree, by name. */
-	at: At;
 	/** By a kind's tag, resolved the first time the kind is met. */
 	recipes: (Op[] | undefined)[];
 	/** What TypeScript adds to each kind, by the kind's tag. */
@@ -75,11 +73,6 @@ interface Language {
 	sets: Map<number, Builder[]>;
 	last: number;
 	builders: Builder[] | undefined;
-	/** The state of the last answer read from `tree`, kept for the next. */
-	state: State | undefined;
-	tree: Tree | undefined;
-	/** Where the tree's buffers sat when the state was taken, as the answer folds it. */
-	sat: [number, number];
 }
 
 /** A node from its id and the node it sits in. */
@@ -105,6 +98,11 @@ interface Compiled {
 	js: Language;
 	/** Made on the first TypeScript answer. */
 	ts: Language | undefined;
+	/** Each view's place in the tree, by name. */
+	at: At;
+	/** The state of the last answer read from `tree`, kept for the next. */
+	state: State | undefined;
+	tree: Tree | undefined;
 }
 
 /** A field by its path, `a` or `a.b.c`, an inner field at its offset in the record. */
@@ -124,14 +122,14 @@ export function operations(raw: RawOp[]): Op[] {
 
 // a literal: an object filled by computed keys turns into a dictionary, a hash lookup per read
 function places(views: string[]) {
-	const of = (name: string) => 1 + views.indexOf(name);
-	return { nodes: of('nodes'), lists: of('lists'), numbers: of('numbers'), text: of('text'), starts: of('starts'), marks: of('marks'), units: of('units'), spans: of('spans'), parenthesized: of('parenthesized'), erased: of('erased'), comments: of('comments'), attached_slots: of('attached_slots'), attached: of('attached'), modifiers: of('modifiers'), slices: of('slices'), scopes: of('scopes'), bindings: of('bindings'), references: of('references'), roots: of('roots'), of_node: of('of_node'), of_identifier: of('of_identifier'), root_of: of('root_of'), declared_by: of('declared_by'), declared_by_at: of('declared_by_at'), writes_of: of('writes_of'), writes_of_at: of('writes_of_at'), extras_slots: of('extras_slots'), extras: of('extras'), rare: of('rare'), late: of('late'), /** Past the last view's length in the answer's words: where the tree's buffers sit, folded into two. */ sits: 1 + views.length };
+	const of = (name: string) => views.indexOf(name);
+	return { nodes: of('nodes'), lists: of('lists'), numbers: of('numbers'), text: of('text'), starts: of('starts'), marks: of('marks'), units: of('units'), spans: of('spans'), parenthesized: of('parenthesized'), erased: of('erased'), comments: of('comments'), attached_slots: of('attached_slots'), attached: of('attached'), modifiers: of('modifiers'), slices: of('slices'), scopes: of('scopes'), bindings: of('bindings'), references: of('references'), roots: of('roots'), of_node: of('of_node'), of_identifier: of('of_identifier'), root_of: of('root_of'), declared_by: of('declared_by'), declared_by_at: of('declared_by_at'), writes_of: of('writes_of'), writes_of_at: of('writes_of_at'), extras_slots: of('extras_slots'), extras: of('extras'), rare: of('rare'), late: of('late'), /** The answer's words, past the tree's views. */ words: views.length };
 }
-/** Each view's place in a tree; zero for a view the tree does not have. */
+/** Each view's place in the tree. */
 type At = ReturnType<typeof places>;
 
-function language(layout: Layout, views: string[], typescript: boolean): Language {
-	const out: Language = { layout, at: places(views), recipes: new Array(layout.kinds.length), adds: [], erased: [], sets: new Map(), last: -1, builders: undefined, state: undefined, tree: undefined, sat: [-1, -1] };
+function language(layout: Layout, typescript: boolean): Language {
+	const out: Language = { layout, recipes: new Array(layout.kinds.length), adds: [], erased: [], sets: new Map(), last: -1, builders: undefined };
 	if (typescript) {
 		out.adds = layout.recipes.adds!.map(operations);
 		out.erased = operations(layout.recipes.erased!);
@@ -157,12 +155,7 @@ type Records = ReturnType<typeof records>;
 
 const recipe = (G: Language, tag: number): Op[] => (G.recipes[tag] ??= operations(G.layout.recipes.kinds[tag]));
 
-const compiled = new WeakMap<object, Compiled>();
-
-function compile(engine: Views): Compiled {
-	const known = compiled.get(engine);
-	if (known !== undefined) return known;
-	const layout: Layout = JSON.parse(engine.layout());
+function compile(layout: Layout): Compiled {
 	const tag = (name: string) => layout.kinds.indexOf(name);
 	const blank = new Uint32Array((layout.extras?.size ?? 0) >> 2);
 	for (const field of layout.extras?.fields ?? []) {
@@ -170,7 +163,7 @@ function compile(engine: Views): Compiled {
 		else if (field.ty === '?list') blank[(field.at >> 2) + layout.none.list.tag] = layout.none.list.missing;
 	}
 	const R = records(layout);
-	const made: Compiled = {
+	return {
 		layout,
 		words: layout.node.size >> 2,
 		kind: layout.node.kind,
@@ -178,11 +171,12 @@ function compile(engine: Views): Compiled {
 		blank,
 		R,
 		rows: undefined,
-		js: language(layout, layout.views.js, false),
+		js: language(layout, false),
 		ts: undefined,
+		at: places(layout.views),
+		state: undefined,
+		tree: undefined,
 	};
-	compiled.set(engine, made);
-	return made;
 }
 
 function tables(C: Compiled): NonNullable<Compiled['rows']> {
@@ -257,7 +251,7 @@ const NO_OPS: Op[] = [];
 const NO_STRINGS: string[] = [];
 
 // the tree's interned strings, by their number
-function strings(C: Compiled, tree: Tree, words: Uint32Array, lens: number, at: At, only?: number[]): string[] {
+function strings(C: Compiled, tree: Tree, words: Uint32Array, at: At, only?: number[]): string[] {
 	const count = words[lens + at.starts] - 1;
 	const bytes = tree[at.text] as Uint8Array, length = words[lens + at.text];
 	const out = new Array<string>(count);
@@ -1073,14 +1067,15 @@ function comments(S: State, parent: Decoded | undefined): Decoded[] {
 	return out;
 }
 
-const filled = (tree: Tree, words: Uint32Array, lens: number, at: number) => (words[lens + at] === 0 ? null : (tree[at] as Uint32Array).subarray(0, words[lens + at]));
+const filled = (tree: Tree, words: Uint32Array, at: number) => (words[lens + at] === 0 ? null : (tree[at] as Uint32Array).subarray(0, words[lens + at]));
 
-// `words[lens]`: the options the answer was read with, TypeScript on when a component's script tag said so and erasure off where nothing is TypeScript, and whether the parse failed; each view's length follows it, then where the tree's buffers sit
+const lens = 2;
+// `words[0]`: the root by number. `words[lens - 1]`: the options the answer was read with, TypeScript on when a component's script tag said so and erasure off where nothing is TypeScript, and whether the parse failed; each view's length follows it
 /** The engine's option word bit by bit, as `Options` in parser/mod.rs has it. */
-export const WORD = { typescript: 1, erase: 2, errorRecovery: 4 } as const;
+export const WORD = { typescript: 1, erase: 2, errorRecovery: 4, css: 1 << 8, svelte: 1 << 9 } as const;
 const FAILED = 1 << 31;
 
-function table(S: State, tree: Tree, words: Uint32Array, lens: number, rows: Rows, at: number): Decoded[] {
+function table(S: State, tree: Tree, words: Uint32Array, rows: Rows, at: number): Decoded[] {
 	const build = rows.build;
 	const size = rows.words;
 	const view = tree[at] as Uint32Array;
@@ -1092,10 +1087,10 @@ function table(S: State, tree: Tree, words: Uint32Array, lens: number, rows: Row
 const NONE = 0xffff_ffff;
 
 // a parse that failed: its error after the words every answer has, the code, the span and the two arguments as strings of the tree
-function failure(C: Compiled, tree: Tree, words: Uint32Array, lens: number, at: At, source: string): Decoded {
-	const e = lens + at.sits + 2;
+function failure(C: Compiled, tree: Tree, words: Uint32Array, at: At, source: string): Decoded {
+	const e = lens + at.words;
 	const ids = [words[e + 3], words[e + 4]].filter((id) => id !== NONE);
-	const told = strings(C, tree, words, lens, at, ids);
+	const told = strings(C, tree, words, at, ids);
 	const args = ids.map((id) => told[id]);
 	return failed(CODES[words[e]], args, words[e + 1], words[e + 2], source);
 }
@@ -1153,106 +1148,104 @@ class Answer {
 	}
 }
 
+/** What parses a source with `engine` as an option word says and builds its answer. */
+export function reader(engine: Engine): (source: string, word: number) => Decoded {
+	let C: Compiled | undefined;
+	return (source, word) => decode((C ??= compile(JSON.parse(engine.layout()))), engine.parse(source, word), source);
+}
+
 /**
- * The answer of the last parse: `words` are the roots by number, the options it was read
- * with and each view's length; the tree itself is read in place.
+ * The answer in `tree`, read in place: its words are the root by number, the options it was
+ * read with and each view's length.
  */
-export function decode(words: Uint32Array, source: string, engine: Views): Decoded {
-	const C = compile(engine);
-	const lens = 1 + words[0];
-	const what = words[lens];
-	const typescript = (what & WORD.typescript) !== 0;
-	const G = typescript ? (C.ts ??= language(C.layout, C.layout.views.ts!, true)) : C.js;
-	const at = G.at;
-	const lo = words[lens + at.sits], hi = words[lens + at.sits + 1];
-	const moved = lo !== G.sat[0] || hi !== G.sat[1];
-	G.sat[0] = lo;
-	G.sat[1] = hi;
-	const tree = engine.tree(typescript, moved);
-	if ((what & FAILED) !== 0) {
-		// the addon sets moved views in the array it keeps, which the state would not see change
-		if (moved) G.state = undefined;
-		return failure(C, tree, words, lens, at, source);
+function decode(C: Compiled, tree: Tree, source: string): Decoded {
+	const at = C.at;
+	const words = tree[at.words] as Uint32Array;
+	// the state stays with the views, one answer at a time
+	if (C.tree !== tree) {
+		C.tree = tree;
+		C.state = undefined;
 	}
+	const what = words[lens - 1];
+	const typescript = (what & WORD.typescript) !== 0;
+	const G = typescript ? (C.ts ??= language(C.layout, true)) : C.js;
+	if ((what & FAILED) !== 0) return failure(C, tree, words, at, source);
 	const erase = (what & WORD.erase) !== 0;
 	const spans = words[lens + at.spans] !== 0;
 	const scoped = words[lens + at.scopes] !== 0;
 	const config = (scoped ? FACTS : 0) | (erase ? ERASE : 0);
 	const B = G.last === config ? G.builders! : builders(C, G, config, typescript);
-	// the state stays with the tree's views, one answer at a time: only what an answer changes is set
-	let S = G.state;
-	if (S === undefined || moved || G.tree !== tree) {
-		G.tree = tree;
-		S = G.state = {
-			source,
-			scopes: NO_ROWS,
-			bindings: NO_ROWS,
-			references: NO_ROWS,
-			roots: NO_ROWS,
-			erase,
-			C,
-			G,
-			J: B,
-			N: tree[at.nodes] as Uint32Array,
-			L: tree[at.lists] as Uint32Array,
-			numbers: tree[at.numbers] as Float64Array,
-			strings: NO_STRINGS,
-			P: NO_WORDS,
-			ps: 0,
-			po: 0,
-			rare: tree[at.rare] as Uint32Array,
-			late: tree[at.late] as Uint32Array,
-			parenthesized: null,
-			erased: null,
-			comments: tree[at.comments] as Uint32Array,
-			made: NO_ROWS,
-			attached_slots: null,
-			attached: tree[at.attached] as Uint32Array,
-			modifiers: tree[at.modifiers] as Uint32Array,
-			slices: tree[at.slices] as Uint32Array,
-			of_node: null,
-			of_identifier: tree[at.of_identifier] as Uint32Array,
-			root_of: tree[at.root_of] as Uint32Array,
-			declared_by: tree[at.declared_by] as Uint32Array,
-			declared_by_at: tree[at.declared_by_at] as Uint32Array,
-			writes_of: tree[at.writes_of] as Uint32Array,
-			writes_of_at: tree[at.writes_of_at] as Uint32Array,
-			extras_slots: null,
-			extras: typescript ? (tree[at.extras] as Uint32Array) : NO_WORDS,
-			name_only: false,
-			adopted: [],
-			kept: [],
-			pending: null,
-		};
-	}
+	// only what an answer changes is set
+	const S = (C.state ??= {
+		source,
+		scopes: NO_ROWS,
+		bindings: NO_ROWS,
+		references: NO_ROWS,
+		roots: NO_ROWS,
+		erase,
+		C,
+		G,
+		J: B,
+		N: tree[at.nodes] as Uint32Array,
+		L: tree[at.lists] as Uint32Array,
+		numbers: tree[at.numbers] as Float64Array,
+		strings: NO_STRINGS,
+		P: NO_WORDS,
+		ps: 0,
+		po: 0,
+		rare: tree[at.rare] as Uint32Array,
+		late: tree[at.late] as Uint32Array,
+		parenthesized: null,
+		erased: null,
+		comments: tree[at.comments] as Uint32Array,
+		made: NO_ROWS,
+		attached_slots: null,
+		attached: tree[at.attached] as Uint32Array,
+		modifiers: tree[at.modifiers] as Uint32Array,
+		slices: tree[at.slices] as Uint32Array,
+		of_node: null,
+		of_identifier: tree[at.of_identifier] as Uint32Array,
+		root_of: tree[at.root_of] as Uint32Array,
+		declared_by: tree[at.declared_by] as Uint32Array,
+		declared_by_at: tree[at.declared_by_at] as Uint32Array,
+		writes_of: tree[at.writes_of] as Uint32Array,
+		writes_of_at: tree[at.writes_of_at] as Uint32Array,
+		extras_slots: null,
+		extras: (tree[at.extras] as Uint32Array | undefined) ?? NO_WORDS,
+		name_only: false,
+		adopted: [],
+		kept: [],
+		pending: null,
+	});
 	S.source = source;
+	S.G = G;
 	S.erase = erase;
 	S.J = B;
-	S.strings = strings(C, tree, words, lens, at);
+	S.strings = strings(C, tree, words, at);
 	S.P = spans ? (tree[at.spans] as Uint32Array) : S.N;
 	S.ps = spans ? C.R.span.words : C.words;
 	S.po = spans ? C.R.span.start : C.layout.node.start >> 2;
-	S.parenthesized = filled(tree, words, lens, at.parenthesized);
-	S.erased = erase ? filled(tree, words, lens, at.erased) : null;
+	S.parenthesized = filled(tree, words, at.parenthesized);
+	S.erased = erase ? filled(tree, words, at.erased) : null;
 	const count = words[lens + at.comments] / C.R.comment.words;
 	S.made = count === 0 ? NO_ROWS : new Array(count);
-	S.attached_slots = filled(tree, words, lens, at.attached_slots);
+	S.attached_slots = filled(tree, words, at.attached_slots);
 	S.of_node = scoped ? (tree[at.of_node] as Uint32Array) : null;
-	S.extras_slots = typescript ? filled(tree, words, lens, at.extras_slots) : null;
+	S.extras_slots = typescript ? filled(tree, words, at.extras_slots) : null;
 	S.name_only = false;
 	S.pending = null;
 	S.adopted.length = 0;
 	S.kept.length = 0;
 	if (scoped) {
 		const rows = C.rows ?? tables(C);
-		S.scopes = table(S, tree, words, lens, rows.scopes, at.scopes);
-		S.bindings = table(S, tree, words, lens, rows.bindings, at.bindings);
-		S.references = table(S, tree, words, lens, rows.references, at.references);
-		S.roots = table(S, tree, words, lens, rows.roots, at.roots);
+		S.scopes = table(S, tree, words, rows.scopes, at.scopes);
+		S.bindings = table(S, tree, words, rows.bindings, at.bindings);
+		S.references = table(S, tree, words, rows.references, at.references);
+		S.roots = table(S, tree, words, rows.roots, at.roots);
 	}
 	let answer: Decoded;
 	try {
-		answer = new Answer(build(S, words[1], undefined), source);
+		answer = new Answer(build(S, words[0], undefined), source);
 		// a stylesheet lists its comments itself and binds nothing
 		if (scoped) answer.comments = comments(S, undefined);
 		if (erase) answer.typescript = kept(S);
@@ -1261,7 +1254,7 @@ export function decode(words: Uint32Array, source: string, engine: Views): Decod
 			answer.bindings = S.bindings;
 			answer.references = S.references;
 			// a component's answer lists the roots of its scopes
-			if (S.N[words[1] * C.words + (C.kind >> 2)] >= C.markup) answer.roots = S.roots;
+			if (S.N[words[0] * C.words + (C.kind >> 2)] >= C.markup) answer.roots = S.roots;
 		}
 	} finally {
 		// the state outlives the answer and any decode the stack cut short, so it lets go of what they hold

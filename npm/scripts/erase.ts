@@ -8,8 +8,10 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { parseModule, referenceOf, type Reference } from '../dist/index.js';
-import { decode, WORD } from '../dist/decode.js';
+import { reader, WORD } from '../dist/decode.js';
 import { engine } from '../dist/engine/node.js';
+
+const decoded = reader(engine);
 
 const args = process.argv.slice(2);
 const at = args.indexOf('--tsc');
@@ -95,7 +97,7 @@ const AMBIENT_BLOCK = /\bdeclare\s+(global|module)\b/;
 /** teasel's erased tree, with what TypeScript drops beyond erasure taken out: an import no value reads, and a clause written empty. */
 function erased(src: string): { body: any[]; written_empty: number } | { skipped: string } {
 	if (AMBIENT_BLOCK.test(src)) return { skipped: 'an ambient block' };
-	const answer = decode(engine.parse(src, WORD.typescript | WORD.erase, 0), src, engine);
+	const answer = decoded(src, WORD.typescript | WORD.erase);
 	if (answer.node === null) return { skipped: 'teasel refuses' };
 	if (answer.typescript?.length) return { skipped: 'erasure keeps ' + answer.typescript[0].type };
 	const read = new Set(answer.references.map((reference: Reference) => reference.binding));

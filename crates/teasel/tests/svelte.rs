@@ -11,12 +11,11 @@ mod common;
 use std::fs;
 use std::path::{Path, PathBuf};
 use teasel::Code;
-use teasel::Entry;
 use teasel::Options;
 
 /// A component as JSON.
 fn svelte(source: &str, flags: u32) -> String {
-	teasel::estree::parse(source, Entry::Svelte, Options(flags))
+	teasel::estree::parse(source, Options(flags | Options::SVELTE))
 }
 
 // ── the pins
@@ -142,11 +141,11 @@ fn batch_headers() {
 			text(output.stderr),
 		)
 	};
-	let (ok, answers, _) = batch("0 0 2\na;1 0 5\na { }2 0 7\n<a></a>");
+	let (ok, answers, _) = batch("0 2\na;256 5\na { }512 7\n<a></a>");
 	assert!(ok && answers == 3);
 	for (input, error) in [
-		("0 0 2\na;0 0 2 5\na;", "malformed header"),
-		("0 0 2\na;3 0 2\na;", "3 is no language"),
+		("0 2\na;0 2 5\na;", "malformed header"),
+		("0 2\na;768 2\na;", "768 is no option word"),
 	] {
 		let (ok, answers, stderr) = batch(input);
 		assert!(!ok && answers == 1 && stderr.contains(error), "{input}: {stderr}");
@@ -669,7 +668,7 @@ fn component_phases() {
 		let mut best = f64::MAX;
 		for _ in 0..300 {
 			let t = std::time::Instant::now();
-			teasel::engine::parse(source, Options::default(), Entry::Svelte);
+			teasel::engine::parse(source, Options(Options::SVELTE));
 			best = best.min(t.elapsed().as_secs_f64() * 1e6);
 		}
 		eprintln!("{best:9.2} µs  {name}");

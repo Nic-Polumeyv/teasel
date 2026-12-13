@@ -17,27 +17,30 @@ use crate::ast::{Ast, ElementType, List, NodeId, NodeKind};
 use crate::error::{Code, SyntaxError};
 use crate::interner::StrId;
 use crate::parser::scan::{find, is_space};
+use crate::parser::reader::Reader;
 use crate::parser::{Options, Result};
 
-/// Parses a Svelte component: its tree with the JavaScript inside it, positions of the whole
-/// source. Returns the tree and its root.
-// inlined into `parser::parse_at`, a JavaScript parse ran 47 more instructions
+/// Parses a Svelte component into `ast`: its tree with the JavaScript inside it, positions of the
+/// whole source. Returns its root.
+// inlined into its caller, a JavaScript parse ran 47 more instructions (measured on `parse_at`, which
+// `parser::parse` has since replaced)
 #[inline(never)]
-pub(crate) fn parse_component(src: &str, options: Options, reused: Option<Box<Ast>>) -> (Box<Ast>, Result<NodeId>) {
-	let full = src.len() as u32;
+pub(crate) fn parse_component(src: &str, options: Options, ast: &mut Ast) -> Result<NodeId> {
 	let cut = src.trim_end_matches(is_space);
-	let mut walker = Walker::new(cut, full, options, reused);
+	let mut walker = Walker::new(cut, src.len() as u32, options, ast);
 	let root = walker.run();
-	(walker.ast.take().unwrap(), root)
+	walker.reader.close();
+	root
 }
 
 /// The whole source as a CSS stylesheet; see `Walker::stylesheet`.
 // out of line as `parse_component` is
 #[inline(never)]
-pub(crate) fn parse_stylesheet(src: &str, reused: Option<Box<Ast>>) -> (Box<Ast>, Result<NodeId>) {
-	let mut walker = Walker::new(src, src.len() as u32, Options::default(), reused);
+pub(crate) fn parse_stylesheet(src: &str, ast: &mut Ast) -> Result<NodeId> {
+	let mut walker = Walker::new(src, src.len() as u32, Options::default(), ast);
 	let root = walker.stylesheet();
-	(walker.ast.take().unwrap(), root)
+	walker.reader.close();
+	root
 }
 
 /// Buffers given back once used, for the next of their kind.
@@ -90,7 +93,8 @@ struct Walker<'a> {
 	/// The source's length before the whitespace that ends it was cut: where the root ends.
 	full: u32,
 	options: Options,
-	ast: Option<Box<Ast>>,
+	/// The parser of the source, holding the tree.
+	reader: Reader<'a>,
 	at: u32,
 	/// The JavaScript read last ended at one of its stops.
 	stopped: bool,
@@ -109,12 +113,12 @@ struct Walker<'a> {
 }
 
 impl<'a> Walker<'a> {
-	fn new(src: &'a str, full: u32, options: Options, reused: Option<Box<Ast>>) -> Self {
+	fn new(src: &'a str, full: u32, options: Options, ast: &'a mut Ast) -> Self {
 		Walker {
 			src,
 			full,
 			options,
-			ast: Some(reused.unwrap_or_else(|| Box::new(Ast::sized(full as usize)))),
+			reader: Reader::open(src, options, ast),
 			at: 0,
 			stopped: false,
 			nesting: 0,
@@ -234,11 +238,11 @@ impl<'a> Walker<'a> {
 	// ── the tree
 
 	fn ast(&mut self) -> &mut Ast {
-		self.ast.as_deref_mut().unwrap()
+		self.reader.ast()
 	}
 
 	fn tree(&self) -> &Ast {
-		self.ast.as_deref().unwrap()
+		self.reader.tree()
 	}
 
 	fn intern(&mut self, s: &str) -> StrId {

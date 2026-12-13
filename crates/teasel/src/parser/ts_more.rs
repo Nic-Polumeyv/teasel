@@ -373,8 +373,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 
 	pub(super) fn arrow_after_type(&mut self, colon: u32, is_async: bool, spine: bool) -> bool {
 		self.lookahead_soft(|p| {
-			p.lexer.rewind(colon as usize);
-			p.tok = p.lexer.next(false);
+			p.tok = p.lexer.again(colon);
 			if p.in_type {
 				p.tok = p.split_angle(p.tok);
 			}

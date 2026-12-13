@@ -1,13 +1,12 @@
 //! What the Node addon and the WebAssembly module call.
 
 use crate::Options;
-use crate::ast::{Ast, List};
+use crate::ast::{Ast, NodeId};
 use crate::error::SyntaxError;
 use crate::interner::StrId;
 use crate::comments::attach;
 use crate::handed::Raw;
 use crate::layout::{Field, Ty};
-use crate::parser::{Entry, parse_at};
 use crate::positions::{Cursor, Positions};
 use crate::recipe::{Op, Rest, Slot};
 use crate::scopes;
@@ -38,7 +37,7 @@ const LAYOUT_LEN: usize = layout(&mut []);
 /// Writes the layout into `out` as far as it has room, and says how long it is.
 const fn layout(out: &mut [u8]) -> usize {
 	use crate::ast::node_layout::VARIANTS;
-	use crate::ast::{Extras, JS_VIEWS, Node, RECORDS, VIEWS};
+	use crate::ast::{Extras, Node, RECORDS, VIEWS};
 	use crate::recipe::{ADDS, EXTRAS_ERASED, KINDS, ROWS};
 	let mut w = Text {
 		out,
@@ -87,12 +86,7 @@ const fn layout(out: &mut [u8]) -> usize {
 	w.tagged("int", &none.int);
 	w.close(b'}');
 	w.key("views");
-	w.open(b'{');
-	w.key("js");
-	w.texts(VIEWS.split_at(JS_VIEWS).0);
-	w.key("ts");
 	w.texts(&VIEWS);
-	w.close(b'}');
 	w.key("recipes");
 	w.open(b'{');
 	w.key("kinds");
@@ -337,48 +331,46 @@ const fn ty(ty: Ty) -> &'static str {
 	}
 }
 
-/// The whole source as `entry` reads it: a program, a stylesheet or a Svelte component. Its words
-/// at `words`.
-pub fn parse(source: &str, options: Options, entry: Entry) {
+/// The whole source as `options` say it is: a program, a stylesheet or a Svelte component. Its
+/// words at `words`. Returns where the answer's buffers sit, the tree's and the words', folded: a
+/// bridge keeps its views while that holds.
+pub fn parse(source: &str, options: Options) -> u64 {
 	let positions = Positions::new(source);
-	read(source, options, entry, |ast, parsed, options, words| {
+	read(source, options, |ast, parsed, options, words| {
 		let failed = parsed.is_err();
 		prepare(ast, &positions, options, failed);
-		// the roots by number, the options the answer was read with, each view's length, where the
-		// tree's buffers sit folded into two words: the decoder keeps its views while that holds;
-		// then a failed parse's error: its code, its span as JavaScript counts it, its two
-		// arguments as strings of the tree, `u32::MAX` for one it does not have
+		// the root by number, 0 for a failed parse, the options the answer was read with,
+		// each view's length; then a failed parse's error: its code, its span as JavaScript
+		// counts it, its two arguments as strings of the tree, `u32::MAX` for one it does not have
 		words.clear();
-		let roots = parsed.map_or(&[][..], |roots| ast.list(roots));
-		words.push(roots.len() as u32);
-		words.extend(roots.iter().map(|root| root.unwrap().index()));
+		words.push(parsed.as_ref().map_or(0, |root| root.index()));
 		words.push((options.0 & !FAILED) | if failed { FAILED } else { 0 });
 		let mut sits = 0u64;
-		let mut note = |buffer: Option<&mut dyn Raw>| {
+		let mut fold = |buffer: &dyn Raw| {
+			sits = (sits ^ buffer.as_ptr() as u64 ^ (buffer.capacity_bytes() as u64) << 32)
+				.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+		};
+		ast.views(&mut |buffer| {
 			words.push(buffer.as_ref().map_or(0, |buffer| buffer.elements() as u32));
 			if let Some(buffer) = buffer {
-				sits = (sits ^ buffer.as_ptr() as u64 ^ (buffer.capacity_bytes() as u64) << 32)
-					.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+				fold(buffer);
 			}
-		};
-		ast.views(options.has(Options::TYPESCRIPT), &mut note);
-		words.extend_from_slice(&[sits as u32, (sits >> 32) as u32]);
+		});
 		if let Err(error) = parsed {
 			let span = positions.span(&mut Cursor::default(), error.pos, error.end);
 			let [first, second] = error.args.map(|arg| arg.map_or(u32::MAX, StrId::index));
 			words.extend_from_slice(&[error.code as u32, span.start, span.end, first, second]);
 		}
-	});
+		fold(words);
+		sits
+	})
 }
 
-/// What every parse on a thread reuses: the trees, emptied, and the answer's buffers.
+/// What every parse on a thread reuses: the tree, emptied, and the answer's buffers.
 #[derive(Default)]
 struct Session {
-	/// The JavaScript tree, then the TypeScript one: the decoder keeps the views of the two apart.
-	trees: [Option<Box<Ast>>; 2],
+	tree: Option<Box<Ast>>,
 	words: Words,
-	/// Whether the last parse used the TypeScript tree.
-	typescript: bool,
 }
 
 thread_local! {
@@ -390,50 +382,47 @@ pub fn reset_session() {
 }
 
 /// The words of the last answer read in place on this thread, where they were written.
-pub fn words<R>(f: impl FnOnce(&mut Words) -> R) -> R {
+#[cfg(test)]
+pub(crate) fn words<R>(f: impl FnOnce(&mut Words) -> R) -> R {
 	SESSION.with(|session| f(&mut session.borrow_mut().words))
 }
 
-/// Visits the buffers of the last parse's tree on this thread, kept until the next parse takes
-/// it, in the order `layout_json` names them; whether it is the TypeScript tree, None before any.
-pub fn tree(f: &mut dyn FnMut(Option<&mut dyn Raw>)) -> Option<bool> {
+/// Visits the buffers of the last answer on this thread, kept until the next parse takes them: the
+/// tree's in the order `layout_json` names them, then the words. Nothing before any parse.
+pub fn views(f: &mut dyn FnMut(Option<&mut dyn Raw>)) {
 	SESSION.with(|session| {
 		let session = &mut *session.borrow_mut();
-		let typescript = session.typescript;
-		let mut count = 0;
-		session.trees[typescript as usize].as_deref_mut()?.views(typescript, &mut |buffer| {
-			count += 1;
-			f(buffer)
-		});
-		debug_assert_eq!(count, if typescript { crate::ast::VIEWS.len() } else { crate::ast::JS_VIEWS });
-		Some(typescript)
+		if let Some(ast) = &mut session.tree {
+			ast.views(&mut |buffer| f(buffer));
+			f(Some(&mut session.words));
+		}
 	})
 }
 
-/// The language of a number: 0 JavaScript, 1 CSS, 2 Svelte.
-pub fn entry(index: f64) -> Result<Entry, String> {
-	match index {
-		0.0 => Ok(Entry::Program),
-		1.0 => Ok(Entry::StyleSheet),
-		2.0 => Ok(Entry::Svelte),
-		_ => Err(format!("{index} is no language")),
+/// The options of the number a bridge was called with; none of a number that is not a word of
+/// bits or says two languages.
+pub fn options(word: f64) -> Result<Options, String> {
+	let options = Options(word as u32);
+	let both = Options::CSS | Options::SVELTE;
+	if f64::from(options.0) != word || options.0 & both == both {
+		return Err(format!("{word} is no option word"));
 	}
+	Ok(options)
 }
 
 /// On the answer's word beside the options as they ended up, a component's script tags telling
 /// whether it is TypeScript: the parse failed.
 const FAILED: u32 = 1 << 31;
 
-/// Parses with the session's tree of its language, in TypeScript when a component's script tag
-/// says so, erasing only TypeScript; `finish` gets the tree, its roots or the error the parse
+/// Parses with the session's tree, in TypeScript when a component's script tag
+/// says so, erasing only TypeScript; `finish` gets the tree, its root or the error the parse
 /// failed with, the options as they ended up and the words.
 pub(crate) fn read<R>(
 	source: &str,
 	options: Options,
-	entry: Entry,
-	finish: impl FnOnce(&mut Ast, Result<List, SyntaxError>, Options, &mut Words) -> R,
+	finish: impl FnOnce(&mut Ast, Result<NodeId, SyntaxError>, Options, &mut Words) -> R,
 ) -> R {
-	let typescript = options.has(Options::TYPESCRIPT) || entry == Entry::Svelte && svelte::typescript(source);
+	let typescript = options.has(Options::TYPESCRIPT) || options.has(Options::SVELTE) && svelte::typescript(source);
 	let options = if typescript {
 		options.with(Options::TYPESCRIPT)
 	} else {
@@ -441,22 +430,13 @@ pub(crate) fn read<R>(
 	};
 	SESSION.with(|session| {
 		let session = &mut *session.borrow_mut();
-		session.typescript = typescript;
-		let slot = &mut session.trees[typescript as usize];
-		let reused = slot.take().map(|mut ast| {
-			ast.clear();
-			ast
-		});
-		let (mut ast, parsed) = parse_at(source, 0, entry, options, "", reused);
-		let mut parsed = match parsed {
-			Ok((roots, _)) => Ok(roots),
-			Err(error) => Err(*error),
-		};
-		if let Ok(roots) = parsed
-			&& entry != Entry::StyleSheet
+		let (mut ast, parsed) = crate::parser::parse(source, options, session.tree.take());
+		let mut parsed = parsed.map_err(|error| *error);
+		if let Ok(root) = parsed
+			&& !options.has(Options::CSS)
 		{
-			attach(&mut ast, source, roots);
-			scopes::analyze(&mut ast, roots);
+			attach(&mut ast, source, root);
+			scopes::analyze(&mut ast, root);
 			if let Some(error) = ast.scopes.as_mut().unwrap().error.take()
 				&& !options.has(Options::ERROR_RECOVERY)
 			{
@@ -469,7 +449,7 @@ pub(crate) fn read<R>(
 			ast.erased.clear();
 		}
 		let answer = finish(&mut ast, parsed, options, &mut session.words);
-		*slot = Some(ast);
+		session.tree = Some(ast);
 		answer
 	})
 }

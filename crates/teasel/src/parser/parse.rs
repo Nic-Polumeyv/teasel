@@ -31,13 +31,11 @@ pub struct Scratch {
 	/// The brackets open during a scan: closer, opener, what a `/` is after the closer.
 	frames: Vec<(Kind, u32, Slash)>,
 	/// What the parser held when the error it is unwinding from was met: recovery reads on from there.
-	pub(super) met: super::entry::Met,
+	pub(super) met: super::reader::Met,
 	/// The first bytes the host's stops start with, one bit each: a token starting with none is no stop.
 	pub(super) stop_firsts: [u64; 4],
-	/// One of the stops is a word TypeScript reads too: the entry may have to be read again.
+	/// One of the stops is a word TypeScript reads too: the read may have to be read again.
 	pub(super) stop_assertion: bool,
-	/// The text the stops above were read from.
-	pub(super) stops_of: String,
 }
 
 pub(crate) const MAX_DEPTH: u32 = 1000;
@@ -128,7 +126,7 @@ pub(crate) struct Parser<'a, const TS: bool> {
 	pub(super) tok: Token,
 	pub(super) prev_end: u32,
 	pub(super) ast: &'a mut Ast,
-	pub(super) scratch: &'a mut Scratch,
+	pub(super) scratch: Box<Scratch>,
 	/// Where the assignment expression being read starts: an arrow function can start only there.
 	pub(super) arrow_at: u32,
 	/// Where the first `yield` and `await` stand in the parameters being read.
@@ -155,9 +153,6 @@ pub(crate) struct Parser<'a, const TS: bool> {
 	/// The parameters about to be read are a class method's: they may be parameter properties.
 	pub(super) modifiers_ok: bool,
 	pub(super) options: crate::parser::Options,
-	/// The Svelte walker asks: the markup may declare what a script exports, and a node written
-	/// in parentheses is marked.
-	pub(super) walker: bool,
 	/// Reading goes on past an error.
 	pub(super) recover: bool,
 	/// Inside an attempt, where a read fails as a strict one would.
@@ -174,11 +169,9 @@ pub(crate) struct Parser<'a, const TS: bool> {
 	pub(super) unmatched: bool,
 	/// The token at the cursor is one of the host's, outside every bracket.
 	pub(super) stop_hit: bool,
-	/// Where TypeScript last read a host stop word as its own; and where the entry, read again, stops.
+	/// Where TypeScript last read a host stop word as its own; and where the read, made again, stops.
 	pub(super) stop_word_at: Option<u32>,
 	pub(super) forced_stop: Option<u32>,
-	/// Where the read started: a program starts there.
-	pub(super) base: u32,
 	/// More nodes than this is a read that stopped consuming input.
 	pub(super) tree_limit: usize,
 	/// Where the keyword read as a name stands: one spelled with an escape is no error there.
@@ -289,61 +282,6 @@ fn assignment(kind: Kind) -> Option<AssignmentOperator> {
 }
 
 impl<'a, const TS: bool> Parser<'a, TS> {
-	/// A parser reading with `lexer`, nothing read; TypeScript's tables are the caller's to clear.
-	pub(super) fn with_lexer(
-		src: &'a str,
-		ast: &'a mut Ast,
-		scratch: &'a mut Scratch,
-		options: crate::parser::Options,
-		lexer: Lexer<'a>,
-	) -> Self {
-		Parser {
-			src,
-			lexer,
-			tok: Token {
-				start: 0,
-				end: 0,
-				kind: Kind::Eof,
-				flags: 0,
-			},
-			prev_end: 0,
-			ast,
-			scratch,
-			arrow_at: u32::MAX,
-			yield_pos: 0,
-			await_pos: 0,
-			bare_arrow: false,
-			covering: false,
-			lists_forgotten: false,
-			ctx: Ctx {
-				can_await: true,
-				..Ctx::default()
-			},
-			depth: 0,
-			error: false,
-			err: None,
-			err_at: 0,
-			err_first: false,
-			in_type: false,
-			modifiers_ok: false,
-			options,
-			walker: false,
-			recover: false,
-			speculating: 0,
-			track: false,
-			stops: "",
-			nest: 0,
-			open: [0; 3],
-			unmatched: false,
-			stop_hit: false,
-			stop_word_at: None,
-			forced_stop: None,
-			base: 0,
-			tree_limit: usize::MAX,
-			liberal_at: u32::MAX,
-		}
-	}
-
 	/// The token at the cursor is the word `word`, written without an escape.
 	#[inline(always)]
 	pub(super) fn is_word(&self, word: &[u8]) -> bool {
@@ -352,15 +290,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			&& (t.end - t.start) as usize == word.len()
 			&& t.flags & ESCAPED == 0
 			&& &self.src.as_bytes()[t.start as usize..t.end as usize] == word
-	}
-
-	/// The next token of the lexer, split where a type stands.
-	pub(super) fn next_token(&mut self, regex: bool) -> Token {
-		let token = self.lexer.next(regex);
-		if TS && self.in_type {
-			return self.split_angle(token);
-		}
-		token
 	}
 
 	/// `bump` where brackets are counted and the host's stops tested: with stops, or under recovery.
@@ -827,7 +756,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 								self.stop_here();
 								return left;
 							}
-							// read as the assertion for now; the entry decides afterwards which one was the host's
+							// read as the assertion for now; `expression_root` decides afterwards which one was the host's
 							self.stop_word_at = Some(self.tok.start);
 						}
 						left = self.assertion(left, left_start, is_as);
@@ -1525,9 +1454,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		} else {
 			self.scratch.items.pop().unwrap().unwrap()
 		};
-		if self.walker {
-			self.ast.set_parenthesized(value);
-		}
 		value
 	}
 
@@ -1599,9 +1525,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		// under recovery an empty identifier stands in the parentheses
 		let name = self.ast.strings.intern("");
 		let value = self.ast.add(NodeKind::Identifier { name }, close.start, close.start);
-		if self.walker {
-			self.ast.set_parenthesized(value);
-		}
 		value
 	}
 
@@ -1655,9 +1578,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				} else {
 					self.scratch.items.pop().unwrap().unwrap()
 				};
-				if self.walker {
-					self.ast.set_parenthesized(value);
-				}
 				return Some(value);
 			}
 		}
@@ -1738,9 +1658,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		let inner = (self.yield_pos, self.await_pos);
 		self.yield_pos = if outer.0 != 0 { outer.0 } else { inner.0 };
 		self.await_pos = if outer.1 != 0 { outer.1 } else { inner.1 };
-		if self.walker {
-			self.ast.set_parenthesized(item);
-		}
 		Some(item)
 	}
 
@@ -2092,7 +2009,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		if !self.lists_forgotten {
 			self.forget_lists();
 		}
-		self.scratch
+		&mut self.scratch
 	}
 
 	// forgotten by `begin` for every read: test262 +0.15%, its files 15 tokens each

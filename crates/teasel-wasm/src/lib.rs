@@ -1,11 +1,15 @@
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
-use teasel::Options;
+
+/// Three words a buffer: the tree's, then the words'.
+const VIEWS_WORDS: usize = 3 * (teasel::ast::VIEWS.len() + 1);
 
 thread_local! {
 	static TEXT: RefCell<Cow<'static, str>> = const { RefCell::new(Cow::Borrowed("")) };
-	/// The count of the tree's buffers, then each one's address, room in bytes and element size; all zero before any parse.
-	static TREE: Cell<[u32; 148]> = const { Cell::new([0; 148]) };
+	/// Each of the answer's buffers by its address, room in bytes and element size, zero for a table no parse filled: the tree's, then the words'.
+	static VIEWS: Cell<[u32; VIEWS_WORDS]> = const { Cell::new([0; VIEWS_WORDS]) };
+	/// Where the last answer's buffers sat.
+	static SAT: Cell<u64> = const { Cell::new(0) };
 }
 
 #[unsafe(no_mangle)]
@@ -22,35 +26,23 @@ pub extern "C" fn alloc(len: u32) -> *mut u8 {
 }
 
 /// # Safety
-/// `ptr` is `capacity` bytes from `alloc`, `len` of them the source, taken over here. `flags` is
-/// the option word and `language` the engine's number for one. 0: words at `words_ptr`; 1: what
-/// is wrong with the call at `text_ptr`, for JavaScript to throw.
+/// `ptr` is `capacity` bytes from `alloc`, `len` of them the source, taken over here. `word` is
+/// the options as a number. 0: the answer's buffers sit where the last one's did; 2: `views` says
+/// where they sit now; 1: what is wrong with the call at `text_ptr`, for JavaScript to throw.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn parse(ptr: *mut u8, len: u32, capacity: u32, flags: u32, language: f64) -> u32 {
+pub unsafe extern "C" fn parse(ptr: *mut u8, len: u32, capacity: u32, word: f64) -> u32 {
 	let source = unsafe { Vec::from_raw_parts(ptr, len as usize, capacity as usize) };
 	let source = std::str::from_utf8(&source).map_err(|_| "the source is not UTF-8".to_string());
 	let parsed = source.and_then(|source| {
-		let entry = teasel::engine::entry(language)?;
-		teasel::engine::parse(source, Options(flags), entry);
-		Ok(())
+		Ok(teasel::engine::parse(source, teasel::engine::options(word)?))
 	});
 	match parsed {
-		Ok(()) => 0,
+		Ok(sits) => 2 * u32::from(SAT.replace(sits) != sits),
 		Err(message) => {
 			TEXT.set(Cow::Owned(message));
 			1
 		}
 	}
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn words_ptr() -> *const u32 {
-	teasel::engine::words(|w| w.as_ptr())
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn words_len() -> u32 {
-	teasel::engine::words(|w| w.len() as u32)
 }
 
 #[unsafe(no_mangle)]
@@ -63,26 +55,22 @@ pub extern "C" fn text_len() -> u32 {
 	TEXT.with(|t| t.borrow().len() as u32)
 }
 
-// the count of views, then each view's address, its room in bytes and its elements' size; zero before any parse
 #[unsafe(no_mangle)]
-pub extern "C" fn tree() -> *const u32 {
-	let mut out = [0u32; 148];
-	let mut count = 0;
-	let found = teasel::engine::tree(&mut |buffer| {
+pub extern "C" fn views() -> *const u32 {
+	let mut out = [0u32; VIEWS_WORDS];
+	let mut at = 0;
+	teasel::engine::views(&mut |buffer| {
 		if let Some(buffer) = buffer {
-			out[1 + 3 * count..][..3].copy_from_slice(&[
+			out[at..][..3].copy_from_slice(&[
 				buffer.as_ptr() as u32,
 				buffer.capacity_bytes() as u32,
 				buffer.element().size() as u32,
 			]);
 		}
-		count += 1;
+		at += 3;
 	});
-	if found.is_some() {
-		out[0] = count as u32;
-	}
-	TREE.set(out);
-	TREE.with(|t| t.as_ptr() as *const u32)
+	VIEWS.set(out);
+	VIEWS.with(|t| t.as_ptr() as *const u32)
 }
 
 #[unsafe(no_mangle)]

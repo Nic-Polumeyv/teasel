@@ -28,8 +28,7 @@ crate::layout::names! {
 		Namespace = "namespace",
 		/// A TypeScript enum body, where the members are names.
 		Enum = "enum",
-		/// A component's fragment or a block's body, where the markup's expressions sit; and the scope
-		/// of an expression, statement or pattern `parse_at` reads alone.
+		/// A component's fragment or a block's body, where the markup's expressions sit.
 		Fragment = "fragment",
 	}
 }
@@ -84,9 +83,9 @@ impl BindingKind {
 	}
 }
 
-pub type ScopeId = u32;
-pub type BindingId = u32;
-pub type ReferenceId = u32;
+pub(crate) type ScopeId = u32;
+pub(crate) type BindingId = u32;
+pub(crate) type ReferenceId = u32;
 
 crate::layout::record! {
 	#[derive(Clone, Copy, Debug)]
@@ -417,17 +416,17 @@ impl Scopes {
 
 /// What a node is visited as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Mode {
+pub(crate) enum Mode {
 	Expression,
 	/// A pattern that declares bindings of this kind.
 	Declare(BindingKind),
 }
 
 /// Runs an analysis under one outermost scope and puts the answer on the tree.
-fn analyze_with(ast: &mut Ast, kind: ScopeKind, root: Option<NodeId>, f: impl FnOnce(&mut Binder)) {
+fn analyze_with(ast: &mut Ast, kind: ScopeKind, root: NodeId, f: impl FnOnce(&mut Binder)) {
 	let reused = ast.scopes.take();
 	let mut binder = Binder::new(ast, reused);
-	binder.enter(kind, root, false);
+	binder.enter(kind, Some(root), false);
 	f(&mut binder);
 	binder.exit();
 	let walked = (
@@ -491,20 +490,14 @@ fn analyze_with(ast: &mut Ast, kind: ScopeKind, root: Option<NodeId>, f: impl Fn
 }
 
 /// Analyzes an answer: a component from its root, a program in a scope of its own.
-pub fn analyze(ast: &mut Ast, roots: List) {
-	let root = ast.list(roots).first().copied().flatten();
-	if ast.node(root.unwrap()).kind.is_svelte() {
-		return analyze_with(ast, ScopeKind::Module, root, |b| {
-			b.visit(root.unwrap(), Mode::Expression)
-		});
+pub(crate) fn analyze(ast: &mut Ast, root: NodeId) {
+	match ast.node(root).kind {
+		NodeKind::Program { body } => analyze_with(ast, ScopeKind::Module, root, |b| b.statements(body)),
+		_ => analyze_with(ast, ScopeKind::Module, root, |b| b.visit(root, Mode::Expression)),
 	}
-	let NodeKind::Program { body } = ast.node(root.unwrap()).kind else {
-		unreachable!()
-	};
-	analyze_with(ast, ScopeKind::Module, root, |b| b.statements(body));
 }
 
-pub struct Binder<'a> {
+pub(crate) struct Binder<'a> {
 	ast: &'a Ast,
 	out: Scopes,
 	envs: Vec<Env>,
@@ -596,10 +589,6 @@ impl<'a> Binder<'a> {
 		}
 	}
 
-	pub fn ast(&self) -> &'a Ast {
-		self.ast
-	}
-
 	fn kind(&self, id: NodeId) -> NodeKind {
 		self.ast.node(id).kind
 	}
@@ -612,7 +601,7 @@ impl<'a> Binder<'a> {
 		self.envs[self.env() as usize].scope
 	}
 
-	pub fn enter(&mut self, kind: ScopeKind, node: Option<NodeId>, arrow: bool) {
+	pub(crate) fn enter(&mut self, kind: ScopeKind, node: Option<NodeId>, arrow: bool) {
 		let parent = self.open.last().map(|&env| self.envs[env as usize].scope);
 		let function_depth =
 			parent.map_or(0, |p| self.out.scopes[p as usize].function_depth) + u32::from(kind == ScopeKind::Function);
@@ -676,7 +665,7 @@ impl<'a> Binder<'a> {
 
 	/// Opens the scope a binding owns, or reopens it when the binding declared one before, as
 	/// the blocks of one namespace share what they export.
-	pub fn enter_owned(&mut self, kind: ScopeKind, node: NodeId, binding: Option<BindingId>) {
+	pub(crate) fn enter_owned(&mut self, kind: ScopeKind, node: NodeId, binding: Option<BindingId>) {
 		if let Some(&shared) = binding.and_then(|b| self.owned.get(&b)) {
 			self.out.of_node.insert(node, self.envs[shared as usize].scope);
 			self.open.push(shared);
@@ -694,7 +683,7 @@ impl<'a> Binder<'a> {
 	}
 
 	/// The binding an identifier declares, once declared.
-	pub fn declared_by(&self, node: NodeId) -> Option<BindingId> {
+	pub(crate) fn declared_by(&self, node: NodeId) -> Option<BindingId> {
 		match self.out.of_identifier.get(node)? {
 			Role::Declares(binding) => Some(binding),
 			Role::Reference(reference) => {
@@ -705,7 +694,7 @@ impl<'a> Binder<'a> {
 	}
 
 	/// Leaves the scope: its environments close, the one that opened it last.
-	pub fn exit(&mut self) {
+	pub(crate) fn exit(&mut self) {
 		while let Some(env) = self.open.pop() {
 			if self.envs[env as usize].opens {
 				if self.envs[env as usize].parameters && !self.envs[env as usize].arrow {
@@ -846,7 +835,7 @@ impl<'a> Binder<'a> {
 
 	/// Declares `node`, an identifier, as `declaration` does: in the current scope, or for `var` in
 	/// the nearest scope that holds it. A name declared twice keeps its first binding.
-	pub fn declare_by(&mut self, node: NodeId, kind: BindingKind, declaration: NodeId) {
+	pub(crate) fn declare_by(&mut self, node: NodeId, kind: BindingKind, declaration: NodeId) {
 		let outer = self.declaring.replace(declaration);
 		self.declare(node, kind);
 		self.declaring = outer;
@@ -947,7 +936,7 @@ impl<'a> Binder<'a> {
 		self.declared(node, id, kind, true);
 	}
 
-	pub fn reference(&mut self, node: NodeId, write: bool, mutate: bool) {
+	pub(crate) fn reference(&mut self, node: NodeId, write: bool, mutate: bool) {
 		if let NodeKind::Identifier { name } = self.kind(node)
 			&& self.ast.str(name).is_empty()
 		{
@@ -975,7 +964,7 @@ impl<'a> Binder<'a> {
 		self.out.of_identifier.insert(node, Role::Reference(id));
 	}
 
-	pub fn statements(&mut self, list: List) {
+	pub(crate) fn statements(&mut self, list: List) {
 		self.list(list, Mode::Expression);
 	}
 
@@ -1123,7 +1112,7 @@ impl<'a> Binder<'a> {
 		)
 	}
 
-	pub fn visit(&mut self, id: NodeId, mode: Mode) {
+	pub(crate) fn visit(&mut self, id: NodeId, mode: Mode) {
 		self.visit_with(id, mode, true);
 	}
 
@@ -1842,29 +1831,21 @@ mod tests {
 	}
 
 	use super::*;
-	use crate::SyntaxError;
-	use crate::parser::{Entry, Options};
+	use crate::parser::Options;
 	use std::assert_matches;
 
-	fn analyzed((mut ast, parsed): (Ast, Result<(List, u32), SyntaxError>)) -> Ast {
-		let (roots, _) = parsed.unwrap();
-		analyze(&mut ast, roots);
+	fn analyzed((mut ast, parsed): (Box<Ast>, crate::parser::Result<NodeId>)) -> Box<Ast> {
+		analyze(&mut ast, parsed.unwrap());
 		ast
 	}
 
 	/// Every identifier as `name@start` with what it declares or refers to.
 	fn facts(src: &str) -> String {
-		facts_of(&analyzed(crate::parse_at(src, 0, Entry::Program, Options(0), "")))
+		facts_of(&analyzed(crate::parse(src, Options(0), None)))
 	}
 
 	fn ts_facts(src: &str) -> String {
-		facts_of(&analyzed(crate::parse_at(
-			src,
-			0,
-			Entry::Program,
-			Options(Options::TYPESCRIPT),
-			"",
-		)))
+		facts_of(&analyzed(crate::parse(src, Options(Options::TYPESCRIPT), None)))
 	}
 
 	fn facts_of(ast: &Ast) -> String {
@@ -1967,9 +1948,8 @@ mod tests {
 			facts("function f(a) { return a; }"),
 			"f@9 declares function in module\na@11 declares param in function\na@23 -> @11"
 		);
-		let (mut ast, parsed) = crate::parse_at("{#snippet s(a, b = a)}{/snippet}", 0, Entry::Svelte, Options::default(), "");
-		let (roots, _) = parsed.unwrap();
-		analyze(&mut ast, roots);
+		let (mut ast, parsed) = crate::parse("{#snippet s(a, b = a)}{/snippet}", Options(Options::SVELTE), None);
+		analyze(&mut ast, parsed.unwrap());
 		assert_eq!(ast.scopes.as_ref().unwrap().bindings.len(), 3);
 		// a declaration on the way, even a later one, is what a reference means: only an ambient
 		// one may be named `arguments`
@@ -1997,7 +1977,7 @@ mod tests {
 		// a class field or static block cannot say `arguments` at all
 		for src in ["class C { x = arguments }", "class C { static { arguments } }"] {
 			assert!(
-				crate::parse_at(src, 0, Entry::Program, Options::default(), "")
+				crate::parse(src, Options::default(), None)
 					.1
 					.is_err(),
 				"{src}"
@@ -2005,9 +1985,8 @@ mod tests {
 		}
 		// a component: each piece's root lists the `arguments` of the functions inside it
 		let src = "<script>let n = 1; function f() { return arguments; }</script>\n{(function () { return arguments + n; })()}";
-		let (mut ast, roots) = crate::parse_at(src, 0, Entry::Svelte, Options::default(), "");
-		let roots = roots.unwrap().0;
-		analyze(&mut ast, roots);
+		let (mut ast, root) = crate::parse(src, Options(Options::SVELTE), None);
+		analyze(&mut ast, root.unwrap());
 		let scopes = ast.scopes.as_ref().unwrap();
 		let mut implicit = 0;
 		for (i, binding) in scopes.bindings.iter().enumerate() {
@@ -2047,13 +2026,7 @@ mod tests {
 		);
 		{
 			let src = "(a as any).b = 1; (c!).d = 2; (e as any) = 3;";
-			let ast = analyzed(crate::parse_at(
-				src,
-				0,
-				Entry::Program,
-				Options(Options::TYPESCRIPT),
-				"",
-			));
+			let ast = analyzed(crate::parse(src, Options(Options::TYPESCRIPT), None));
 			let scopes = ast.scopes.as_ref().unwrap();
 			let flags: Vec<_> = scopes.references.iter().map(|r| (r.write, r.mutate)).collect();
 			assert_eq!(flags, [(false, true), (false, true), (true, false)]);
@@ -2063,13 +2036,7 @@ mod tests {
 	#[test]
 	fn typescript_declarations() {
 		let src = "import type { X } from 'm'; import { type Y, Z } from 'm'; export { type X }; enum E { A = 1, B = A } namespace N { export const n = 1; } namespace N { n; } export function f(): void; class C { m(@dec p) {} } function dec() {} function g(this: T, a) {} enum M { this = 1 }";
-		let ast = analyzed(crate::parse_at(
-			src,
-			0,
-			Entry::Program,
-			Options(Options::TYPESCRIPT),
-			"",
-		));
+		let ast = analyzed(crate::parse(src, Options(Options::TYPESCRIPT), None));
 		let scopes = ast.scopes.as_ref().unwrap();
 		let names: Vec<_> = scopes
 			.bindings
@@ -2122,13 +2089,7 @@ mod tests {
 	#[test]
 	fn typescript_values_and_types() {
 		let src = "enum E { A = x } namespace N { export const n: T = y as T; } let t: T; @d class C { constructor(public p: P) {} }";
-		let ast = analyzed(crate::parse_at(
-			src,
-			0,
-			Entry::Program,
-			Options(Options::TYPESCRIPT),
-			"",
-		));
+		let ast = analyzed(crate::parse(src, Options(Options::TYPESCRIPT), None));
 		let scopes = ast.scopes.as_ref().unwrap();
 		let names: Vec<_> = scopes
 			.bindings
@@ -2162,7 +2123,7 @@ mod tests {
 	#[test]
 	fn declarations_writes_and_top_level_await() {
 		let src = "let [a = 1, b] = c; a = b + 1; a++; for (b of c) {} function f(p) { g = p; } await c;";
-		let ast = analyzed(crate::parse_at(src, 0, Entry::Program, Options(0), ""));
+		let ast = analyzed(crate::parse(src, Options(0), None));
 		let scopes = ast.scopes.as_ref().unwrap();
 		let start = |id: Option<NodeId>| id.map(|id| ast.node(id).start);
 		let declarations: Vec<_> = scopes
@@ -2202,13 +2163,7 @@ mod tests {
 
 	#[test]
 	fn redeclarations_are_references() {
-		let ast = analyzed(crate::parse_at(
-			"(function () { var x; var x = 1; function x() {} });",
-			0,
-			Entry::Program,
-			Options::default(),
-			"",
-		));
+		let ast = analyzed(crate::parse("(function () { var x; var x = 1; function x() {} });", Options::default(), None));
 		let scopes = ast.scopes.as_ref().unwrap();
 		let start = |id: Option<NodeId>| id.map(|id| ast.node(id).start);
 		assert_eq!(scopes.bindings.len(), 1);
@@ -2234,13 +2189,7 @@ mod tests {
 
 	#[test]
 	fn imports_and_exports() {
-		let ast = analyzed(crate::parse_at(
-			"import { a } from 'a'; export { a as b }; function f() { return () => a; }",
-			0,
-			Entry::Program,
-			Options(0),
-			"",
-		));
+		let ast = analyzed(crate::parse("import { a } from 'a'; export { a as b }; function f() { return () => a; }", Options(0), None));
 		let scopes = ast.scopes.as_ref().unwrap();
 		assert_eq!(scopes.scopes.len(), 3);
 		let a = &scopes.bindings[0];
@@ -2262,10 +2211,9 @@ mod tests {
 		let mut room = Vec::new();
 		for round in 0..12 {
 			let (mut ast, parsed) =
-				crate::parse_at(&document(5 + round % 2), 0, Entry::Program, Options::default(), "");
-			let (roots, _) = parsed.unwrap();
+				crate::parse(&document(5 + round % 2), Options::default(), None);
 			ast.scopes = pool.take();
-			analyze(&mut ast, roots);
+			analyze(&mut ast, parsed.unwrap());
 			let scopes = ast.scopes.take().unwrap();
 			room.push(scopes.scratch.names.iter().map(|m| m.capacity()).sum::<usize>());
 			pool = Some(scopes);

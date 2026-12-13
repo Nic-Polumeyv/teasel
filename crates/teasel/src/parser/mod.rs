@@ -3,8 +3,8 @@
 //! returned.
 
 pub(crate) mod checks;
-pub(crate) mod entry;
 pub(crate) mod parse;
+pub(crate) mod reader;
 pub(crate) mod regexp;
 pub(crate) mod scan;
 pub(crate) mod stmt;
@@ -18,7 +18,7 @@ pub(crate) mod tests;
 #[cfg(test)]
 mod ts_tests;
 
-use crate::ast::{Ast, List};
+use crate::ast::{Ast, NodeId};
 use crate::error::SyntaxError;
 
 /// Errors travel boxed so every `Result` stays two words wide.
@@ -26,7 +26,8 @@ pub(crate) type Result<T, E = Box<SyntaxError>> = std::result::Result<T, E>;
 
 pub(crate) use parse::MAX_DEPTH;
 
-/// The switches of a parse as one word, a bit each; npm/src/decode.ts names the same bits.
+/// What a parse is asked: its switches and what its source is, one word, a bit each;
+/// npm/src/decode.ts names the same bits.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Options(pub u32);
 
@@ -36,10 +37,14 @@ impl Options {
 	/// JavaScript is not erased.
 	pub const ERASE: u32 = 2;
 	/// An error does not end the parse: a missing operand, name or pattern is an empty
-	/// `Identifier` of no width where it was expected, and a statement or entry that cannot be
-	/// read is skipped to the next stop token or unmatched closer, an empty `Identifier`
+	/// `Identifier` of no width where it was expected, and a statement or a host's read that cannot be
+	/// made is skipped to the next stop token or unmatched closer, an empty `Identifier`
 	/// standing for it.
 	pub const ERROR_RECOVERY: u32 = 4;
+	/// The source is a CSS stylesheet.
+	pub const CSS: u32 = 1 << 8;
+	/// The source is a Svelte component; a JavaScript module with neither.
+	pub const SVELTE: u32 = 1 << 9;
 
 	/// Whether any of `bits` is on.
 	pub const fn has(self, bits: u32) -> bool {
@@ -53,49 +58,27 @@ impl Options {
 	}
 }
 
-/// What a parse reads at its offset.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Entry {
-	#[default]
-	Program,
-	Expression,
-	Pattern,
-	Params,
-	Statement,
-	TypeParameters,
-	/// A CSS stylesheet on its own, the whole source.
-	StyleSheet,
-	/// A Svelte component, the whole source.
-	Svelte,
-}
-
-/// Parses one `entry` starting at `start` of a source, with positions of the whole: a program, a
-/// stylesheet, or what a host embedding JavaScript in a larger syntax reads at a point of it. A
-/// program reads to the end, where a hashbang at `start` is what it would be in the middle of a
-/// file; anything else stops where its grammar ends, or at one of `stop`, the
-/// host's own tokens separated by spaces, read outside every bracket the parse opened where the
-/// expression could end (TypeScript may read one as its own, see `Parser::reads_stop`). Returns
-/// the tree, its roots (one node, or the patterns of a parameter list) and the offset after
-/// everything the parse consumed. `reused` is an emptied tree from an earlier parse, its room kept.
-pub(crate) fn parse_at(
-	src: &str,
-	start: u32,
-	entry: Entry,
-	options: Options,
-	stop: &str,
-	reused: Option<Box<Ast>>,
-) -> (Box<Ast>, Result<(List, u32)>) {
-	if entry == Entry::StyleSheet {
-		let (mut ast, root) = crate::svelte::parse_stylesheet(src, reused);
-		let parsed = root.map(|root| (ast.add_list(&[Some(root)]), src.len() as u32));
-		return (ast, parsed);
-	}
-	if entry == Entry::Svelte {
-		let (mut ast, root) = crate::svelte::parse_component(src, options, reused);
-		let parsed = root.map(|root| (ast.add_list(&[Some(root)]), src.len() as u32));
-		return (ast, parsed);
-	}
-	entry::parse_at(src, start, entry, options, stop, reused)
+/// Parses the whole of `src` as `options` say it is, into `reused` when there is one: the tree of an
+/// earlier parse, emptied, its room kept. Returns the tree and its root.
+pub fn parse(src: &str, options: Options, reused: Option<Box<Ast>>) -> (Box<Ast>, Result<NodeId>) {
+	let mut ast = match reused {
+		Some(mut ast) => {
+			ast.clear();
+			ast
+		}
+		None => Box::new(Ast::sized(src.len())),
+	};
+	let root = if options.has(Options::CSS) {
+		crate::svelte::parse_stylesheet(src, &mut ast)
+	} else if options.has(Options::SVELTE) {
+		crate::svelte::parse_component(src, options, &mut ast)
+	} else {
+		let mut reader = reader::Reader::open(src, options, &mut ast);
+		let program = reader.program(0, src.len() as u32, false);
+		reader.close();
+		program
+	};
+	(ast, root)
 }
 
 /// The words that are more than a name somewhere: their facts, as bits.
@@ -144,13 +127,13 @@ use scan::{CLASS, DIGIT, ID_CONTINUE, ID_START, NEWLINE, REGEXP, SPACE, find, is
 use unicode::{is_id_continue, is_id_start};
 
 /// A line break stands between the token before and this one.
-pub const NEWLINE_BEFORE: u8 = 1;
+pub(crate) const NEWLINE_BEFORE: u8 = 1;
 /// A word written with a unicode escape, or a string or template chunk whose value is not its
 /// source text: whoever builds the node decodes it.
-pub const ESCAPED: u8 = 2;
+pub(crate) const ESCAPED: u8 = 2;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Token {
+pub(crate) struct Token {
 	pub start: u32,
 	pub end: u32,
 	pub kind: Kind,
@@ -160,7 +143,7 @@ pub struct Token {
 #[rustfmt::skip]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
-pub enum Kind {
+pub(crate) enum Kind {
 	Eof, Ident, PrivateName, Number, BigInt, String, RegExp,
 	/// A whole template, a head up to its first `${`, a middle from `}` to `${`, a tail from `}`.
 	Template, TemplateHead, TemplateMiddle, TemplateTail,
@@ -176,16 +159,16 @@ pub enum Kind {
 }
 
 impl Kind {
-	pub fn is_keyword(self) -> bool {
+	pub(crate) fn is_keyword(self) -> bool {
 		(Kind::Break as u8..=Kind::With as u8).contains(&(self as u8))
 	}
 }
 
-pub use crate::error::Code;
+pub(crate) use crate::error::Code;
 
 /// What an error is about, kept until the tree's strings can hold it.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Arg {
+pub(crate) enum Arg {
 	None,
 	Char(char),
 	Radix(u32),
@@ -193,14 +176,14 @@ pub enum Arg {
 
 /// The first error of the lexer: the input ends there.
 #[derive(Clone, Copy, Debug)]
-pub struct LexError {
+pub(crate) struct LexError {
 	pub code: Code,
 	pub pos: u32,
 	pub arg: Arg,
 }
 
 /// The token is a template the text ends inside: an error once it is read as one.
-pub const BROKEN: u8 = 4;
+pub(crate) const BROKEN: u8 = 4;
 
 /// Under recovery, no token: the one that did not lex was skipped, the cursor after it.
 const SKIPPED: u8 = 8;
@@ -208,7 +191,7 @@ const SKIPPED: u8 = 8;
 /// Asked of `rest` while tokens that do not lex are skipped: the next skip is the caller's.
 const SKIPPING: u8 = 16;
 
-pub use crate::ast::{Comment, CommentKind};
+pub(crate) use crate::ast::{Comment, CommentKind};
 
 // what a token's first byte starts
 #[derive(Clone, Copy)]
@@ -298,7 +281,7 @@ const fn singles() -> [Kind; 256] {
 	table
 }
 
-pub struct Lexer<'a> {
+pub(crate) struct Lexer<'a> {
 	src: &'a str,
 	pos: usize,
 	/// The first error and where; the input ends there, so every later token is `Eof`.
@@ -316,8 +299,8 @@ pub struct Lexer<'a> {
 }
 
 impl<'a> Lexer<'a> {
-	pub fn new(src: &'a str, keep_comments: bool) -> Self {
-		let mut lexer = Lexer {
+	pub(crate) fn new(src: &'a str, keep_comments: bool) -> Self {
+		Lexer {
 			src,
 			pos: 0,
 			error: None,
@@ -327,50 +310,39 @@ impl<'a> Lexer<'a> {
 			at_sign: false,
 			recover: false,
 			fail_pos: 0,
-		};
-		lexer.skip_hashbang();
-		lexer
-	}
-
-	/// A lexer at `pos` of a text, with the comments read so far: a hashbang is one only where
-	/// the text starts.
-	pub fn at(src: &'a str, pos: usize, comments: Vec<Comment>) -> Self {
-		let mut lexer = Lexer {
-			src,
-			pos,
-			error: None,
-			escaped_keyword: None,
-			comments,
-			keep_comments: true,
-			at_sign: false,
-			recover: false,
-			fail_pos: 0,
-		};
-		lexer.skip_hashbang();
-		lexer
-	}
-
-	fn skip_hashbang(&mut self) {
-		if self.pos == 0 && self.src.starts_with("#!") {
-			let end = 2 + line_end(&self.src.as_bytes()[2..]);
-			self.comment(0, end, CommentKind::Hashbang);
-			self.pos = end;
 		}
 	}
 
-	pub fn pos(&self) -> usize {
+	/// The cursor at `pos` for a read of its own: a hashbang is one only where the text starts.
+	pub(crate) fn start(&mut self, pos: usize) {
+		self.set_pos(pos);
+		self.fail_pos = 0;
+		if pos == 0 && self.src.starts_with("#!") {
+			self.hashbang();
+		}
+	}
+
+	#[cold]
+	#[inline(never)]
+	fn hashbang(&mut self) {
+		let end = 2 + line_end(&self.src.as_bytes()[2..]);
+		self.comment(0, end, CommentKind::Hashbang);
+		self.pos = end;
+	}
+
+	pub(crate) fn pos(&self) -> usize {
 		self.pos
 	}
 
 	/// The input ended where it stands: every later token is `Eof`.
-	pub fn end(&mut self) -> Token {
+	pub(crate) fn end(&mut self) -> Token {
 		let end = self.src.len();
 		self.pos = end;
 		token(end, end, Kind::Eof, 0)
 	}
 
 	/// The cursor moved to `pos`, with nothing read: one lexer reads every expression of a text.
-	pub fn set_pos(&mut self, pos: usize) {
+	pub(crate) fn set_pos(&mut self, pos: usize) {
 		self.pos = pos;
 		self.error = None;
 		self.escaped_keyword = None;
@@ -378,18 +350,27 @@ impl<'a> Lexer<'a> {
 
 	/// The cursor back at `pos`, where it stood before. An error met since stays: the same
 	/// text is read again, or the look ahead was the first to read it.
-	pub fn rewind(&mut self, pos: usize) {
+	pub(crate) fn rewind(&mut self, pos: usize) {
 		self.pos = pos;
 	}
 
+	/// The token at `pos`, where the cursor stood before, read again.
+	// a copy of `next` at each of the three places that ask, the WebAssembly module was 7.6 KB larger
+	// and the add-on 7.5 KB (2026-12-13)
+	#[inline(never)]
+	pub(crate) fn again(&mut self, pos: u32) -> Token {
+		self.pos = pos as usize;
+		self.next(false)
+	}
+
 	/// The byte the next token starts with, past spaces and comments, nothing read.
-	pub fn peek_byte(&self) -> Option<u8> {
+	pub(crate) fn peek_byte(&self) -> Option<u8> {
 		self.peek().map(|(b, _)| b)
 	}
 
 	/// After a `let`, whether what follows makes it a declaration: a bracket, or a name other
 	/// than `in` and `instanceof`; `nested` where only `let [` is told apart from a name.
-	pub fn declares_after_let(&self, nested: bool) -> bool {
+	pub(crate) fn declares_after_let(&self, nested: bool) -> bool {
 		let Some((b, pos)) = self.peek() else { return false };
 		if b == b'[' || b == b'\\' {
 			return true;
@@ -463,7 +444,7 @@ impl<'a> Lexer<'a> {
 	// spaces and line breaks, then a word or a one-byte punctuator: four tokens in five, read here
 	// so the caller's loop holds them without a call; the rest is `rest`
 	#[inline(always)]
-	pub fn next(&mut self, regex: bool) -> Token {
+	pub(crate) fn next(&mut self, regex: bool) -> Token {
 		let bytes = self.src.as_bytes();
 		let mut pos = self.pos;
 		let mut flags = 0u8;
@@ -685,12 +666,12 @@ impl<'a> Lexer<'a> {
 
 	/// The `/` or `/=` token read again as a regular expression: for a caller that asks for
 	/// tokens without saying what a `/` is.
-	pub fn regex(&mut self, slash: Token) -> Token {
+	pub(crate) fn regex(&mut self, slash: Token) -> Token {
 		self.regex_at(slash.start as usize, slash.flags, true)
 	}
 
 	/// The `<` or `>` a longer token starts with, alone: in a type, `>>` closes two lists.
-	pub fn angle(&mut self, token: Token) -> Token {
+	pub(crate) fn angle(&mut self, token: Token) -> Token {
 		let start = token.start as usize;
 		let kind = if self.src.as_bytes()[start] == b'<' { Kind::Lt } else { Kind::Gt };
 		self.pos = start + 1;
@@ -698,7 +679,7 @@ impl<'a> Lexer<'a> {
 	}
 
 	/// The `}` that ends a template's expression, read again as the template's next chunk.
-	pub fn template_continue(&mut self, brace: Token) -> Token {
+	pub(crate) fn template_continue(&mut self, brace: Token) -> Token {
 		let start = brace.start as usize;
 		self.template(start, start + 1, Kind::TemplateTail, Kind::TemplateMiddle, brace.flags)
 	}
@@ -711,7 +692,7 @@ impl<'a> Lexer<'a> {
 
 	/// Whether the next `count` tokens lex, read strictly and put back: under recovery a look
 	/// ahead that meets an error says nothing.
-	pub fn lexes_ahead(&mut self, count: u32) -> bool {
+	pub(crate) fn lexes_ahead(&mut self, count: u32) -> bool {
 		let (pos, comments, recover, escaped) = (self.pos, self.comments.len(), self.recover, self.escaped_keyword);
 		self.recover = false;
 		let mut clean = true;

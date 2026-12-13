@@ -6,14 +6,14 @@
 //! JavaScript, or a stylesheet or a Svelte component. `--erase` erases TypeScript: a module with
 //! `--typescript`, a component whose script tag says so.
 //!
-//! `teasel --batch` reads jobs from stdin, each a header line `LANGUAGE FLAGS LENGTH` followed by
-//! LENGTH bytes of source, and prints one JSON line per job. LANGUAGE is 0 for JavaScript, 1 for
-//! CSS, 2 for Svelte, as the engine takes it; FLAGS is the option word as the bridges take it.
+//! `teasel --batch` reads jobs from stdin, each a header line `FLAGS LENGTH` followed by LENGTH
+//! bytes of source, and prints one JSON line per job. FLAGS is the option word as the bridges
+//! take it.
 //! The JSON output reports UTF-16 offsets, as JavaScript counts them.
 
 use std::io::{self, BufRead, Read, Write};
 use std::process::ExitCode;
-use teasel::{Entry, Options, engine, estree};
+use teasel::{Options, engine, estree};
 
 fn batch() -> io::Result<()> {
 	let stdin = io::stdin();
@@ -28,13 +28,12 @@ fn batch() -> io::Result<()> {
 		}
 		let mut words = header.split_ascii_whitespace();
 		let mut word = || words.next().and_then(|w| w.parse::<u32>().ok());
-		let (Some(language), Some(flags), Some(length), None) = (word(), word(), word(), words.next()) else {
+		let (Some(flags), Some(length), None) = (word(), word(), words.next()) else {
 			return Err(io::Error::new(
 				io::ErrorKind::InvalidData,
 				format!("malformed header: {header:?}"),
 			));
 		};
-		let entry = engine::entry(f64::from(language)).map_err(|why| io::Error::new(io::ErrorKind::InvalidData, why))?;
 		let mut bytes = Vec::new();
 		(&mut input).take(length as u64).read_to_end(&mut bytes)?;
 		if bytes.len() != length as usize {
@@ -44,7 +43,8 @@ fn batch() -> io::Result<()> {
 			));
 		}
 		let source = String::from_utf8_lossy(&bytes);
-		out.write_all(estree::parse(&source, entry, Options(flags)).as_bytes())?;
+		let options = engine::options(f64::from(flags)).map_err(|why| io::Error::new(io::ErrorKind::InvalidData, why))?;
+		out.write_all(estree::parse(&source, options).as_bytes())?;
 		out.write_all(b"\n")?;
 		out.flush()?;
 	}
@@ -61,7 +61,6 @@ fn main() -> ExitCode {
 			}
 		};
 	}
-	let mut entry = Entry::Program;
 	let mut flags = 0;
 	let mut file = None;
 	for arg in args {
@@ -69,8 +68,8 @@ fn main() -> ExitCode {
 			"--typescript" => flags |= Options::TYPESCRIPT,
 			"--erase" => flags |= Options::ERASE,
 			"--recover" => flags |= Options::ERROR_RECOVERY,
-			"--stylesheet" => entry = Entry::StyleSheet,
-			"--svelte" => entry = Entry::Svelte,
+			"--stylesheet" => flags |= Options::CSS,
+			"--svelte" => flags |= Options::SVELTE,
 			flag if flag.starts_with("--") => {
 				eprintln!("teasel: {flag} is not an option");
 				return ExitCode::FAILURE;
@@ -89,6 +88,6 @@ fn main() -> ExitCode {
 			return ExitCode::FAILURE;
 		}
 	};
-	println!("{}", estree::parse(&source, entry, Options(flags)));
+	println!("{}", estree::parse(&source, Options(flags)));
 	ExitCode::SUCCESS
 }

@@ -6,9 +6,8 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use teasel::Entry;
 use teasel::Options;
-use teasel::ast::{Ast, List};
+use teasel::ast::{Ast, NodeId};
 use teasel::estree::parse;
 
 fn suite() -> Option<PathBuf> {
@@ -41,7 +40,7 @@ fn parsing(root: &Path) -> Vec<(String, String)> {
 }
 
 fn read(source: &str, flags: u32) -> String {
-	parse(source, Entry::Program, Options(flags))
+	parse(source, Options(flags))
 }
 
 #[test]
@@ -101,13 +100,13 @@ fn kept(json: &str) -> Vec<(u32, u32)> {
 #[test]
 fn kept_nodes_are_in_source_order() {
 	let options = Options(Options::TYPESCRIPT | Options::ERASE);
-	let answer = parse("class C { @a @b accessor x = 1; }", Entry::Program, options);
+	let answer = parse("class C { @a @b accessor x = 1; }", options);
 	assert_eq!(kept(&answer), [(10, 31), (10, 12), (13, 15)]);
 }
 
 /// Every node reached from `roots` that ends past its parent.
-fn escaped(path: &str, ast: &Ast, roots: List, out: &mut Vec<String>) {
-	let mut stack: Vec<_> = ast.list(roots).iter().flatten().copied().collect();
+fn escaped(path: &str, ast: &Ast, root: NodeId, out: &mut Vec<String>) {
+	let mut stack = vec![root];
 	let mut children = Vec::new();
 	while let Some(id) = stack.pop() {
 		let parent = ast.node(id);
@@ -132,8 +131,8 @@ fn no_child_ends_past_its_parent() {
 	let Some(root) = suite() else { return };
 	let mut wrong = Vec::new();
 	for (path, source) in parsing(&root) {
-		if let (ast, Ok((roots, _))) = teasel::parse_at(&source, 0, Entry::Program, Options(0), "") {
-			escaped(&path, &ast, roots, &mut wrong);
+		if let (ast, Ok(root)) = teasel::parse(&source, Options(0), None) {
+			escaped(&path, &ast, root, &mut wrong);
 		}
 	}
 	let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ts");
@@ -145,8 +144,8 @@ fn no_child_ends_past_its_parent() {
 		}
 		let source = fs::read_to_string(&file).unwrap();
 		let options = Options(Options::TYPESCRIPT);
-		if let (ast, Ok((roots, _))) = teasel::parse_at(&source, 0, Entry::Program, options, "") {
-			escaped(name, &ast, roots, &mut wrong);
+		if let (ast, Ok(root)) = teasel::parse(&source, options, None) {
+			escaped(name, &ast, root, &mut wrong);
 		}
 	}
 	assert!(wrong.is_empty(), "{}", wrong.join("\n"));

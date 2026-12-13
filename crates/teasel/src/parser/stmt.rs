@@ -28,14 +28,15 @@ pub(super) struct Head {
 }
 
 impl<'a, const TS: bool> Parser<'a, TS> {
-	/// The program from `start` to the end of the text, its first token at the cursor.
-	pub(super) fn program_from(&mut self, start: u32) -> Option<NodeId> {
+	/// The program from `start` to the end of the text, its first token at the cursor. A component's
+	/// `script` may export what its markup declares.
+	pub(super) fn program_from(&mut self, start: u32, script: bool) -> Option<NodeId> {
 		self.enter_scope(SCOPE_TOP);
 		self.body(Kind::Eof, TOP, None);
 		if !self.error && TS && self.options.has(crate::parser::Options::ERASE) {
 			self.mark_type_exports(0);
 		}
-		if !self.error && !self.walker {
+		if !self.error && !script {
 			self.check_exports();
 		}
 		if self.error || self.lexer.error.is_some() || self.lexer.escaped_keyword.is_some() {
