@@ -340,6 +340,12 @@ const fn ty(ty: Ty) -> &'static str {
 /// The whole source as `entry` reads it: a program, a stylesheet or a Svelte component. Its words
 /// at `words`.
 pub fn parse(source: &str, options: Options, entry: Entry) {
+	// a program the bridges read is a module, as a component's scripts are
+	let options = if entry == Entry::Program {
+		options.with(Options::MODULE)
+	} else {
+		options
+	};
 	let positions = Positions::new(source);
 	read(source, options, entry, 0, |ast, parsed, options, words| {
 		let failed = parsed.is_err();
@@ -361,7 +367,7 @@ pub fn parse(source: &str, options: Options, entry: Entry) {
 					.wrapping_mul(0x9e37_79b9_7f4a_7c15);
 			}
 		};
-		ast.views(options.typescript(), &mut note);
+		ast.views(options.has(Options::TYPESCRIPT), &mut note);
 		words.extend_from_slice(&[sits as u32, (sits >> 32) as u32]);
 		if let Err(error) = parsed {
 			let span = positions.span(&mut Cursor::default(), error.pos, error.end);
@@ -425,8 +431,8 @@ pub fn entry(index: f64) -> Result<Entry, String> {
 const FAILED: u32 = 1 << 31;
 
 /// Parses with the session's tree of its language, in TypeScript when a component's script tag
-/// says so; `finish` gets the tree, its roots or the error the parse failed with, the options as
-/// they ended up and the words.
+/// says so, erasing only TypeScript; `finish` gets the tree, its roots or the error the parse
+/// failed with, the options as they ended up and the words.
 pub(crate) fn read<R>(
 	source: &str,
 	options: Options,
@@ -434,16 +440,16 @@ pub(crate) fn read<R>(
 	offset: u32,
 	finish: impl FnOnce(&mut Ast, Result<List, SyntaxError>, Options, &mut Words) -> R,
 ) -> R {
-	let says = entry == Entry::Svelte && svelte::typescript(source);
-	let options = if !options.typescript() && says {
+	let typescript = options.has(Options::TYPESCRIPT) || entry == Entry::Svelte && svelte::typescript(source);
+	let options = if typescript {
 		options.with(Options::TYPESCRIPT)
 	} else {
-		options
+		options.without(Options::ERASE)
 	};
 	SESSION.with(|session| {
 		let session = &mut *session.borrow_mut();
-		session.typescript = options.typescript();
-		let slot = &mut session.trees[options.typescript() as usize];
+		session.typescript = typescript;
+		let slot = &mut session.trees[typescript as usize];
 		let reused = slot.take().map(|mut ast| {
 			ast.clear();
 			ast

@@ -28,7 +28,7 @@ fn components() {
 	for file in common::inputs(&dir) {
 		let stem = file.file_stem().unwrap().to_str().unwrap();
 		let source = fs::read_to_string(&file).unwrap();
-		let mut flags = Options::MODULE;
+		let mut flags = 0;
 		for (word, bit) in [("erase", Options::ERASE), ("recover", Options::ERROR_RECOVERY)] {
 			if stem.contains(word) {
 				flags |= bit;
@@ -56,10 +56,7 @@ fn every_prefix_answers() {
 		for (end, _) in source.char_indices().chain([(source.len(), ' ')]) {
 			for recover in [false, true] {
 				let recovery = if recover { Options::ERROR_RECOVERY } else { 0 };
-				svelte(
-					&source[..end],
-					Options::MODULE | recovery,
-				);
+				svelte(&source[..end], recovery);
 			}
 		}
 	}
@@ -96,7 +93,7 @@ fn svelte_tests() {
 		eprintln!("skipped: no tests/svelte");
 		return;
 	}
-	let sets = [0, Options::ERROR_RECOVERY, Options::ERASE];
+	let sets = [0, Options::ERROR_RECOVERY, Options::TYPESCRIPT | Options::ERASE];
 	let mut list = Vec::new();
 	files(&root, &root, &mut list);
 	let mut lines = Vec::new();
@@ -163,7 +160,7 @@ fn batch_headers() {
 fn unfinished_input() {
 	let parse = |source: &str, recover: bool| {
 		let recovery = if recover { Options::ERROR_RECOVERY } else { 0 };
-		svelte(source, Options::MODULE | recovery)
+		svelte(source, recovery)
 	};
 	assert!(parse("<a x=\"", true).contains("\"type\":\"Root\""));
 	let comment = parse("<a /*xx", true);
@@ -190,7 +187,7 @@ fn unfinished_input() {
 /// the scan's eight bytes fall.
 #[test]
 fn raw_text_ends_at_its_closing_tag() {
-	let parse = |source: &str| svelte(source, Options::MODULE);
+	let parse = |source: &str| svelte(source, 0);
 	let unclosed = format!(r#""code":"{}","args":["script"]"#, Code::ElementUnclosed.name());
 	let unended = format!(r#""code":"{}","args":["</script>"]"#, Code::ExpectedToken.name());
 	for pad in 0..9 {
@@ -326,7 +323,7 @@ fn a_component_error_is_sveltes() {
 		("<div {if}>", Code::UnexpectedReservedWord, r#""if""#, 6, 6),
 		("</br>", Code::VoidElementInvalidContent, "", 0, 0),
 	] {
-		let answer = svelte(source, Options::MODULE);
+		let answer = svelte(source, 0);
 		assert!(
 			answer.contains(&format!(
 				r#""code":"{}","args":[{args}],"pos":{pos},"end":{end}}}"#,
@@ -340,7 +337,7 @@ fn a_component_error_is_sveltes() {
 // a branch in a block that has none is refused at its colon
 #[test]
 fn a_block_without_branches_takes_none() {
-	let answer = svelte("{#key items}x{:else}y{/key}", Options::MODULE);
+	let answer = svelte("{#key items}x{:else}y{/key}", 0);
 	assert!(
 		answer.contains(&format!(
 			r#""code":"{}","args":[],"pos":14,"#,
@@ -354,7 +351,7 @@ fn a_block_without_branches_takes_none() {
 // starts with: `{.5}` and `{email}` are expressions, `{#eac a}` a misspelled block
 #[test]
 fn a_marker_read_halfway_is_another_word() {
-	let parse = |text: &str| svelte(text, Options::MODULE);
+	let parse = |text: &str| svelte(text, 0);
 	for text in [
 		"{.5}",
 		"<a b={.5}></a>",
@@ -382,12 +379,12 @@ fn a_marker_read_halfway_is_another_word() {
 // an expression stands in an element's text, a block does not
 #[test]
 fn markers_stand_where_they_may() {
-	let answer = svelte("<textarea>a {x}</textarea>", Options::MODULE);
+	let answer = svelte("<textarea>a {x}</textarea>", 0);
 	assert!(
 		!answer.contains("error") && answer.contains("\"type\":\"ExpressionTag\""),
 		"{answer}"
 	);
-	let answer = svelte("<textarea>{#if a}b{/if}</textarea>", Options::MODULE);
+	let answer = svelte("<textarea>{#if a}b{/if}</textarea>", 0);
 	assert!(
 		answer.contains(&format!(
 			r#""code":"{}","args":["if","inside <textarea>"]"#,
@@ -400,7 +397,7 @@ fn markers_stand_where_they_may() {
 // a tag under `svelte:` needs a rule of its own; under any other prefix it reads as any other
 #[test]
 fn a_reserved_prefix_needs_a_rule() {
-	let parse = |text: &str| svelte(text, Options::MODULE);
+	let parse = |text: &str| svelte(text, 0);
 	let answer = parse("<x:foo></x:foo>");
 	assert!(answer.contains("\"type\":\"RegularElement\""), "{answer}");
 	let answer = parse("<svelte:head></svelte:head><y:foo></y:foo>");
@@ -420,7 +417,7 @@ fn a_reserved_prefix_needs_a_rule() {
 fn a_slot_in_a_shadow_root_is_an_element() {
 	let answer = svelte(
 		"<div data-x><slot/></div><div shadowrootmode><slot/></div>",
-		Options::MODULE,
+		0,
 	);
 	assert_eq!(answer.matches("\"type\":\"SlotElement\"").count(), 1, "{answer}");
 	assert!(
@@ -434,7 +431,7 @@ fn a_slot_in_a_shadow_root_is_an_element() {
 #[test]
 fn the_first_chunk_of_this_names_a_dynamic_element() {
 	let tag = |source: &str| {
-		let answer = svelte(source, Options::MODULE);
+		let answer = svelte(source, 0);
 		let at = answer.find("\"tag\":{").unwrap_or_else(|| panic!("{answer}")) + 6;
 		answer[at..at + answer[at..].find('}').unwrap() + 1].to_string()
 	};
@@ -453,7 +450,7 @@ fn the_first_chunk_of_this_names_a_dynamic_element() {
 	// the parts left out are in no scope and referenced by nothing
 	let scoped = svelte(
 		"<script>let a, b;</script><svelte:element this=\"{a}{b}\" />",
-		Options::MODULE,
+		0,
 	);
 	assert!(
 		scoped.contains("\"binding\":0,") && !scoped.contains("\"binding\":1,"),
@@ -461,8 +458,8 @@ fn the_first_chunk_of_this_names_a_dynamic_element() {
 	);
 	// but they are read: an error in one is the component's, and recovery keeps the tag
 	let broken = "<svelte:element this=\"h{b +}\" />";
-	assert!(svelte(broken, Options::MODULE).starts_with("{\"node\":null,"));
-	let recovered = svelte(broken, Options::MODULE | Options::ERROR_RECOVERY);
+	assert!(svelte(broken, 0).starts_with("{\"node\":null,"));
+	let recovered = svelte(broken, Options::ERROR_RECOVERY);
 	assert!(
 		recovered.contains(r#""tag":{"type":"Literal","start":22,"end":23,"root":0,"value":"h","raw":"h"}"#),
 		"{recovered}"
@@ -472,7 +469,7 @@ fn the_first_chunk_of_this_names_a_dynamic_element() {
 		"<svelte:component this=\"a{b}\" />",
 		"<svelte:component this=\"{a}{b}\" />",
 	] {
-		let answer = svelte(source, Options::MODULE);
+		let answer = svelte(source, 0);
 		assert!(answer.starts_with("{\"node\":null,"), "{source}: {answer}");
 	}
 }
@@ -480,7 +477,7 @@ fn the_first_chunk_of_this_names_a_dynamic_element() {
 // a field a block's head did not read is null, or absent where Svelte leaves it out
 #[test]
 fn an_unread_field_is_null_or_absent() {
-	let answer = svelte("{#each xs}{/each}", Options::MODULE);
+	let answer = svelte("{#each xs}{/each}", 0);
 	assert!(
 		answer.contains("\"context\":null")
 			&& !answer.contains("\"index\"")
@@ -493,7 +490,7 @@ fn an_unread_field_is_null_or_absent() {
 // Svelte's own rules: void elements, where a tag may stand, what a directive says, what may not repeat
 #[test]
 fn svelte_rules() {
-	let parse = |text: &str| svelte(text, Options::MODULE);
+	let parse = |text: &str| svelte(text, 0);
 	let code =
 		|answer: &str, code: Code, args: &str| answer.contains(&format!(r#""code":"{}","args":[{args}]"#, code.name()));
 	let answer = parse("<br><!DOCTYPE html><div></div>");
@@ -542,7 +539,7 @@ fn svelte_rules() {
 fn a_repeating_branch_is_listed() {
 	let parse = |source: &str, recover: bool| {
 		let recovery = if recover { Options::ERROR_RECOVERY } else { 0 };
-		svelte(source, Options::MODULE | recovery)
+		svelte(source, recovery)
 	};
 	let answer = parse("{#if a}1{:else if b}2{:else if c}3{:else}4{/if}", false);
 	assert!(
@@ -612,7 +609,7 @@ fn a_repeating_branch_is_listed() {
 // it stands, a body after the fields of its scope, a list where its branch stands
 #[test]
 fn a_block_has_one_shape() {
-	let parse = |source: &str| svelte(source, Options::MODULE);
+	let parse = |source: &str| svelte(source, 0);
 	let ordered = |answer: &str, keys: &[&str]| {
 		let at = |key: &str| {
 			answer
@@ -669,20 +666,12 @@ fn component_phases() {
 		documents.push((path.clone(), fs::read_to_string(path).unwrap()));
 	}
 	for (name, source) in &documents {
-		for (flags, label) in [
-			(Options::MODULE, "module"),
-			(
-				Options::MODULE,
-				"module scopes comments",
-			),
-		] {
-			let mut best = f64::MAX;
-			for _ in 0..300 {
-				let t = std::time::Instant::now();
-				teasel::engine::parse(source, Options(flags), Entry::Svelte);
-				best = best.min(t.elapsed().as_secs_f64() * 1e6);
-			}
-			eprintln!("{best:9.2} µs  {name} {label}");
+		let mut best = f64::MAX;
+		for _ in 0..300 {
+			let t = std::time::Instant::now();
+			teasel::engine::parse(source, Options::default(), Entry::Svelte);
+			best = best.min(t.elapsed().as_secs_f64() * 1e6);
 		}
+		eprintln!("{best:9.2} µs  {name}");
 	}
 }

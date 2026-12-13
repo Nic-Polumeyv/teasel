@@ -46,17 +46,17 @@ Root 0..93
 
 The markup's nodes are Svelte's: elements (`RegularElement`, `Component`, `SvelteHead` and the other `svelte:` tags), `Text` and `Comment`, attributes and directives (`Attribute`, `SpreadAttribute`, `BindDirective`, `OnDirective`, …), blocks (`IfBlock`, `EachBlock`, `AwaitBlock`, `KeyBlock`, `SnippetBlock`) and tags (`ExpressionTag`, `HtmlTag`, `ConstTag`, `RenderTag`, …). Every JavaScript expression, pattern and script inside them is ESTree. The package's TypeScript types name every node and field: `AST.Root`, `AST.EachBlock` and so on, exported as the namespace `AST`.
 
-A component is TypeScript when a script tag says `lang="ts"`. Its scripts are read as modules.
+A component is TypeScript when a script tag says `lang="ts"`, and is then read in the TS-ESTree shape. Its scripts are read as modules.
 
 ## JavaScript and CSS
 
-`parseModule` reads JavaScript or TypeScript as a module, and `parseCss` reads a stylesheet:
+`parseModule` reads JavaScript as a module, and `parseCss` reads a stylesheet:
 
 ```js
 import { parseModule, parseCss } from '@teasel/parser';
 
-parseModule('let x: number = 1', { typescript: true }).node; // an ESTree Program
-parseCss('a { color: red }').node;                           // a StyleSheet
+parseModule('let x = 1').node;     // an ESTree Program
+parseCss('a { color: red }').node; // a StyleSheet
 ```
 
 `children` is exported too: for every node type a parse answers with, the fields that hold a node or a list of nodes, which is what a walk over the tree follows. `extras` lists the fields TypeScript may add to a node of any type.
@@ -70,12 +70,14 @@ Each of the three returns an object, the answer. Its `node` is the tree, or `nul
 
 A component's nodes written in parentheses have `parenthesized: true`; a module's do not.
 
-A stylesheet's answer has its `node` alone. The options:
+A stylesheet's answer has its `node` alone.
 
-- `errorRecovery`: a tree where a parse would fail. See below.
-- `typescript: true` reads TypeScript, in the TS-ESTree shape. `typescript: 'erase'` reads it and removes the types in the same pass, and adds `typescript`, the list of what could not be removed because it does something at runtime: enums, namespaces with values, parameter properties, `export =`, `import =`, decorators and accessor fields.
+`parse` takes two options, `parseModule` and `parseCss` none:
 
-`parseCss` takes `errorRecovery` alone. An unknown option, or a value an option does not take, throws a `TypeError`.
+- `erase` hands back JavaScript for a component in TypeScript: the types are removed in the same pass, and the answer adds `typescript`, the list of what could not be removed because it does something at runtime: enums, namespaces with values, parameter properties, `export =`, `import =`, decorators and accessor fields. A component in JavaScript is read as it is.
+- `errorRecovery`: a tree where a parse would fail. See Errors.
+
+An unknown option, or a value that is not `true` or `false`, throws a `TypeError`.
 
 ## Positions
 

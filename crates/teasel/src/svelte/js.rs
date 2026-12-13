@@ -125,7 +125,7 @@ impl<'a> Walker<'a> {
 	/// The JavaScript at the cursor, read by the parser into the same tree; the
 	/// cursor moves past it.
 	pub(super) fn js(&mut self, entry: JsEntry, stop: &str) -> Result<List> {
-		if self.options.typescript() {
+		if self.options.has(Options::TYPESCRIPT) {
 			self.js_in::<true>(entry, stop)
 		} else {
 			self.js_in::<false>(entry, stop)
@@ -149,7 +149,7 @@ impl<'a> Walker<'a> {
 	}
 
 	pub(super) fn program(&mut self, start: u32, end: u32) -> Result<NodeId> {
-		if self.options.typescript() {
+		if self.options.has(Options::TYPESCRIPT) {
 			self.program_in::<true>(start, end)
 		} else {
 			self.program_in::<false>(start, end)
@@ -194,7 +194,7 @@ impl<'a> Walker<'a> {
 		}
 		let end = self.at;
 		let word = &self.src[start as usize..end as usize];
-		if reserved(word) || (self.options.has(Options::MODULE) && word == "await") {
+		if reserved(word) || word == "await" {
 			self.report_at(start, start, Code::UnexpectedReservedWord, &[word])?;
 		}
 		let name = self.intern(word);

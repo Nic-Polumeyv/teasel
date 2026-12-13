@@ -36,6 +36,13 @@ async function svelteInternal(): Promise<(text: string) => unknown> {
 	};
 }
 
+// a piece cut out of a component, read as TypeScript when the component was: the package's own functions go by a script tag the piece has lost
+async function pieces() {
+	const { engine } = await import('../dist/engine/node.js');
+	const { decode, WORD } = await import('../src/decode.ts');
+	return (text: string, typescript: boolean, language: number) => decode(engine.parse(text, typescript ? WORD.typescript : 0, language), text, engine);
+}
+
 // a child: one job, timed alone, because the decoder builds code per option set, and one process given several parses each of them slower
 if (process.argv[2] === '--child') {
 	process.once('message', async ({ job, inputs, rounds, warmup, gc }: Request) => {
@@ -50,7 +57,8 @@ if (process.argv[2] === '--child') {
 		} else {
 			// index.ts reaches the engine through #engine, which is this module, so the wrapper sees every parse
 			const { engine } = await import('../dist/engine/node.js');
-			const { parse, parseModule } = await import('../src/index.ts');
+			const { parse } = await import('../src/index.ts');
+			const read = await pieces();
 			const own = engine.parse;
 			(engine as { parse: typeof own }).parse = (...args) => {
 				const start = performance.now();
@@ -62,8 +70,8 @@ if (process.argv[2] === '--child') {
 			};
 			run =
 				job === 'teasel' ? ([text]) => parse(text)
-				: job === 'scripts' ? ([text, typescript]) => parseModule(text, { typescript })
-				: ([text, typescript]) => parse(text, { typescript });
+				: job === 'scripts' ? ([text, typescript]) => read(text, typescript, 0)
+				: ([text, typescript]) => read(text, typescript, 2);
 		}
 		const answer: Answer = { totals: [], engines: [] };
 		for (let round = 0; round < warmup + rounds; round++) {
@@ -121,7 +129,8 @@ async function main() {
 	// only what both accept is timed: a parser that stops at the first error would look fast on what it rejects
 	const internal = await svelteInternal();
 	const { parse: sveltePublic } = await import('svelte/compiler');
-	const { parse, parseModule } = await import('../src/index.ts');
+	const { parse } = await import('../src/index.ts');
+	const read = await pieces();
 	const { load } = await import('../dist/engine/addon.js');
 	const accepts = (f: () => unknown) => {
 		try {
@@ -167,8 +176,8 @@ async function main() {
 	}
 	if (docs.length === 0) throw new Error('no file both parsers accept');
 	// the pieces cut out may not stand alone: a script whose exports name template bindings, a template whose TypeScript lost its script
-	const scriptsOk = scripts.filter(([text, typescript]) => parseModule(text, { typescript }).node !== null);
-	const templatesOk = templates.filter(([text, typescript]) => parse(text, { typescript }).node !== null);
+	const scriptsOk = scripts.filter(([text, typescript]) => read(text, typescript, 0).node !== null);
+	const templatesOk = templates.filter(([text, typescript]) => read(text, typescript, 2).node !== null);
 
 	const time = (job: Job, inputs: Input[]) =>
 		new Promise<Answer>((resolve, reject) => {

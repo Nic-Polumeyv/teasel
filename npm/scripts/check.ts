@@ -7,9 +7,8 @@ import { join } from 'node:path';
 import { load } from '../dist/engine/addon.js';
 import { engine as native } from '../dist/engine/node.js';
 import { compile } from '../dist/engine/wasm.js';
-import { decode, LINKED, REFERENCE, SCOPE } from '../dist/decode.js';
+import { decode, LINKED, REFERENCE, SCOPE, WORD } from '../dist/decode.js';
 import type { Engine } from '../dist/types.js';
-import { flags, type Flags as Options } from '../dist/options.js';
 import { target } from './target.ts';
 
 // without the addon node.js is the wasm engine already, and every diff would pass
@@ -129,42 +128,24 @@ function numbered(answer: Decoded) {
 
 // the addon's answers as JSON, each with the batch job that asks the binary for the same
 const jobs: { name: string; source: string; header: string; tree: string }[] = [];
-function json(name: string, source: string, options: Options, language: number) {
-	const on = flags(options);
+function json(name: string, source: string, on: number, language: number) {
 	const tree = JSON.stringify(numbered(decode(native.parse(source, on, language), source, native)), as_json);
 	jobs.push({ name, source, header: header(language, on), tree });
 	report(`${name} wasm`, differ(outcome(wasm, source, on, language), outcome(native, source, on, language)));
-}
-
-// a whole component
-function component(name: string, source: string, options: Options) {
-	const switches = Object.entries(options).flatMap(([key, value]) => (value === true ? [key] : value ? [`${key}:${value}`] : []));
-	json(`${name} component ${switches.join('+')}`, source, options, SVELTE);
 }
 
 const script_re = /<script((?:\s+(?:"[^"]*"|'[^']*'|[^>"'])*)?)>([\s\S]*?)<\/script>/g;
 for (const file of files) {
 	const text = readFileSync(file, 'utf8');
 	if (file.endsWith('.css')) {
-		json(file, text, {}, STYLESHEET);
+		json(file, text, 0, STYLESHEET);
 		continue;
 	}
 	const svelte = file.endsWith('.svelte');
-	if (svelte) {
-		const typescript = /lang=["']?ts/.test(text);
-		component(file, text, {});
-		component(file, text, { typescript: typescript ? 'erase' : false });
-		component(file, text, { typescript, errorRecovery: true });
-	}
+	if (svelte) for (const on of [0, WORD.erase, WORD.errorRecovery]) json(`${file} component ${on}`, text, on, SVELTE);
 	const sources: [string, boolean][] = svelte ? [...text.matchAll(script_re)].map((m) => [m[2], /lang=["']?ts/.test(m[1] ?? '')]) : [[text, file.endsWith('.ts')]];
-	for (const [source, typescript] of sources) {
-		const runs: Options[] = [
-			{ sourceType: 'module', typescript },
-			{ sourceType: 'module', typescript: typescript ? 'erase' : false },
-			{ typescript },
-		];
-		for (const options of runs) json(file, source, options, JS);
-	}
+	// the binary reads a script unless its word says module
+	for (const [source, typescript] of sources) for (const erase of [0, WORD.erase]) json(file, source, WORD.module | (typescript ? WORD.typescript : 0) | erase, JS);
 }
 {
 	let input = '';

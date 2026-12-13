@@ -33,7 +33,7 @@ pub(crate) fn parse_at(
 		0
 	};
 	let ast = reused.unwrap_or_else(|| Box::new(Ast::sized(budget)));
-	if options.typescript() {
+	if options.has(Options::TYPESCRIPT) {
 		read::<true>(src, start, end, entry, options, stop, ast)
 	} else {
 		read::<false>(src, start, end, entry, options, stop, ast)

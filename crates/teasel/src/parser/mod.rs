@@ -26,25 +26,22 @@ pub(crate) type Result<T, E = Box<SyntaxError>> = std::result::Result<T, E>;
 
 pub(crate) use parse::MAX_DEPTH;
 
-/// The switches of a parse as one word, two bits per option in the order of npm/src/options.ts,
-/// holding the index of the option's value.
+/// The switches of a parse as one word, a bit each; npm/src/decode.ts names the same bits.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Options(pub u32);
 
 impl Options {
-	const fn at(slot: u32, index: u32) -> u32 {
-		index << (2 * slot)
-	}
 	/// An ES module: strict mode, top-level `await`, `import` and `export`.
-	pub const MODULE: u32 = Self::at(0, 1);
-	pub const TYPESCRIPT: u32 = Self::at(1, 1);
-	/// TypeScript, erased on output: what erasure cannot express is listed as `typescript`.
-	pub const ERASE: u32 = Self::at(1, 2);
+	pub const MODULE: u32 = 1;
+	pub const TYPESCRIPT: u32 = 2;
+	/// TypeScript erased on output: what erasure cannot express is listed as `typescript`.
+	/// JavaScript is not erased.
+	pub const ERASE: u32 = 4;
 	/// An error does not end the parse: a missing operand, name or pattern is an empty
 	/// `Identifier` of no width where it was expected, and a statement or entry that cannot be
 	/// read is skipped to the next stop token or unmatched closer, an empty `Identifier`
 	/// standing for it.
-	pub const ERROR_RECOVERY: u32 = Self::at(2, 1);
+	pub const ERROR_RECOVERY: u32 = 8;
 
 	/// Whether any of `bits` is on.
 	pub const fn has(self, bits: u32) -> bool {
@@ -55,10 +52,6 @@ impl Options {
 	}
 	pub const fn without(self, bits: u32) -> Options {
 		Options(self.0 & !bits)
-	}
-	/// On for `typescript: true` and `'erase'` alike.
-	pub const fn typescript(self) -> bool {
-		self.has(Self::TYPESCRIPT | Self::ERASE)
 	}
 }
 

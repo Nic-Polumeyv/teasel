@@ -19,11 +19,7 @@ use crate::{Code, Entry, Options, SyntaxError};
 
 /// The options of a TypeScript parse: these, read as TypeScript.
 pub(crate) fn typescript(options: Options) -> Options {
-	if options.typescript() {
-		options
-	} else {
-		options.with(Options::TYPESCRIPT)
-	}
+	options.with(Options::TYPESCRIPT)
 }
 
 /// An error with its arguments read from the strings of its parse.

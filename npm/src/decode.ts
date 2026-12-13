@@ -3,7 +3,6 @@
 
 import type { Tree, Views } from './types.ts';
 import { CODES } from './codes.ts';
-import { SLOT, type Flags } from './options.ts';
 
 // symbol keys: ten times cheaper than a WeakMap entry, and skipped by JSON, Object.keys and for-in
 export const SCOPE = Symbol('scope');
@@ -1088,9 +1087,10 @@ function comments(S: State, parent: Decoded | undefined): Decoded[] {
 
 const filled = (tree: Tree, words: Uint32Array, lens: number, at: number) => (words[lens + at] === 0 ? null : (tree[at] as Uint32Array).subarray(0, words[lens + at]));
 
-// `words[lens]`: the options the answer was read with, as `flags` packed them, TypeScript on when a component's script tag said so, and whether the parse failed; each view's length follows it, then where the tree's buffers sit
-const slot = (key: keyof Flags, index = 3) => index << (2 * SLOT[key]);
-const FAILED = 1 << 31, TS_OPTION = slot('typescript'), ERASED = slot('typescript', 2);
+// `words[lens]`: the options the answer was read with, TypeScript on when a component's script tag said so and erasure off where nothing is TypeScript, and whether the parse failed; each view's length follows it, then where the tree's buffers sit
+/** The engine's option word bit by bit, as `Options` in parser/mod.rs has it; a bridge reads every program as a module. */
+export const WORD = { module: 1, typescript: 2, erase: 4, errorRecovery: 8 } as const;
+const FAILED = 1 << 31;
 
 function table(S: State, tree: Tree, words: Uint32Array, lens: number, rows: Rows, at: number): Decoded[] {
 	const build = rows.build;
@@ -1173,7 +1173,7 @@ export function decode(words: Uint32Array, source: string, engine: Views): Decod
 	const C = compile(engine);
 	const lens = 1 + words[0];
 	const what = words[lens];
-	const typescript = (what & TS_OPTION) !== 0;
+	const typescript = (what & WORD.typescript) !== 0;
 	const G = typescript ? (C.ts ??= language(C.layout, C.layout.views.ts!, true)) : C.js;
 	const at = G.at;
 	const lo = words[lens + at.sits], hi = words[lens + at.sits + 1];
@@ -1186,7 +1186,7 @@ export function decode(words: Uint32Array, source: string, engine: Views): Decod
 		if (moved) G.state = undefined;
 		return failure(C, tree, words, lens, at, source);
 	}
-	const erase = (what & ERASED) !== 0;
+	const erase = (what & WORD.erase) !== 0;
 	const spans = words[lens + at.spans] !== 0;
 	const scoped = words[lens + at.scopes] !== 0;
 	const config = (scoped ? FACTS : 0) | (erase ? ERASE : 0);

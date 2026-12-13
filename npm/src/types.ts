@@ -166,7 +166,7 @@ export interface Parsed<T> {
 	locate(offset: number): Position;
 	/** Every comment read, in source order: the objects the nodes hold as `leadingComments`, `trailingComments` and `innerComments`. */
 	comments: Comment[];
-	/** What erasure left in place; with `typescript: 'erase'`. */
+	/** What erasure left in place; with `erase`, for a component in TypeScript. */
 	typescript?: Kept[];
 	/** TypeScript type positions bind nothing. */
 	scopes: Scope[];

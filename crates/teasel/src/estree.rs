@@ -132,7 +132,7 @@ impl<'a> Writer<'a> {
 		if self.ast.is_parenthesized(id) {
 			self.bool("parenthesized", true);
 		}
-		if self.options.typescript() {
+		if self.options.has(Options::TYPESCRIPT) {
 			self.extras(id);
 		}
 		if let Some(&attached) = self.ast.attached.get(id) {

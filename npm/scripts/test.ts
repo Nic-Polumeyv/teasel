@@ -20,7 +20,12 @@ const m = await import('../src/index.ts');
 type Any = any;
 // a component, JavaScript and CSS, each by its own function
 const read: (text: string, options?: Any) => Any = m.parse;
-const js: (text: string, options?: Any) => Any = m.parseModule;
+const js: (text: string) => Any = m.parseModule;
+// what the package asks of the engine for no one: a module in TypeScript, erased or recovered, by the engine's word
+const { decode, WORD } = await import('../src/decode.ts');
+const { engine } = await import('#engine');
+const JAVASCRIPT = 0, CSS = 1;
+const raw = (text: string, word: number, language = JAVASCRIPT): Any => decode(engine.parse(text, word, language), text, engine);
 // a parse that could not answer returned its error, which is what `says`
 const refused = (answer: Any, says: object | ((error: Any) => boolean)) => {
 	assert.deepEqual([Object.keys(answer), Object.keys(answer.error)], [['node', 'error'], ['code', 'args', 'pos', 'end']]);
@@ -28,7 +33,7 @@ const refused = (answer: Any, says: object | ((error: Any) => boolean)) => {
 	if (typeof says === 'function') assert.ok(says(answer.error), JSON.stringify(answer.error));
 	else assert.partialDeepStrictEqual(answer.error, says);
 };
-const css: (text: string, options?: Any) => Any = m.parseCss;
+const css: (text: string) => Any = m.parseCss;
 const tables = await import('../src/children.ts');
 const { scopeOf, referenceOf, parentOf }: Record<'scopeOf' | 'referenceOf' | 'parentOf', (node: Any) => Any> = m;
 // a component's script tag that makes it TypeScript
@@ -38,9 +43,9 @@ const last = (source: string, options?: Options): Any => read(source, options).n
 const text = (source: string, node: Any) => source.slice(node.start, node.end);
 
 {
-	const parse = (source: string, options?: Options): Any => js(source, options);
-	const program = (source: string, options?: Options): Any => parse(source, options).node;
-	const typed = parse('let x: number = 1; // done', { typescript: true });
+	const parse = js;
+	const program = (source: string): Any => parse(source).node;
+	const typed = raw('let x: number = 1; // done', WORD.typescript);
 	assert.equal(typed.node.sourceType, 'module');
 	assert.equal(typed.node.body[0].declarations[0].id.typeAnnotation.typeAnnotation.type, 'TSNumberKeyword');
 	assert.equal(typed.node.body[0].trailingComments[0].value, ' done');
@@ -81,18 +86,18 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 	const declaration = read('{let }', { errorRecovery: true }).node.fragment.nodes[0].declaration;
 	assert.equal(declaration.type, 'VariableDeclaration');
 	assert.deepEqual(JSON.parse(JSON.stringify(declaration.declarations[0].id)), { type: 'Identifier', start: 5, end: 5, name: '' });
-	const broken = parse('x = "abc\ny = ', { errorRecovery: true });
+	const broken = raw('x = "abc\ny = ', WORD.errorRecovery);
 	assert.deepEqual(broken.node.body.map((statement: Any) => [statement.type, statement.end]), [['ExpressionStatement', 8], ['ExpressionStatement', 13]]);
-	const sentence = (source: string, options?: Options) => {
-		const { error } = parse(source, options);
+	const sentence = (source: string, word = 0) => {
+		const { error } = raw(source, word);
 		assert.deepEqual([error.code, error.end], ['js_parse_error', error.pos]);
 		return error.args[0];
 	};
 	assert.equal(sentence('let a; let a;'), "Identifier 'a' has already been declared");
 	assert.equal(sentence('/a{2,1}/u;'), 'Invalid regular expression: Numbers out of order in quantifier');
 	assert.equal(sentence('eval = 1;'), 'Binding or assigning to eval in strict mode');
-	assert.equal(sentence('class C { static public x }', { typescript: true }), "'public' modifier must precede 'static' modifier");
-	const scoped = parse('let = f(a, b)', { errorRecovery: true });
+	assert.equal(sentence('class C { static public x }', WORD.typescript), "'public' modifier must precede 'static' modifier");
+	const scoped = raw('let = f(a, b)', WORD.errorRecovery);
 	assert.equal(scoped.bindings.length, 0);
 	assert.equal(referenceOf(scoped.node.body[0].declarations[0].id), undefined);
 	assert.equal(referenceOf(scoped.node.body[0].declarations[0].init.callee).binding, null);
@@ -115,22 +120,19 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 	refused(parse('x = ;'), (e: Any) => e.code === 'js_parse_error' && e.pos === 4 && e.end === 4 && e.args.length === 1);
 	refused(parse('x = '), (e: Any) => e.code === 'js_parse_error' && e.args[0] === 'Unexpected token' && e.pos === 4 && e.end === 4);
 	refused(parse('/a'), (e: Any) => e.code === 'js_parse_error' && e.args[0] === 'Unterminated regular expression' && e.pos === 1);
-	assert.throws(() => parse('x', { ranges: true } as Any), TypeError);
-	assert.throws(() => parse('x', { ecmaVersion: 2020 } as Any), TypeError);
-	assert.throws(() => parse('x', { preserveParens: true } as Any), TypeError);
+	assert.throws(() => read('x', { ranges: true } as Any), TypeError);
+	assert.throws(() => read('x', { typescript: true } as Any), TypeError);
+	assert.throws(() => read('x', { erase: 'yes' } as Any), TypeError);
+	assert.doesNotThrow(() => read('x', { erase: false, errorRecovery: undefined }));
 	assert.equal(parse('return').node, null);
 	assert.equal(parse('super.x').node, null);
 	assert.equal(parse('export { x }').node, null);
-	// a text is always a module, and the engine's other dials are not the package's to offer
-	assert.throws(() => parse('x', { sourceType: 'module' } as Any), TypeError);
-	assert.throws(() => read('x', { sourceType: 'module' } as Any), TypeError);
-	assert.throws(() => css('a {}', { typescript: true } as Any), TypeError);
-	assert.throws(() => read('x', { parenthesized: true } as Any), TypeError);
-	const ts = { typescript: true };
-	assert.doesNotThrow(() => parse('class C { @dec #x = 1; @dec declare y: number; m(@dec p) {} }', ts));
-	assert.doesNotThrow(() => parse('const D = @dec class { @dec #x = 1 }', ts));
-	assert.throws(() => parse('x', { decorators: 'legacy' } as Any), TypeError);
-	assert.doesNotThrow(() => parse('class C { m(@dec p) {} }', ts));
+	// a text is always a module: the engine's word has no bit a bridge reads a script by
+	assert.equal(parse('x').node.sourceType, 'module');
+	assert.equal(raw('with (a) b;', 0).node, null);
+	// a module is JavaScript, and a component TypeScript by its script tag alone
+	refused(parse('let x: number = 1'), { code: 'js_parse_error', pos: 5 });
+	for (const source of ['class C { @dec #x = 1; @dec declare y: number; m(@dec p) {} }', 'const D = @dec class { @dec #x = 1 }', 'class C { m(@dec p) {} }']) assert.notEqual(raw(source, WORD.typescript).node, null);
 	{
 		// a component's answer lists each piece of JavaScript it holds, with its share of the tables
 		const answer = read('<script>let a = 1;</script>{a + b}');
@@ -232,11 +234,10 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 	}
 	{
 		// a namespace declared twice reopens its scope: both read it, and it names the last
-		const [first, second] = js('namespace A { let a; } namespace A { let b; }', { typescript: true }).node.body;
+		const [first, second] = raw('namespace A { let a; } namespace A { let b; }', WORD.typescript).node.body;
 		assert.equal(scopeOf(first), scopeOf(second));
 		assert.equal(scopeOf(second).node, second);
 	}
-	assert.throws(() => parse('x', { typescript: 'nonsense' } as Any), TypeError);
 
 	// positions are UTF-16 offsets into the whole component
 	const braces = '{a} {"é"} {b /* c */}';
@@ -244,12 +245,19 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 	assert.deepEqual(spaced.node.fragment.nodes.map((n: Any) => [n.type, n.start, n.end]), [['ExpressionTag', 0, 3], ['Text', 3, 4], ['ExpressionTag', 4, 9], ['Text', 9, 10], ['ExpressionTag', 10, 21]]);
 	assert.equal(spaced.comments[0].start, 13);
 	assert.deepEqual(spaced.locate(13), { line: 1, column: 13 });
-	const erased = parse('import type T from "t"; export const x: T = (1 as any)!; enum E {}', { typescript: 'erase' });
-	assert.equal(erased.node.body.length, 2);
-	assert.equal(erased.node.body[0].declaration.declarations[0].init.type, 'Literal');
-	assert.equal('typeAnnotation' in erased.node.body[0].declaration.declarations[0].id, false);
+	// erasure is of a component in TypeScript: one in JavaScript is read as it is
+	const typescript = '<script lang="ts">import type T from "t"; export const x: T = (1 as any)!; enum E {}</script>';
+	const erased = read(typescript, { erase: true });
+	const body = erased.node.instance.content.body;
+	assert.equal(body.length, 2);
+	assert.equal(body[0].declaration.declarations[0].init.type, 'Literal');
+	assert.equal('typeAnnotation' in body[0].declaration.declarations[0].id, false);
 	assert.deepEqual(erased.typescript.map((k: Any) => k.type), ['TSEnumDeclaration']);
-	assert.throws(() => parse('let x: number = 1', { typescript: true, erase: true } as Any), TypeError);
+	assert.equal(read(typescript).node.instance.content.body.length, 3);
+	assert.equal('typescript' in read(typescript), false);
+	const javascript = '<script>class C { @dec accessor x = 1 }</script>{(a)}';
+	assert.deepEqual(read(javascript, { erase: true }), read(javascript));
+	assert.equal('typescript' in read(javascript, { erase: true }), false);
 	const template = '<script>\n  let a = 1;\n</script>\n{a}';
 	const placed = read(template);
 	const script = placed.node.instance.content;
@@ -261,7 +269,7 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 	assert.deepEqual(sheet.node.children.map((rule: Any) => rule.type), ['Rule']);
 	assert.deepEqual(JSON.parse(JSON.stringify(sheet.node.comments)), [{ type: 'CSSComment', value: ' top ', start: 0, end: 9 }]);
 	refused(css('div { color: }'), (e: Any) => e.code === 'css_empty_declaration' && e.pos === 6 && e.end === 12);
-	const half = css('a { b: c } div { color: } p { q: r }', { errorRecovery: true });
+	const half = raw('a { b: c } div { color: } p { q: r }', WORD.errorRecovery, CSS);
 	assert.deepEqual(half.node.children.map((rule: Any) => rule.end), [10]);
 	assert.equal(program('"﻿a"; "bc"; zz').body[2].expression.name, 'zz');
 	assert.throws(() => read(42 as Any), TypeError);
@@ -269,9 +277,6 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 	const whole = JSON.stringify(parse(twice).node);
 	assert.equal(read(`{${twice.slice(11)}}`).node.fragment.nodes[0].expression.type, 'CallExpression');
 	assert.equal(JSON.stringify(parse(twice).node), whole);
-	assert.throws(() => parse('x', { locations: true } as Any), TypeError);
-	assert.throws(() => parse('x', { typescript: 'yes' } as Any), TypeError);
-	const { engine } = await import('#engine');
 	for (const language of [3, -1, 1.5, NaN]) {
 		assert.throws(() => engine.parse('a;', 0, language), / is no language/);
 	}
@@ -450,8 +455,8 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 		for (const key of Object.keys(value)) walk(node ? value : holder, value[key], key === 'comments');
 	};
 	const decoder = readFileSync(new URL('../src/decode.ts', import.meta.url), 'utf8');
-	for (const typescript of [true, 'erase'] as const) walk(undefined, js(decoder, { typescript }).node);
-	walk(undefined, js('[1, , 3]; function f(this: T, a: number, b?: string) {} /* c */ // d', { typescript: 'erase' }).node);
+	for (const erase of [0, WORD.erase]) walk(undefined, raw(decoder, WORD.typescript | erase).node);
+	walk(undefined, raw('[1, , 3]; function f(this: T, a: number, b?: string) {} /* c */ // d', WORD.typescript | WORD.erase).node);
 	const dir = new URL('../../crates/teasel/tests/hosts/svelte/', import.meta.url);
 	for (const file of readdirSync(dir).filter((f) => !f.endsWith('.json'))) {
 		walk(undefined, read(readFileSync(new URL(file, dir), 'utf8'), { errorRecovery: true }).node);
@@ -531,7 +536,7 @@ assert.equal(read('<x:foo></x:foo>').node.fragment.nodes[0].type, 'RegularElemen
 	refused(js(chains), deep);
 	refused(js('x = ' + 'class extends '.repeat(40_000) + 'a' + ' {}'.repeat(40_000)), { ...deep, pos: 13962 });
 	refused(js('new '.repeat(9_999) + 'x'), deep);
-	refused(js('type A = ' + 'B<'.repeat(999) + 'C' + '>'.repeat(999), { typescript: true }), deep);
+	refused(raw('type A = ' + 'B<'.repeat(999) + 'C' + '>'.repeat(999), WORD.typescript), deep);
 	refused(read('<a>'.repeat(40_000) + '</a>'.repeat(40_000)), deep);
 	assert.equal(js('x').node.body.length, 1);
 	// tried: 501 rules deep in each sheet, a tree the decoder without code generation holds only once V8 has optimized it
@@ -635,9 +640,9 @@ if (name !== 'native') {
 		seen.clear();
 		listed.clear();
 	};
-	for (const text of files('fixtures/js/', '.js')) observe(js(text, { errorRecovery: true }).node);
+	for (const text of files('fixtures/js/', '.js')) observe(raw(text, WORD.errorRecovery).node);
 	check(tables.children, 'js fixtures');
-	for (const text of files('fixtures/ts/', '.ts')) observe(js(text, { typescript: true, errorRecovery: true }).node);
+	for (const text of files('fixtures/ts/', '.ts')) observe(raw(text, WORD.typescript | WORD.errorRecovery).node);
 	check(tables.children, 'ts fixtures');
 	for (const text of files('hosts/svelte/', '.svelte')) observe(read(text, { errorRecovery: true }).node);
 	// a stylesheet read on its own is walked by the same table
@@ -657,10 +662,10 @@ if (name !== 'native') {
 	const sources = (dir: string) => readdirSync(new URL(dir, fixtures)).filter((file) => !file.endsWith('.json')).map((file) => readFileSync(new URL(`${dir}${file}`, fixtures), 'utf8'));
 	const comments = ['leadingComments', 'trailingComments', 'innerComments'];
 	const acorn = [...comments, 'regex', 'bigint', 'directive'];
-	for (const [dir, options, where] of [
-		['js/', {}, acorn],
-		['ts/', { typescript: true }, [...comments, 'regex', 'bigint']],
-		['ts/', { typescript: 'erase' }, [...acorn, 'decorators']],
+	for (const [dir, word, where] of [
+		['js/', 0, acorn],
+		['ts/', WORD.typescript, [...comments, 'regex', 'bigint']],
+		['ts/', WORD.typescript | WORD.erase, [...acorn, 'decorators']],
 	] as const) {
 		const shapes = new Map<string, string>();
 		const walk = (value: Any) => {
@@ -668,11 +673,11 @@ if (name !== 'native') {
 			if (Array.isArray(value)) return value.forEach(walk);
 			if (typeof value.type === 'string') {
 				const keys = Object.keys(value).filter((key) => !(where as readonly string[]).includes(key)).join();
-				assert.equal(keys, shapes.get(value.type) ?? (shapes.set(value.type, keys), keys), `${dir} ${options.typescript ?? false}: a second shape of ${value.type}`);
+				assert.equal(keys, shapes.get(value.type) ?? (shapes.set(value.type, keys), keys), `${dir} ${word}: a second shape of ${value.type}`);
 			}
 			for (const key in value) walk(value[key]);
 		};
-		for (const text of sources(dir)) walk(js(text, options).node);
+		for (const text of sources(dir)) walk(raw(text, word).node);
 	}
 }
 
@@ -733,6 +738,10 @@ function types(text: string) {
 	m.parentOf(doc.node.instance!.content)?.type === 'Script';
 	// @ts-expect-error a component is always a module
 	m.parse(text, { sourceType: 'module' });
-	// @ts-expect-error a stylesheet takes no option of a component's
-	m.parseCss(text, { typescript: true });
+	// @ts-expect-error a stylesheet takes no options, nor does a module
+	m.parseCss(text, {});
+	// @ts-expect-error
+	m.parseModule(text, {});
+	// @ts-expect-error a component is TypeScript by its script tag
+	m.parse(text, { typescript: true });
 }
