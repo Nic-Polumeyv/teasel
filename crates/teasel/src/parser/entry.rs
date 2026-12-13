@@ -783,8 +783,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	/// A backquote read alone, where a template is read after all: the template from it.
 	pub(super) fn whole_template(&mut self) {
 		let t = self.tok;
-		self.lexer.rewind(t.start as usize);
-		let mut token = self.lexer.next(false);
+		let mut token = self.lexer.again(t.start);
 		token.flags |= t.flags & super::NEWLINE_BEFORE;
 		self.tok = token;
 		if token.kind == Kind::TemplateHead && self.track {

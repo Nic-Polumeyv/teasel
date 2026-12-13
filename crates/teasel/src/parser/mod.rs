@@ -361,6 +361,15 @@ impl<'a> Lexer<'a> {
 		self.pos = pos;
 	}
 
+	/// The token at `pos`, where the cursor stood before, read again.
+	// a copy of `next` at each of the three places that ask, the WebAssembly module was 7.6 KB larger
+	// and the add-on 7.5 KB (2026-12-13)
+	#[inline(never)]
+	pub(crate) fn again(&mut self, pos: u32) -> Token {
+		self.pos = pos as usize;
+		self.next(false)
+	}
+
 	/// The byte the next token starts with, past spaces and comments, nothing read.
 	pub(crate) fn peek_byte(&self) -> Option<u8> {
 		self.peek().map(|(b, _)| b)

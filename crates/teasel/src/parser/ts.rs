@@ -639,8 +639,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	/// The token at the cursor read again as the place it stands in now reads it.
 	fn relex(&mut self) {
 		let newline = self.tok.flags & NEWLINE_BEFORE;
-		self.lexer.rewind(self.tok.start as usize);
-		let mut token = self.lexer.next(false);
+		let mut token = self.lexer.again(self.tok.start);
 		if self.in_type {
 			token = self.split_angle(token);
 		}
