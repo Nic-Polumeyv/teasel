@@ -68,7 +68,7 @@ Each of the three returns an object, the answer. Its `node` is the tree, or `nul
 - `comments`: every comment in source order. The same objects go in `leadingComments`, `trailingComments` and `innerComments` on the nodes.
 - `scopes`, `bindings` and `references`, and for a component `roots`. See Scopes.
 
-An expression the markup holds that is written in parentheses has `parenthesized: true`; nothing inside it has, and nothing in a `{const}`, a `{@const}` or a script.
+The expression of a tag, a block, an attribute or a directive has `parenthesized: true` when it is written in parentheses, and no other node has: nothing inside one, nothing a `{const}`, `{@const}` or `{@debug}` holds, no pattern, nothing in a script.
 
 A stylesheet's answer has its `node` alone.
 

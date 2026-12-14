@@ -200,6 +200,16 @@ impl<'a> Walker<'a> {
 		self.js(false, stop)
 	}
 
+	/// An expression that is part of what a tag declares or names, a `{@const}`'s value or a `{@debug}`'s
+	/// names, and not the expression of a tag, a block, an attribute or a directive, the ones Svelte
+	/// asks about parentheses of: it carries no mark, as a `{const}`'s value, read as a statement, has none.
+	pub(super) fn unmarked(&mut self, stop: &'static str) -> Result<NodeId> {
+		let before = self.tree().nodes.len();
+		let read = self.expression_of(stop);
+		self.ast().parenthesized.truncate(before);
+		read
+	}
+
 	pub(super) fn pattern(&mut self, stop: &'static str) -> Result<NodeId> {
 		let start = self.at;
 		self.js(true, stop).map_err(|error| self.pattern_error(start, error))

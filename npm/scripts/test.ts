@@ -123,6 +123,7 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 			assert.equal('parenthesized' in init || 'parenthesized' in (init.expression ?? {}), false, source);
 		}
 	}
+	assert.equal('parenthesized' in last('{@debug (a)}').identifiers[0], false);
 	refused(read('{#if a}{@const x = a, b}{/if}'), (e: Any) => e.code === 'const_tag_invalid_expression');
 	assert.equal(read('{#if a}{@const x = (a, b)}{/if}').node.fragment.nodes[0].consequent.nodes[0].declaration.declarations[0].init.type, 'SequenceExpression');
 
