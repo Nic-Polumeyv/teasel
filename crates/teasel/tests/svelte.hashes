@@ -21,7 +21,7 @@ compiler-errors/samples/component-slot-nested-error/main.svelte 0867fde134a53c4a
 compiler-errors/samples/component-slot-nested-error-2/main.svelte bca88f0e21841578
 compiler-errors/samples/component-slot-nested-error-3/main.svelte fcc8933545e661e2
 compiler-errors/samples/const-tag-cyclical/main.svelte dda97691b9de6b36
-compiler-errors/samples/const-tag-sequence/main.svelte 2329282a1401214b
+compiler-errors/samples/const-tag-sequence/main.svelte ef1b028ba4038a4f
 compiler-errors/samples/const-tag-snippet-invalid-reference-1/main.svelte 51f6ecada062568d
 compiler-errors/samples/const-tag-snippet-invalid-reference-2/main.svelte fe06eb0ee209ec59
 compiler-errors/samples/const-tag-whitespace/main.svelte 040e948ca6877852
@@ -775,7 +775,7 @@ parser-modern/samples/attachments/input.svelte 5c14ef7b08be4e79
 parser-modern/samples/comment-before-function-binding/input.svelte 892909d631a26225
 parser-modern/samples/comment-before-script/input.svelte e3d5329dd387fd37
 parser-modern/samples/comment-in-tag/input.svelte a03ab624a39771b6
-parser-modern/samples/const-tag-parenthesized-init/input.svelte c5de27dd8eb99b46
+parser-modern/samples/const-tag-parenthesized-init/input.svelte 9e5c1d0999ca11d0
 parser-modern/samples/css-nth-of-minified/input.svelte 8b7c86ba74c13c5b
 parser-modern/samples/css-nth-syntax/input.svelte 7ddc12f874870af9
 parser-modern/samples/css-pseudo-classes/input.svelte c22dc0bb35d7b2ba
@@ -1346,7 +1346,7 @@ runtime-legacy/samples/bitmask-overflow-slot-5/Echo.svelte 4d65acba60500a18
 runtime-legacy/samples/bitmask-overflow-slot-5/main.svelte a9fdc5e7f061a54f
 runtime-legacy/samples/bitmask-overflow-slot-6/Slotted.svelte 01cfbf1c9451f1b1
 runtime-legacy/samples/bitmask-overflow-slot-6/main.svelte 298e472f5d859db0
-runtime-legacy/samples/block-expression-assign/main.svelte 22d70e49fa5b3872
+runtime-legacy/samples/block-expression-assign/main.svelte ec5cc4c16af51f90
 runtime-legacy/samples/block-expression-fn-call/main.svelte 4cd81a4e935202f1
 runtime-legacy/samples/block-expression-member-access/main.svelte e8f377e73512e228
 runtime-legacy/samples/class-boolean/main.svelte 7c24debde60fd6f7

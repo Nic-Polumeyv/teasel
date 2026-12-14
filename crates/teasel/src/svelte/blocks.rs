@@ -593,7 +593,10 @@ impl<'a> Walker<'a> {
 		self.expect("=")?;
 		self.space();
 		let init_at = self.at;
+		let before = self.tree().nodes.len();
 		let init = self.expression_of("")?;
+		// the value of a declaration, as in a `{const}`, and no expression of the markup's: nothing asks whether it stood in parentheses
+		self.ast().parenthesized.truncate(before);
 		let declarator_end = self.at;
 		let init_node = *self.tree().node(init);
 		if matches!(init_node.kind, NodeKind::SequenceExpression { .. })
