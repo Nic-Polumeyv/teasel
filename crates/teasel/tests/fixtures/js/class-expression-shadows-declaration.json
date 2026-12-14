@@ -82,17 +82,13 @@
 			"name": "A",
 			"kind": "class",
 			"scope": 0,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		},
 		{
 			"name": "A",
 			"kind": "class-name",
 			"scope": 2,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		}
 	],
 	"references": []

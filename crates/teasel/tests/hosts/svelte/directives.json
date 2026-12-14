@@ -403,33 +403,25 @@
 			"name": "item",
 			"kind": "pattern",
 			"scope": 4,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		},
 		{
 			"name": "i",
 			"kind": "pattern",
 			"scope": 4,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		},
 		{
 			"name": "a",
 			"kind": "pattern",
 			"scope": 4,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		},
 		{
 			"name": "b",
 			"kind": "pattern",
 			"scope": 4,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		}
 	],
 	"references": [

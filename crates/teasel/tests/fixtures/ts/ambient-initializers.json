@@ -176,41 +176,31 @@
 			"name": "a",
 			"kind": "const",
 			"scope": 0,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		},
 		{
 			"name": "E",
 			"kind": "enum",
 			"scope": 0,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		},
 		{
 			"name": "A",
 			"kind": "enum-member",
 			"scope": 1,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		},
 		{
 			"name": "N",
 			"kind": "namespace",
 			"scope": 0,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		},
 		{
 			"name": "c",
 			"kind": "const",
 			"scope": 2,
-			"write": false,
-			"reassigned": false,
-			"mutated": false
+			"write": false
 		}
 	],
 	"references": []

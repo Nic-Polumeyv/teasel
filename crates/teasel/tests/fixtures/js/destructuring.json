@@ -421,65 +421,49 @@
 			"name": "a",
 			"kind": "const",
 			"scope": 0,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		},
 		{
 			"name": "c",
 			"kind": "const",
 			"scope": 0,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		},
 		{
 			"name": "d",
 			"kind": "const",
 			"scope": 0,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		},
 		{
 			"name": "e",
 			"kind": "let",
 			"scope": 0,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		},
 		{
 			"name": "f",
 			"kind": "let",
 			"scope": 0,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		},
 		{
 			"name": "g",
 			"kind": "let",
 			"scope": 0,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		},
 		{
 			"name": "o",
 			"kind": "const",
 			"scope": 1,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		},
 		{
 			"name": "p",
 			"kind": "const",
 			"scope": 1,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		}
 	],
 	"references": [

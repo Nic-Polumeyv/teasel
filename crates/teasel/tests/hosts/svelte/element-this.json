@@ -283,25 +283,19 @@
 			"name": "n",
 			"kind": "let",
 			"scope": 1,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		},
 		{
 			"name": "a",
 			"kind": "let",
 			"scope": 1,
-			"write": false,
-			"reassigned": false,
-			"mutated": false
+			"write": false
 		},
 		{
 			"name": "b",
 			"kind": "let",
 			"scope": 1,
-			"write": false,
-			"reassigned": false,
-			"mutated": false
+			"write": false
 		}
 	],
 	"references": [

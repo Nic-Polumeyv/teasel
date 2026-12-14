@@ -356,57 +356,43 @@
 			"name": "D",
 			"kind": "import",
 			"scope": 0,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		},
 		{
 			"name": "D",
 			"kind": "var",
 			"scope": 1,
-			"write": false,
-			"reassigned": false,
-			"mutated": false
+			"write": false
 		},
 		{
 			"name": "N",
 			"kind": "namespace",
 			"scope": 0,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		},
 		{
 			"name": "x",
 			"kind": "var",
 			"scope": 2,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		},
 		{
 			"name": "x",
 			"kind": "const",
 			"scope": 0,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		},
 		{
 			"name": "Blob",
 			"kind": "class",
 			"scope": 3,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		},
 		{
 			"name": "Blob",
 			"kind": "var",
 			"scope": 5,
-			"write": false,
-			"reassigned": false,
-			"mutated": false
+			"write": false
 		}
 	],
 	"references": []

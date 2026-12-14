@@ -106,17 +106,13 @@
 			"name": "a",
 			"kind": "param",
 			"scope": 1,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		},
 		{
 			"name": "b",
 			"kind": "param",
 			"scope": 1,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		}
 	],
 	"references": [

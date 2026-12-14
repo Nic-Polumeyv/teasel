@@ -417,49 +417,37 @@
 			"name": "resource",
 			"kind": "using",
 			"scope": 0,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		},
 		{
 			"name": "asynchronous",
 			"kind": "await using",
 			"scope": 0,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		},
 		{
 			"name": "N",
 			"kind": "namespace",
 			"scope": 0,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		},
 		{
 			"name": "local",
 			"kind": "using",
 			"scope": 1,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		},
 		{
 			"name": "x",
 			"kind": "using",
 			"scope": 2,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		},
 		{
 			"name": "of",
 			"kind": "using",
 			"scope": 4,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		}
 	],
 	"references": [

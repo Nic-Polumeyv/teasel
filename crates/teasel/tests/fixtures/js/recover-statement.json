@@ -263,49 +263,37 @@
 			"name": "x",
 			"kind": "param",
 			"scope": 1,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		},
 		{
 			"name": "d",
 			"kind": "const",
 			"scope": 0,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		},
 		{
 			"name": "resource",
 			"kind": "using",
 			"scope": 2,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		},
 		{
 			"name": "a",
 			"kind": "using",
 			"scope": 2,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		},
 		{
 			"name": "missing",
 			"kind": "using",
 			"scope": 3,
-			"write": false,
-			"reassigned": false,
-			"mutated": false
+			"write": false
 		},
 		{
 			"name": "item",
 			"kind": "using",
 			"scope": 4,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		}
 	],
 	"references": [

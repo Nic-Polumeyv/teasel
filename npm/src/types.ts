@@ -65,9 +65,9 @@ export interface Declared extends Reference {
 	declares: true;
 	/** The declaration binds a value: an initializer, a parameter, a function, a class, an import; not a bare `let x;`. */
 	write: boolean;
-	/** A reference assigns to it, or a declarator declaring it again binds a value. */
+	/** A reference writes it: an assignment, an update, or a declaration of it again that binds a value. */
 	reassigned: boolean;
-	/** A reference assigns to a member of its value or updates one; `delete` is neither. */
+	/** A reference mutates it: a member of its value is assigned to, updated or deleted. */
 	mutated: boolean;
 	read: false;
 	mutate: false;

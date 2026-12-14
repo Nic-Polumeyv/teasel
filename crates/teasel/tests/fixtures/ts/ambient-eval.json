@@ -185,25 +185,19 @@
 			"name": "eval",
 			"kind": "function",
 			"scope": 0,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		},
 		{
 			"name": "arguments",
 			"kind": "var",
 			"scope": 0,
-			"write": false,
-			"reassigned": false,
-			"mutated": false
+			"write": false
 		},
 		{
 			"name": "A",
 			"kind": "class",
 			"scope": 0,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		}
 	],
 	"references": []

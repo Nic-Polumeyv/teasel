@@ -108,9 +108,7 @@
 			"name": "C",
 			"kind": "class",
 			"scope": 0,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		}
 	],
 	"references": []

@@ -326,25 +326,19 @@
 			"name": "A",
 			"kind": "class",
 			"scope": 0,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		},
 		{
 			"name": "v",
 			"kind": "param",
 			"scope": 3,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		},
 		{
 			"name": "v",
 			"kind": "param",
 			"scope": 5,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		}
 	],
 	"references": []

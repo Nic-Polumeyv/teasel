@@ -210,17 +210,13 @@
 			"name": "a",
 			"kind": "catch",
 			"scope": 2,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		},
 		{
 			"name": "a",
 			"kind": "var",
 			"scope": 0,
-			"write": true,
-			"reassigned": true,
-			"mutated": false
+			"write": true
 		}
 	],
 	"references": [

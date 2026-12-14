@@ -1011,7 +1011,7 @@ interface Linked {
 }
 export const LINKED: Record<Table, Linked> = {
 	scopes: { into: { parent: 'scopes' }, held: { node: null, last: null } },
-	bindings: { into: { scope: 'scopes' }, held: { node: null, declaration: null, binding: null, declares: true, read: false, mutate: false, writeExpr: null, previous: null }, self: 'binding' },
+	bindings: { into: { scope: 'scopes' }, held: { node: null, declaration: null, binding: null, declares: true, read: false, mutate: false, writeExpr: null, reassigned: false, mutated: false, previous: null }, self: 'binding' },
 	references: { into: { scope: 'scopes', binding: 'bindings' }, held: { node: null, writeExpr: null } },
 	roots: { into: { scope: 'scopes', scopes: 'scopes', bindings: 'bindings', references: 'references' }, held: { node: null } },
 };
@@ -1031,6 +1031,10 @@ function row(C: Compiled, name: Table, ops: Op[], linked: Linked): Row {
 				n.previous = n.scope.last;
 				n.scope.last = n;
 			}
+			if (name === 'references' && n.binding !== null) {
+				if (n.write) n.binding.reassigned = true;
+				if (n.mutate) n.binding.mutated = true;
+			}
 			return n;
 		};
 	}
@@ -1048,7 +1052,7 @@ function row(C: Compiled, name: Table, ops: Op[], linked: Linked): Row {
 	for (const key in linked.held) props.push(`${JSON.stringify(key)}: ${JSON.stringify(linked.held[key])}`);
 	const self = linked.self === undefined ? '' : ` o.${linked.self} = o;`;
 	// a key added after the literal is a second allocation for the row: +0.5% of a parse when the chain was kept under symbols
-	const chain = name === 'bindings' ? ' const s = o.scope; o.previous = s.last; s.last = o;' : '';
+	const chain = name === 'bindings' ? ' const s = o.scope; o.previous = s.last; s.last = o;' : name === 'references' ? ' const t = o.binding; if (t !== null) { if (o.write) t.reassigned = true; if (o.mutate) t.mutated = true; }' : '';
 	return new Function('K', `return (S, V, b, T) => { ${B.lead.join(' ')} const o = { ${props.join(', ')} };${self}${chain} return o; };`)(B.constants);
 }
 

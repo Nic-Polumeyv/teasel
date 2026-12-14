@@ -389,17 +389,13 @@
 			"name": "f",
 			"kind": "function",
 			"scope": 0,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		},
 		{
 			"name": "using",
 			"kind": "let",
 			"scope": 4,
-			"write": false,
-			"reassigned": false,
-			"mutated": false
+			"write": false
 		}
 	],
 	"references": [

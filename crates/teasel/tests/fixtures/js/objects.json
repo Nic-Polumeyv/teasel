@@ -413,9 +413,7 @@
 			"name": "v",
 			"kind": "param",
 			"scope": 3,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		}
 	],
 	"references": [

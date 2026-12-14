@@ -465,7 +465,6 @@ modifiers
 module
 moduleReference
 mutate
-mutated
 name
 nameType
 names
@@ -514,7 +513,6 @@ rare
 raw
 read
 readonly
-reassigned
 recipes
 records
 references

@@ -708,33 +708,25 @@
 			"name": "i",
 			"kind": "let",
 			"scope": 2,
-			"write": true,
-			"reassigned": true,
-			"mutated": false
+			"write": true
 		},
 		{
 			"name": "k",
 			"kind": "const",
 			"scope": 3,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		},
 		{
 			"name": "v",
 			"kind": "const",
 			"scope": 5,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		},
 		{
 			"name": "message",
 			"kind": "catch",
 			"scope": 13,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		}
 	],
 	"references": [

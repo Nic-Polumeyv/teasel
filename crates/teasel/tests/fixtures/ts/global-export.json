@@ -175,9 +175,7 @@
 			"name": "Q",
 			"kind": "var",
 			"scope": 1,
-			"write": false,
-			"reassigned": false,
-			"mutated": false
+			"write": false
 		}
 	],
 	"references": [

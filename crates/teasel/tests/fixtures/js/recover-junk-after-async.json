@@ -74,9 +74,7 @@
 			"name": "f",
 			"kind": "function-name",
 			"scope": 1,
-			"write": true,
-			"reassigned": false,
-			"mutated": false
+			"write": true
 		}
 	],
 	"references": [
