@@ -1,5 +1,91 @@
 # @teasel/parser
 
+## 0.1.0
+
+### Minor Changes
+
+- [#287](https://github.com/Nic-Polumeyv/teasel/pull/287) [`f8b0841`](https://github.com/Nic-Polumeyv/teasel/commit/f8b084124e29ddc52d048c107d06b56c90aa0989) Thanks [@Nic-Polumeyv](https://github.com/Nic-Polumeyv)! - `parse` reads a Svelte component, `parseModule` a module and `parseCss` a stylesheet, each taking only the options it uses: the language argument, `parseAt` with its pieces and `until`, `@teasel/parser/grammar` and the options `sourceType` and `allow…` are removed, an answer has no `end`, and the type `Root` of an answer's `roots` is now `JsRoot`
+
+### Patch Changes
+
+- [#307](https://github.com/Nic-Polumeyv/teasel/pull/307) [`1c79f80`](https://github.com/Nic-Polumeyv/teasel/commit/1c79f8001c547b093a65c5dad28cede57f6b5ed6) Thanks [@Nic-Polumeyv](https://github.com/Nic-Polumeyv)! - A component's answer and a module's always list `comments`, `scopes`, `bindings` and `references`: the `comments` and `scopes` options are gone
+
+- [#293](https://github.com/Nic-Polumeyv/teasel/pull/293) [`8398dc9`](https://github.com/Nic-Polumeyv/teasel/commit/8398dc911b11229c4091d7fa79efccdd9a1e84b1) Thanks [@Nic-Polumeyv](https://github.com/Nic-Polumeyv)! - `{:then }` and `{:catch }` with a space and no pattern are errors, as they are to Svelte
+
+- [#311](https://github.com/Nic-Polumeyv/teasel/pull/311) [`6e4e48c`](https://github.com/Nic-Polumeyv/teasel/commit/6e4e48c730babb1790ac658e75fb042b5d8ad225) Thanks [@Nic-Polumeyv](https://github.com/Nic-Polumeyv)! - `children` and `extras` are exports of their own: they were on `js`, which is gone
+
+- [#272](https://github.com/Nic-Polumeyv/teasel/pull/272) [`35ada7e`](https://github.com/Nic-Polumeyv/teasel/commit/35ada7e6a6a5a70974f969b683f8107ea242599c) Thanks [@Nic-Polumeyv](https://github.com/Nic-Polumeyv)! - A root `<script>` or `<style>` ends at its closing tag in any case, as one inside an element does
+
+- [#262](https://github.com/Nic-Polumeyv/teasel/pull/262) [`513b766`](https://github.com/Nic-Polumeyv/teasel/commit/513b766aca2a963a774d51fa0700f79a65c89f72) Thanks [@Nic-Polumeyv](https://github.com/Nic-Polumeyv)! - The first parse in a process is faster
+
+- [#293](https://github.com/Nic-Polumeyv/teasel/pull/293) [`8398dc9`](https://github.com/Nic-Polumeyv/teasel/commit/8398dc911b11229c4091d7fa79efccdd9a1e84b1) Thanks [@Nic-Polumeyv](https://github.com/Nic-Polumeyv)! - `{@debug (a)}` and `{@debug(a)}` parse, a parenthesized name being a name to Svelte
+
+- [#265](https://github.com/Nic-Polumeyv/teasel/pull/265) [`441dc87`](https://github.com/Nic-Polumeyv/teasel/commit/441dc87f07dc88303bc80e7e72cd263d1de3bfcb) Thanks [@Nic-Polumeyv](https://github.com/Nic-Polumeyv)! - A document with many elements parses faster
+
+- [#292](https://github.com/Nic-Polumeyv/teasel/pull/292) [`76a7728`](https://github.com/Nic-Polumeyv/teasel/commit/76a7728c8de8079baf8e088c42cba5f2b95b5d06) Thanks [@Nic-Polumeyv](https://github.com/Nic-Polumeyv)! - `<svelte:element this="h{n}">` parses, its tag read from the first part of the value as Svelte reads it
+
+- [#307](https://github.com/Nic-Polumeyv/teasel/pull/307) [`1c79f80`](https://github.com/Nic-Polumeyv/teasel/commit/1c79f8001c547b093a65c5dad28cede57f6b5ed6) Thanks [@Nic-Polumeyv](https://github.com/Nic-Polumeyv)! - `parse` takes `erase: true` where it took `typescript: 'erase'`, and a component in JavaScript is read as it is: the `typescript` option is gone
+
+- [#293](https://github.com/Nic-Polumeyv/teasel/pull/293) [`8398dc9`](https://github.com/Nic-Polumeyv/teasel/commit/8398dc911b11229c4091d7fa79efccdd9a1e84b1) Thanks [@Nic-Polumeyv](https://github.com/Nic-Polumeyv)! - An error no longer has `line` and `column`: `pos` and `end` say where it is
+
+- [#293](https://github.com/Nic-Polumeyv/teasel/pull/293) [`8398dc9`](https://github.com/Nic-Polumeyv/teasel/commit/8398dc911b11229c4091d7fa79efccdd9a1e84b1) Thanks [@Nic-Polumeyv](https://github.com/Nic-Polumeyv)! - An error in JavaScript or TypeScript is `js_parse_error`, as it is to Svelte, with one argument: the sentence that says what is wrong
+
+- [#293](https://github.com/Nic-Polumeyv/teasel/pull/293) [`8398dc9`](https://github.com/Nic-Polumeyv/teasel/commit/8398dc911b11229c4091d7fa79efccdd9a1e84b1) Thanks [@Nic-Polumeyv](https://github.com/Nic-Polumeyv)! - JavaScript and TypeScript in a component parse faster
+
+- [#275](https://github.com/Nic-Polumeyv/teasel/pull/275) [`4dbfc00`](https://github.com/Nic-Polumeyv/teasel/commit/4dbfc00a9b19e7db8ea66f19f62444810310b2d0) Thanks [@Nic-Polumeyv](https://github.com/Nic-Polumeyv)! - Parsing is up to 2% faster
+
+- [#290](https://github.com/Nic-Polumeyv/teasel/pull/290) [`1c350f6`](https://github.com/Nic-Polumeyv/teasel/commit/1c350f6835aa828602daa11aba300f0bed09904e) Thanks [@Nic-Polumeyv](https://github.com/Nic-Polumeyv)! - A component parses about 10% faster
+
+- [#293](https://github.com/Nic-Polumeyv/teasel/pull/293) [`8398dc9`](https://github.com/Nic-Polumeyv/teasel/commit/8398dc911b11229c4091d7fa79efccdd9a1e84b1) Thanks [@Nic-Polumeyv](https://github.com/Nic-Polumeyv)! - The native build is smaller, and a process's first parse under WebAssembly is faster
+
+- [#289](https://github.com/Nic-Polumeyv/teasel/pull/289) [`eb35eae`](https://github.com/Nic-Polumeyv/teasel/commit/eb35eaeaf467d7d4d0f15e1bf61b7f2a2219817e) Thanks [@Nic-Polumeyv](https://github.com/Nic-Polumeyv)! - Scripts parse 1 to 3% faster in WebAssembly
+
+- [#250](https://github.com/Nic-Polumeyv/teasel/pull/250) [`41d5914`](https://github.com/Nic-Polumeyv/teasel/commit/41d5914195d871492c819bf8707c2e10c657ccd2) Thanks [@Nic-Polumeyv](https://github.com/Nic-Polumeyv)! - Nodes no longer carry `loc`, and the `locations` option is gone: `answer.locate(offset)` gives an offset's line and column
+
+- [#307](https://github.com/Nic-Polumeyv/teasel/pull/307) [`1c79f80`](https://github.com/Nic-Polumeyv/teasel/commit/1c79f8001c547b093a65c5dad28cede57f6b5ed6) Thanks [@Nic-Polumeyv](https://github.com/Nic-Polumeyv)! - `parseModule` reads JavaScript alone, and `parseModule` and `parseCss` take no options
+
+- [#293](https://github.com/Nic-Polumeyv/teasel/pull/293) [`8398dc9`](https://github.com/Nic-Polumeyv/teasel/commit/8398dc911b11229c4091d7fa79efccdd9a1e84b1) Thanks [@Nic-Polumeyv](https://github.com/Nic-Polumeyv)! - An element name with one character after its colon, `<a:b>`, is an error, as it is to Svelte
+
+- [#293](https://github.com/Nic-Polumeyv/teasel/pull/293) [`8398dc9`](https://github.com/Nic-Polumeyv/teasel/commit/8398dc911b11229c4091d7fa79efccdd9a1e84b1) Thanks [@Nic-Polumeyv](https://github.com/Nic-Polumeyv)! - An input nested too deep fails with 'Maximum nesting depth exceeded' instead of ending the process
+
+- [#307](https://github.com/Nic-Polumeyv/teasel/pull/307) [`1c79f80`](https://github.com/Nic-Polumeyv/teasel/commit/1c79f8001c547b093a65c5dad28cede57f6b5ed6) Thanks [@Nic-Polumeyv](https://github.com/Nic-Polumeyv)! - A scope's `kind` is never `'with'`: a module has no `with` statement
+
+- [#293](https://github.com/Nic-Polumeyv/teasel/pull/293) [`8398dc9`](https://github.com/Nic-Polumeyv/teasel/commit/8398dc911b11229c4091d7fa79efccdd9a1e84b1) Thanks [@Nic-Polumeyv](https://github.com/Nic-Polumeyv)! - `a ?? b && c`, an escaped `new` and `async.x(a) => b` are errors; `a < b >= c` in TypeScript, `@a<T>()` and `catch (e) { for (var e of x); }` parse
+
+- [#307](https://github.com/Nic-Polumeyv/teasel/pull/307) [`1c79f80`](https://github.com/Nic-Polumeyv/teasel/commit/1c79f8001c547b093a65c5dad28cede57f6b5ed6) Thanks [@Nic-Polumeyv](https://github.com/Nic-Polumeyv)! - The expression of a tag, a block, an attribute or a directive has `parenthesized: true` when it is written in parentheses, and no other node does: the `parenthesized` option is gone
+
+- [#293](https://github.com/Nic-Polumeyv/teasel/pull/293) [`8398dc9`](https://github.com/Nic-Polumeyv/teasel/commit/8398dc911b11229c4091d7fa79efccdd9a1e84b1) Thanks [@Nic-Polumeyv](https://github.com/Nic-Polumeyv)! - Scripts with many whole numbers parse up to 0.9% faster
+
+- [#293](https://github.com/Nic-Polumeyv/teasel/pull/293) [`8398dc9`](https://github.com/Nic-Polumeyv/teasel/commit/8398dc911b11229c4091d7fa79efccdd9a1e84b1) Thanks [@Nic-Polumeyv](https://github.com/Nic-Polumeyv)! - A hex, octal or binary number above 2^53 has the value JavaScript gives it: it was rounded at every digit
+
+- [#293](https://github.com/Nic-Polumeyv/teasel/pull/293) [`8398dc9`](https://github.com/Nic-Polumeyv/teasel/commit/8398dc911b11229c4091d7fa79efccdd9a1e84b1) Thanks [@Nic-Polumeyv](https://github.com/Nic-Polumeyv)! - With `errorRecovery` an answer no longer has `errors`: the tree is all a recovering parse gives
+
+- [#274](https://github.com/Nic-Polumeyv/teasel/pull/274) [`6449075`](https://github.com/Nic-Polumeyv/teasel/commit/6449075fce627cbc2f744c4462d061b5af8c3911) Thanks [@Nic-Polumeyv](https://github.com/Nic-Polumeyv)! - A regular expression error points at what is wrong in the pattern or flags, `\k` in a class beside a named group is an error, and groups nest to any depth
+
+- [#293](https://github.com/Nic-Polumeyv/teasel/pull/293) [`8398dc9`](https://github.com/Nic-Polumeyv/teasel/commit/8398dc911b11229c4091d7fa79efccdd9a1e84b1) Thanks [@Nic-Polumeyv](https://github.com/Nic-Polumeyv)! - `{@render x}` with anything but a call is an error, as it is to Svelte
+
+- [#293](https://github.com/Nic-Polumeyv/teasel/pull/293) [`8398dc9`](https://github.com/Nic-Polumeyv/teasel/commit/8398dc911b11229c4091d7fa79efccdd9a1e84b1) Thanks [@Nic-Polumeyv](https://github.com/Nic-Polumeyv)! - `eval` and `arguments` cannot name what a component declares or reads by shorthand, as they cannot to Svelte
+
+- [#277](https://github.com/Nic-Polumeyv/teasel/pull/277) [`e8fdda5`](https://github.com/Nic-Polumeyv/teasel/commit/e8fdda54ef765e1b8955bd12464b520bfe2ee22a) Thanks [@Nic-Polumeyv](https://github.com/Nic-Polumeyv)! - A stack overflow inside the WebAssembly engine can no longer leave the broken engine in place
+
+- [#293](https://github.com/Nic-Polumeyv/teasel/pull/293) [`8398dc9`](https://github.com/Nic-Polumeyv/teasel/commit/8398dc911b11229c4091d7fa79efccdd9a1e84b1) Thanks [@Nic-Polumeyv](https://github.com/Nic-Polumeyv)! - A parse that cannot answer returns `{ node: null, error: { code, args, pos, end } }` instead of throwing a `SyntaxError`, and `answer.locate(error.pos)` gives its line and column
+
+- [#271](https://github.com/Nic-Polumeyv/teasel/pull/271) [`00b1e41`](https://github.com/Nic-Polumeyv/teasel/commit/00b1e419281b7671d156239f4e8e600bbfa42daa) Thanks [@Nic-Polumeyv](https://github.com/Nic-Polumeyv)! - A document with a script parses faster
+
+- [#293](https://github.com/Nic-Polumeyv/teasel/pull/293) [`8398dc9`](https://github.com/Nic-Polumeyv/teasel/commit/8398dc911b11229c4091d7fa79efccdd9a1e84b1) Thanks [@Nic-Polumeyv](https://github.com/Nic-Polumeyv)! - `<script server>` and the other attributes Svelte reserves on a script are errors, as they are to Svelte
+
+- [#306](https://github.com/Nic-Polumeyv/teasel/pull/306) [`c4770ae`](https://github.com/Nic-Polumeyv/teasel/commit/c4770aed908507eecdb775e85fa9807f422f7820) Thanks [@Nic-Polumeyv](https://github.com/Nic-Polumeyv)! - A setter whose rest parameter follows a `this` parameter is an error, as one without `this` already was
+
+- [#293](https://github.com/Nic-Polumeyv/teasel/pull/293) [`8398dc9`](https://github.com/Nic-Polumeyv/teasel/commit/8398dc911b11229c4091d7fa79efccdd9a1e84b1) Thanks [@Nic-Polumeyv](https://github.com/Nic-Polumeyv)! - `{#each x as[a]}` and `{#await x then{a}}` are errors, as they are to Svelte: whitespace follows the word
+
+- [#293](https://github.com/Nic-Polumeyv/teasel/pull/293) [`8398dc9`](https://github.com/Nic-Polumeyv/teasel/commit/8398dc911b11229c4091d7fa79efccdd9a1e84b1) Thanks [@Nic-Polumeyv](https://github.com/Nic-Polumeyv)! - An error in a component's markup or styles has the code, the arguments and the position Svelte's compiler gives it
+
+- [#306](https://github.com/Nic-Polumeyv/teasel/pull/306) [`c4770ae`](https://github.com/Nic-Polumeyv/teasel/commit/c4770aed908507eecdb775e85fa9807f422f7820) Thanks [@Nic-Polumeyv](https://github.com/Nic-Polumeyv)! - A `this` parameter that is not first binds nothing and erases, as a first one already did
+
+- [#268](https://github.com/Nic-Polumeyv/teasel/pull/268) [`7b35f90`](https://github.com/Nic-Polumeyv/teasel/commit/7b35f90646e60547de916bce5fd6c9fbe86591bf) Thanks [@Nic-Polumeyv](https://github.com/Nic-Polumeyv)! - A small parse is faster
+
+- [#270](https://github.com/Nic-Polumeyv/teasel/pull/270) [`1cbc564`](https://github.com/Nic-Polumeyv/teasel/commit/1cbc564b7f59e7e73783c4d54f5b8ee033bfb8e1) Thanks [@Nic-Polumeyv](https://github.com/Nic-Polumeyv)! - Parsing is a few percent faster
+
 ## 0.0.24
 
 ### Patch Changes
