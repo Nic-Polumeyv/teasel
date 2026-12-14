@@ -2,4 +2,4 @@
 '@teasel/parser': patch
 ---
 
-An expression a component's markup holds has `parenthesized: true` when it is written in parentheses, and no other node does: the `parenthesized` option is gone
+The expression of a tag, a block, an attribute or a directive has `parenthesized: true` when it is written in parentheses, and no other node does: the `parenthesized` option is gone

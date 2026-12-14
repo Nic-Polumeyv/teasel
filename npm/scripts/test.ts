@@ -116,6 +116,16 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 	assert.equal('parenthesized' in tag('{(a) => a}'), false);
 	assert.equal('parenthesized' in read('<script>(a, b)</script>').node.instance.content.body[0].expression, false);
 	assert.equal('parenthesized' in program('(a, b)').body[0].expression, false);
+	// what a tag declares is no expression of the markup's, in the old spelling as in the new
+	for (const source of ['{#if a}{@const x = (a)}{/if}', '{#if a}{const x = (a)}{/if}', `${TS}{#if a}{@const x = (a) as any}{/if}`]) {
+		for (const erase of [false, true]) {
+			const init = read(source, { erase }).node.fragment.nodes.at(-1).consequent.nodes[0].declaration.declarations[0].init;
+			assert.equal('parenthesized' in init || 'parenthesized' in (init.expression ?? {}), false, source);
+		}
+	}
+	assert.equal('parenthesized' in last('{@debug (a)}').identifiers[0], false);
+	refused(read('{#if a}{@const x = a, b}{/if}'), (e: Any) => e.code === 'const_tag_invalid_expression');
+	assert.equal(read('{#if a}{@const x = (a, b)}{/if}').node.fragment.nodes[0].consequent.nodes[0].declaration.declarations[0].init.type, 'SequenceExpression');
 
 	refused(parse('x = ;'), (e: Any) => e.code === 'js_parse_error' && e.pos === 4 && e.end === 4 && e.args.length === 1);
 	refused(parse('x = '), (e: Any) => e.code === 'js_parse_error' && e.args[0] === 'Unexpected token' && e.pos === 4 && e.end === 4);

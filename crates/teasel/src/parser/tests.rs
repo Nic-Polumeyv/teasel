@@ -1267,6 +1267,8 @@ fn a_component_marks_a_markup_expression_written_in_parentheses() {
 	assert_eq!(marks(Options::SVELTE, "{(a) => a}{a + b}{(a) + b}{f((a))}{[(a)]}"), 0);
 	assert_eq!(marks(Options::SVELTE, "<a b={(c, d)} bind:e={(f)}>{#if (g)}{/if}</a>"), 3);
 	assert_eq!(marks(Options::SVELTE, "<script>(a).b; (x, y); c; ((d));</script>"), 0);
+	assert_eq!(marks(Options::SVELTE, "{#if a}{@const x = (a)}{const y = (b)}{let z = (c)}{@debug (d)}{/if}"), 0);
+	assert_eq!(marks(Options::SVELTE, "{#each (a) as { b = (c) } ((d))}{/each}{#snippet s(e = (f))}{/snippet}"), 2);
 	assert_eq!(marks(Options::SVELTE, "<script lang=\"ts\"></script>{<T>(a)}{(<T>(a) => a)}"), 1);
 	assert_eq!(marks(0, "(a).b; (x, y); c; ((d));"), 0);
 	let ts = |markup: &str| format!("<script lang=\"ts\"></script>{markup}");

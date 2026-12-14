@@ -571,7 +571,7 @@ impl<'a> Walker<'a> {
 		if self.matches("}") {
 			return Ok(self.list(&[]));
 		}
-		let expression = self.expression_of("}")?;
+		let expression = self.unmarked("}")?;
 		let identifiers = match self.tree().node(expression).kind {
 			NodeKind::SequenceExpression { expressions } => expressions,
 			_ => self.list(&[expression]),
@@ -593,7 +593,7 @@ impl<'a> Walker<'a> {
 		self.expect("=")?;
 		self.space();
 		let init_at = self.at;
-		let init = self.expression_of("")?;
+		let init = self.unmarked("")?;
 		let declarator_end = self.at;
 		let init_node = *self.tree().node(init);
 		if matches!(init_node.kind, NodeKind::SequenceExpression { .. })
