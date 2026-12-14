@@ -35,6 +35,7 @@ const refused = (answer: Any, says: object | ((error: Any) => boolean)) => {
 const css: (text: string) => Any = m.parseCss;
 const tables = await import('../src/children.ts');
 const { scopeOf, referenceOf, parentOf }: Record<'scopeOf' | 'referenceOf' | 'parentOf', (node: Any) => Any> = m;
+const bindingOf: (scope: Any, name: string) => Any = m.bindingOf;
 // a component's script tag that makes it TypeScript
 const TS = '<script lang="ts"></script>';
 // the last node of a component's fragment
@@ -164,9 +165,15 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 		assert.equal(referenceOf(written.node).binding, x);
 		assert.equal(f.scope.kind, 'module');
 		assert.equal(y.scope.node, tree.body[1]);
-		assert.deepEqual(Object.keys(answer.scopes[0]), ['kind', 'parent', 'topLevelAwait', 'node']);
-		assert.deepEqual(Object.keys(x), ['name', 'kind', 'scope', 'write', 'node', 'declaration', 'binding', 'declares', 'read', 'mutate', 'writeExpr']);
+		assert.deepEqual(Object.keys(answer.scopes[0]), ['kind', 'parent', 'topLevelAwait', 'node', 'last']);
+		assert.deepEqual(Object.keys(x), ['name', 'kind', 'scope', 'write', 'reassigned', 'mutated', 'node', 'declaration', 'binding', 'declares', 'read', 'mutate', 'writeExpr', 'previous']);
 		assert.deepEqual(answer.bindings.map((b: Any) => b.name), ['x', 'f', 'y']);
+		assert.deepEqual([x.reassigned, x.mutated, y.reassigned, y.mutated], [true, false, false, false]);
+		assert.deepEqual([bindingOf(y.scope, 'x'), bindingOf(y.scope, 'y'), bindingOf(x.scope, 'y'), bindingOf(y.scope, 'z')], [x, y, null, null]);
+		const facts = parse('const a = {}, b = {}; a.x = 1; a.y++; delete b.z; var c; var c = 2; function g(a) { arguments[0] = a; }');
+		assert.deepEqual(facts.bindings.map((b: Any) => [b.name, b.reassigned, b.mutated]), [['a', false, true], ['b', false, false], ['c', true, false], ['g', false, false], ['a', false, false], ['arguments', false, true]]);
+		assert.equal(bindingOf(facts.bindings[4].scope, 'a'), facts.bindings[4]);
+		assert.equal(bindingOf(facts.bindings[4].scope, 'arguments'), facts.bindings[5]);
 		assert.equal(x.declaration, tree.body[0].declarations[0]);
 		assert.equal(f.declaration, tree.body[1]);
 		assert.equal(y.declaration, tree.body[1]);

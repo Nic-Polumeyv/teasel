@@ -86,7 +86,9 @@
 			"name": "a",
 			"kind": "var",
 			"scope": 0,
-			"write": false
+			"write": false,
+			"reassigned": false,
+			"mutated": false
 		}
 	],
 	"references": [

@@ -240,19 +240,25 @@
 			"name": "A",
 			"kind": "class",
 			"scope": 0,
-			"write": true
+			"write": true,
+			"reassigned": false,
+			"mutated": false
 		},
 		{
 			"name": "c",
 			"kind": "const",
 			"scope": 0,
-			"write": true
+			"write": true,
+			"reassigned": false,
+			"mutated": false
 		},
 		{
 			"name": "B",
 			"kind": "class",
 			"scope": 0,
-			"write": true
+			"write": true,
+			"reassigned": false,
+			"mutated": false
 		}
 	],
 	"references": [

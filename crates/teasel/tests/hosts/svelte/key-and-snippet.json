@@ -287,19 +287,25 @@
 			"name": "row",
 			"kind": "pattern",
 			"scope": 2,
-			"write": true
+			"write": true,
+			"reassigned": false,
+			"mutated": false
 		},
 		{
 			"name": "item",
 			"kind": "pattern",
 			"scope": 5,
-			"write": true
+			"write": true,
+			"reassigned": false,
+			"mutated": false
 		},
 		{
 			"name": "i",
 			"kind": "pattern",
 			"scope": 5,
-			"write": true
+			"write": true,
+			"reassigned": false,
+			"mutated": false
 		}
 	],
 	"references": [

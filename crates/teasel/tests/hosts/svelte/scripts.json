@@ -278,19 +278,25 @@
 			"name": "shared",
 			"kind": "const",
 			"scope": 0,
-			"write": true
+			"write": true,
+			"reassigned": false,
+			"mutated": false
 		},
 		{
 			"name": "n",
 			"kind": "let",
 			"scope": 1,
-			"write": true
+			"write": true,
+			"reassigned": false,
+			"mutated": false
 		},
 		{
 			"name": "name",
 			"kind": "let",
 			"scope": 1,
-			"write": true
+			"write": true,
+			"reassigned": false,
+			"mutated": false
 		}
 	],
 	"references": [

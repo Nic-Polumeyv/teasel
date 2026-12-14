@@ -580,43 +580,57 @@
 			"name": "fade",
 			"kind": "import",
 			"scope": 1,
-			"write": true
+			"write": true,
+			"reassigned": false,
+			"mutated": false
 		},
 		{
 			"name": "flip",
 			"kind": "import",
 			"scope": 1,
-			"write": true
+			"write": true,
+			"reassigned": false,
+			"mutated": false
 		},
 		{
 			"name": "items",
 			"kind": "let",
 			"scope": 1,
-			"write": true
+			"write": true,
+			"reassigned": false,
+			"mutated": false
 		},
 		{
 			"name": "item",
 			"kind": "pattern",
 			"scope": 3,
-			"write": true
+			"write": true,
+			"reassigned": false,
+			"mutated": false
 		},
 		{
 			"name": "cell",
 			"kind": "pattern",
 			"scope": 2,
-			"write": true
+			"write": true,
+			"reassigned": false,
+			"mutated": false
 		},
 		{
 			"name": "value",
 			"kind": "pattern",
 			"scope": 5,
-			"write": true
+			"write": true,
+			"reassigned": false,
+			"mutated": false
 		},
 		{
 			"name": "width",
 			"kind": "pattern",
 			"scope": 5,
-			"write": true
+			"write": true,
+			"reassigned": false,
+			"mutated": false
 		}
 	],
 	"references": [

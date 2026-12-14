@@ -133,25 +133,33 @@
 			"name": "chrome",
 			"kind": "namespace",
 			"scope": 0,
-			"write": true
+			"write": true,
+			"reassigned": false,
+			"mutated": false
 		},
 		{
 			"name": "debugger",
 			"kind": "namespace",
 			"scope": 1,
-			"write": true
+			"write": true,
+			"reassigned": false,
+			"mutated": false
 		},
 		{
 			"name": "a",
 			"kind": "namespace",
 			"scope": 0,
-			"write": true
+			"write": true,
+			"reassigned": false,
+			"mutated": false
 		},
 		{
 			"name": "class",
 			"kind": "namespace",
 			"scope": 3,
-			"write": true
+			"write": true,
+			"reassigned": false,
+			"mutated": false
 		}
 	],
 	"references": []

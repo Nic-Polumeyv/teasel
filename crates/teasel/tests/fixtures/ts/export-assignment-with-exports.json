@@ -78,7 +78,9 @@
 			"name": "b",
 			"kind": "const",
 			"scope": 0,
-			"write": true
+			"write": true,
+			"reassigned": false,
+			"mutated": false
 		}
 	],
 	"references": [

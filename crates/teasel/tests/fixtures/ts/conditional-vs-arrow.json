@@ -109,13 +109,17 @@
 			"name": "h",
 			"kind": "const",
 			"scope": 0,
-			"write": true
+			"write": true,
+			"reassigned": false,
+			"mutated": false
 		},
 		{
 			"name": "c",
 			"kind": "param",
 			"scope": 1,
-			"write": true
+			"write": true,
+			"reassigned": false,
+			"mutated": false
 		}
 	],
 	"references": [

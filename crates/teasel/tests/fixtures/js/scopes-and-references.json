@@ -548,55 +548,73 @@
 			"name": "a",
 			"kind": "let",
 			"scope": 0,
-			"write": true
+			"write": true,
+			"reassigned": false,
+			"mutated": false
 		},
 		{
 			"name": "f",
 			"kind": "function",
 			"scope": 0,
-			"write": true
+			"write": true,
+			"reassigned": false,
+			"mutated": false
 		},
 		{
 			"name": "b",
 			"kind": "param",
 			"scope": 1,
-			"write": true
+			"write": true,
+			"reassigned": false,
+			"mutated": false
 		},
 		{
 			"name": "c",
 			"kind": "let",
 			"scope": 1,
-			"write": true
+			"write": true,
+			"reassigned": false,
+			"mutated": false
 		},
 		{
 			"name": "a",
 			"kind": "let",
 			"scope": 3,
-			"write": true
+			"write": true,
+			"reassigned": true,
+			"mutated": false
 		},
 		{
 			"name": "d",
 			"kind": "var",
 			"scope": 0,
-			"write": false
+			"write": false,
+			"reassigned": true,
+			"mutated": false
 		},
 		{
 			"name": "e",
 			"kind": "let",
 			"scope": 4,
-			"write": true
+			"write": true,
+			"reassigned": false,
+			"mutated": false
 		},
 		{
 			"name": "g",
 			"kind": "catch",
 			"scope": 7,
-			"write": true
+			"write": true,
+			"reassigned": false,
+			"mutated": false
 		},
 		{
 			"name": "H",
 			"kind": "class",
 			"scope": 0,
-			"write": true
+			"write": true,
+			"reassigned": false,
+			"mutated": false
 		}
 	],
 	"references": [

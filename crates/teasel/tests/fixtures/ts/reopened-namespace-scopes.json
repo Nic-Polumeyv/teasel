@@ -213,37 +213,49 @@
 			"name": "A",
 			"kind": "namespace",
 			"scope": 0,
-			"write": true
+			"write": true,
+			"reassigned": false,
+			"mutated": false
 		},
 		{
 			"name": "a",
 			"kind": "let",
 			"scope": 1,
-			"write": false
+			"write": false,
+			"reassigned": false,
+			"mutated": false
 		},
 		{
 			"name": "b",
 			"kind": "let",
 			"scope": 1,
-			"write": false
+			"write": false,
+			"reassigned": false,
+			"mutated": false
 		},
 		{
 			"name": "E",
 			"kind": "enum",
 			"scope": 0,
-			"write": true
+			"write": true,
+			"reassigned": false,
+			"mutated": false
 		},
 		{
 			"name": "x",
 			"kind": "enum-member",
 			"scope": 2,
-			"write": true
+			"write": true,
+			"reassigned": false,
+			"mutated": false
 		},
 		{
 			"name": "y",
 			"kind": "enum-member",
 			"scope": 2,
-			"write": true
+			"write": true,
+			"reassigned": false,
+			"mutated": false
 		}
 	],
 	"references": [

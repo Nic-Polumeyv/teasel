@@ -1010,8 +1010,8 @@ interface Linked {
 	self?: string;
 }
 export const LINKED: Record<Table, Linked> = {
-	scopes: { into: { parent: 'scopes' }, held: { node: null } },
-	bindings: { into: { scope: 'scopes' }, held: { node: null, declaration: null, binding: null, declares: true, read: false, mutate: false, writeExpr: null }, self: 'binding' },
+	scopes: { into: { parent: 'scopes' }, held: { node: null, last: null } },
+	bindings: { into: { scope: 'scopes' }, held: { node: null, declaration: null, binding: null, declares: true, read: false, mutate: false, writeExpr: null, previous: null }, self: 'binding' },
 	references: { into: { scope: 'scopes', binding: 'bindings' }, held: { node: null, writeExpr: null } },
 	roots: { into: { scope: 'scopes', scopes: 'scopes', bindings: 'bindings', references: 'references' }, held: { node: null } },
 };
@@ -1027,6 +1027,10 @@ function row(C: Compiled, name: Table, ops: Op[], linked: Linked): Row {
 			}
 			Object.assign(n, linked.held);
 			if (linked.self !== undefined) n[linked.self] = n;
+			if (name === 'bindings') {
+				n.previous = n.scope.last;
+				n.scope.last = n;
+			}
 			return n;
 		};
 	}
@@ -1043,7 +1047,9 @@ function row(C: Compiled, name: Table, ops: Op[], linked: Linked): Row {
 	});
 	for (const key in linked.held) props.push(`${JSON.stringify(key)}: ${JSON.stringify(linked.held[key])}`);
 	const self = linked.self === undefined ? '' : ` o.${linked.self} = o;`;
-	return new Function('K', `return (S, V, b, T) => { ${B.lead.join(' ')} const o = { ${props.join(', ')} };${self} return o; };`)(B.constants);
+	// a key added after the literal is a second allocation for the row: +0.5% of a parse when the chain was kept under symbols
+	const chain = name === 'bindings' ? ' const s = o.scope; o.previous = s.last; s.last = o;' : '';
+	return new Function('K', `return (S, V, b, T) => { ${B.lead.join(' ')} const o = { ${props.join(', ')} };${self}${chain} return o; };`)(B.constants);
 }
 
 // each builder is made the first time its kind is met

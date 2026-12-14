@@ -23,6 +23,8 @@ export interface Scope {
 	parent: Scope | null;
 	/** An `await` or `for await` runs directly in it, no function around; only a program or fragment scope can say so. */
 	topLevelAwait: boolean;
+	/** The binding it declared last, each one's `previous` the one before: what `bindingOf` walks. Null when it declares none. */
+	last: Binding | null;
 }
 
 /** A binding, as one of `bindings` on the answer: one an identifier declares, or the `arguments` a function reads. */
@@ -63,10 +65,16 @@ export interface Declared extends Reference {
 	declares: true;
 	/** The declaration binds a value: an initializer, a parameter, a function, a class, an import; not a bare `let x;`. */
 	write: boolean;
+	/** A reference assigns to it, or a declarator declaring it again binds a value. */
+	reassigned: boolean;
+	/** A reference assigns to a member of its value or updates one; `delete` is neither. */
+	mutated: boolean;
 	read: false;
 	mutate: false;
 	/** The initializer of a declarator, `1` in `let x = 1`; null otherwise, the iterated expression of a `for-of` and a parameter's default being on the tree. */
 	writeExpr: Expression | null;
+	/** The binding its scope declared before it; null for the first. */
+	previous: Binding | null;
 }
 
 /** The `arguments` of a function that reads it: bound by the call, declared by no identifier. */
@@ -79,9 +87,12 @@ export interface Arguments {
 	binding: Arguments;
 	declares: true;
 	write: true;
+	reassigned: boolean;
+	mutated: boolean;
 	read: false;
 	mutate: false;
 	writeExpr: null;
+	previous: Binding | null;
 }
 
 /** A piece of JavaScript a component holds, a script or an expression of its markup, as one of `roots` on its answer, with what the tables hold for it. */

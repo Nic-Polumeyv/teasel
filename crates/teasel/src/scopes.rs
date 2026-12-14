@@ -117,6 +117,10 @@ crate::layout::record! {
 		pub declaration: Option<NodeId>,
 		/// The declaration binds a value: an initializer, a parameter, a function; not a bare `let x;`.
 		pub write: bool,
+		/// A reference assigns to it, or a declarator declaring it again binds a value.
+		pub reassigned: bool,
+		/// A reference assigns to a member of its value or updates one; `delete` is neither.
+		pub mutated: bool,
 	}
 }
 
@@ -140,6 +144,8 @@ crate::layout::record! {
 		/// The identifier declares its binding again, `var x` twice: the binding itself stands for the
 		/// first declaration, and this row writes when a value is bound here.
 		pub declares: bool,
+		/// The member mutated is deleted.
+		pub deletes: bool,
 	}
 }
 
@@ -765,7 +771,14 @@ impl<'a> Binder<'a> {
 				}
 				env = here.parent;
 			};
-			self.out.references[i].binding = binding;
+			let reference = &mut self.out.references[i];
+			reference.binding = binding;
+			if let Some(binding) = binding {
+				let (write, mutate) = (reference.write, reference.mutate && !reference.deletes);
+				let binding = &mut self.out.bindings[binding as usize];
+				binding.reassigned |= write;
+				binding.mutated |= mutate;
+			}
 		}
 	}
 
@@ -781,6 +794,8 @@ impl<'a> Binder<'a> {
 			node: None,
 			declaration: None,
 			write: true,
+			reassigned: false,
+			mutated: false,
 		});
 		self.envs[env as usize].arguments = Some(id);
 	}
@@ -794,6 +809,8 @@ impl<'a> Binder<'a> {
 			node,
 			declaration: node.and(self.declaring),
 			write: false,
+			reassigned: false,
+			mutated: false,
 		});
 		self.envs[env as usize].names.insert(name, id);
 		id
@@ -818,6 +835,7 @@ impl<'a> Binder<'a> {
 			self.out.of_identifier.insert(node, Role::Declares(binding));
 			return;
 		}
+		self.out.bindings[binding as usize].reassigned |= write_expr.is_some() && kind != BindingKind::Param;
 		let id = self.out.references.len() as ReferenceId;
 		self.out.references.push(Reference {
 			node,
@@ -828,6 +846,7 @@ impl<'a> Binder<'a> {
 			read: false,
 			write_expr,
 			declares: true,
+			deletes: false,
 		});
 		self.env_of.push(self.env());
 		self.out.of_identifier.insert(node, Role::Reference(id));
@@ -952,6 +971,7 @@ impl<'a> Binder<'a> {
 			read: !write || self.compound,
 			write_expr: if write { self.writing } else { None },
 			declares: false,
+			deletes: false,
 		});
 		self.env_of.push(self.env());
 		if let NodeKind::Identifier { name } = self.kind(node)
@@ -1007,16 +1027,23 @@ impl<'a> Binder<'a> {
 	}
 
 	/// A member expression as an assignment target: its parts are read, its root mutated.
-	fn assign_member(&mut self, id: NodeId) {
+	fn assign_member(&mut self, id: NodeId, deletes: bool) {
 		let root = self.mutated_root(id);
-		self.visit_member_target(id, root);
+		self.visit_member_target(id, root, deletes);
 	}
 
-	fn visit_member_target(&mut self, mut id: NodeId, root: Option<NodeId>) {
+	fn visit_member_target(&mut self, mut id: NodeId, root: Option<NodeId>, deletes: bool) {
 		let mut links = 0;
 		loop {
 			match self.kind(id) {
-				NodeKind::Identifier { .. } if Some(id) == root => break self.reference(id, false, true),
+				NodeKind::Identifier { .. } if Some(id) == root => {
+					let made = self.out.references.len();
+					self.reference(id, false, true);
+					if let Some(reference) = self.out.references.get_mut(made) {
+						reference.deletes = deletes;
+					}
+					break;
+				}
 				NodeKind::MemberExpression {
 					object,
 					property,
@@ -1510,7 +1537,7 @@ impl<'a> Binder<'a> {
 			SpreadElement { argument } => self.visit(argument, mode),
 			UnaryExpression { argument, operator } => {
 				if operator == crate::ast::UnaryOperator::Delete && self.is_member(argument) {
-					self.assign_member(argument);
+					self.assign_member(argument, true);
 				} else {
 					self.visit(argument, Mode::Expression);
 				}
@@ -1754,7 +1781,7 @@ impl<'a> Binder<'a> {
 		}
 		match self.kind(id) {
 			NodeKind::Identifier { .. } => self.reference(id, true, false),
-			NodeKind::MemberExpression { .. } => self.assign_member(id),
+			NodeKind::MemberExpression { .. } => self.assign_member(id, false),
 			NodeKind::ObjectPattern { properties: list } | NodeKind::ArrayPattern { elements: list } => {
 				self.targets(list)
 			}

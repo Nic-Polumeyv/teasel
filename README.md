@@ -95,7 +95,7 @@ A line ends at `\n`, `\r\n`, a lone `\r`, U+2028 or U+2029. Calls in source orde
 An identifier can tell you what it refers to. The tree stays plain: the facts are reached through three functions.
 
 ```js
-import { parse, referenceOf, scopeOf, parentOf } from '@teasel/parser';
+import { parse, referenceOf, scopeOf, bindingOf, parentOf } from '@teasel/parser';
 
 const answer = parse(source);
 const [, button] = answer.node.fragment.nodes;
@@ -103,11 +103,13 @@ const tag = button.fragment.nodes[0];
 
 referenceOf(tag.expression).binding; // { name: 'count', kind: 'let', scope, node, declaration, … }
 scopeOf(answer.node.fragment).kind;  // 'fragment'
+bindingOf(scopeOf(answer.node.fragment), 'count'); // the same binding, by its name
 parentOf(tag);                       // the Fragment that lists it
 ```
 
-- `referenceOf(identifier)`: the reference it makes, with the `binding` it resolves to, `null` for a global; for the identifier that declares a name, the binding itself. A reference says whether it `read`s, `write`s or `mutate`s, and `writeExpr` is what a write assigns.
+- `referenceOf(identifier)`: the reference it makes, with the `binding` it resolves to, `null` for a global; for the identifier that declares a name, the binding itself. A reference says whether it `read`s, `write`s or `mutate`s, and `writeExpr` is what a write assigns. A binding says whether any reference left it `reassigned` or `mutated`.
 - `scopeOf(node)`: the scope the node opens, when it opens one. A component's `Root` opens the module scope, each script its own, and every fragment a scope of its own, so a block's body sees what the block declares.
+- `bindingOf(scope, name)`: the binding a name resolves to from a scope, `null` for a global: for a name no identifier of the source spells, an identifier having `referenceOf`.
 - `parentOf(node)`: the node it hangs from.
 
 What the markup declares, an `{#each}` context or a snippet's parameters, is a binding of kind `pattern`. The answer's `roots` lists each piece of JavaScript in the component, the scripts and every expression of the markup, with the scopes, bindings and references made inside it. The facts sit on the nodes under symbol keys: a spread copies them, `structuredClone` and JSON drop them, and they belong to the answer they came with.

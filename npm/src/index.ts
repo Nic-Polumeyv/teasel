@@ -1,7 +1,7 @@
 import type { Comment, Node, Program } from 'estree';
 import { failed, PARENT, reader, REFERENCE, SCOPE, WORD } from './decode.ts';
 import { CODES } from './codes.ts';
-import type { Failed, Parsed, Reference, Scope } from './types.ts';
+import type { Binding, Failed, Parsed, Reference, Scope } from './types.ts';
 import { engine } from '#engine';
 import { svelte as own } from './children.ts';
 import type { Root, StyleSheet, SvelteNode } from './svelte.ts';
@@ -23,6 +23,13 @@ export function scopeOf(node: Node | SvelteNode | null | undefined): Scope | und
 /** The reference an identifier makes, the binding itself for the identifier that declares it; a global's too, which no binding lists. Undefined when the identifier names no value, a property key say. */
 export function referenceOf(node: Node | null | undefined): Reference | undefined {
 	return slot(node, REFERENCE);
+}
+/** The binding `name` resolves to from `scope`: what the nearest scope that declares the name holds for it, the body's when a function's parameters and its body each declare it. Null for a global. */
+export function bindingOf(scope: Scope | null | undefined, name: string): Binding | null {
+	for (let at = scope ?? null; at !== null; at = at.parent) {
+		for (let binding = at.last; binding !== null; binding = binding.previous) if (binding.name === name) return binding;
+	}
+	return null;
 }
 
 /** For every type of node a parse answers with, the fields that hold a node or a list of nodes: what a walk follows. */

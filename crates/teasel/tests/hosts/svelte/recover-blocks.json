@@ -178,7 +178,9 @@
 			"name": "x",
 			"kind": "pattern",
 			"scope": 6,
-			"write": true
+			"write": true,
+			"reassigned": false,
+			"mutated": false
 		}
 	],
 	"references": [

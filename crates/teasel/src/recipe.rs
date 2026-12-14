@@ -501,7 +501,7 @@ pub(crate) const EXTRAS_ERASED: &[Op] = of!(Extras; &[OptListKey("decorators", a
 #[rustfmt::skip]
 pub(crate) const ROWS: &[(&str, usize, &[Op])] = &[
 	("scopes", size_of::<Scope>(), of!(Scope; &[Enum("kind", at!(kind)), Opt("parent", at!(parent)), Bool("topLevelAwait", at!(top_level_await))])),
-	("bindings", size_of::<Binding>(), of!(Binding; &[Str("name", at!(name)), Enum("kind", at!(kind)), Int("scope", at!(scope)), Bool("write", at!(write))])),
+	("bindings", size_of::<Binding>(), of!(Binding; &[Str("name", at!(name)), Enum("kind", at!(kind)), Int("scope", at!(scope)), Bool("write", at!(write)), Bool("reassigned", at!(reassigned)), Bool("mutated", at!(mutated))])),
 	("references", size_of::<Reference>(), of!(Reference; &[Int("scope", at!(scope)), Opt("binding", at!(binding)), Bool("write", at!(write)), Bool("read", at!(read)), Bool("mutate", at!(mutate)), Bool("declares", at!(declares))])),
 	("roots", size_of::<Root>(), of!(Root; &[Int("scope", at!(scope)), Pair("scopes", at!(scopes)), Pair("bindings", at!(bindings)), Pair("references", at!(references))])),
 ];

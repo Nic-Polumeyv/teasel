@@ -171,13 +171,17 @@
 			"name": "a",
 			"kind": "let",
 			"scope": 1,
-			"write": false
+			"write": false,
+			"reassigned": false,
+			"mutated": false
 		},
 		{
 			"name": "b",
 			"kind": "let",
 			"scope": 1,
-			"write": false
+			"write": false,
+			"reassigned": false,
+			"mutated": false
 		}
 	],
 	"references": [

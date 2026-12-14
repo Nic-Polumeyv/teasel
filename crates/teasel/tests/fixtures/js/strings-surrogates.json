@@ -191,7 +191,9 @@
 			"name": "x",
 			"kind": "import",
 			"scope": 0,
-			"write": true
+			"write": true,
+			"reassigned": false,
+			"mutated": false
 		}
 	],
 	"references": [

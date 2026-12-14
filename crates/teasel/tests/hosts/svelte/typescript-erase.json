@@ -189,13 +189,17 @@
 			"name": "v",
 			"kind": "let",
 			"scope": 1,
-			"write": true
+			"write": true,
+			"reassigned": false,
+			"mutated": false
 		},
 		{
 			"name": "p",
 			"kind": "let",
 			"scope": 1,
-			"write": false
+			"write": false,
+			"reassigned": false,
+			"mutated": false
 		}
 	],
 	"references": [

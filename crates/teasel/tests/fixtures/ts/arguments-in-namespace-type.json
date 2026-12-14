@@ -102,7 +102,9 @@
 			"name": "N",
 			"kind": "namespace",
 			"scope": 0,
-			"write": true
+			"write": true,
+			"reassigned": false,
+			"mutated": false
 		}
 	],
 	"references": []
