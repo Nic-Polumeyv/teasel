@@ -35,7 +35,7 @@ const refused = (answer: Any, says: object | ((error: Any) => boolean)) => {
 const css: (text: string) => Any = m.parseCss;
 const tables = await import('../src/children.ts');
 const { scopeOf, referenceOf, parentOf }: Record<'scopeOf' | 'referenceOf' | 'parentOf', (node: Any) => Any> = m;
-const bindingOf: (scope: Any, name: string) => Any = m.bindingOf;
+const bindingOf: (answer: Any, scope: Any, name: string) => Any = m.bindingOf;
 // a component's script tag that makes it TypeScript
 const TS = '<script lang="ts"></script>';
 // the last node of a component's fragment
@@ -165,15 +165,15 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 		assert.equal(referenceOf(written.node).binding, x);
 		assert.equal(f.scope.kind, 'module');
 		assert.equal(y.scope.node, tree.body[1]);
-		assert.deepEqual(Object.keys(answer.scopes[0]), ['kind', 'parent', 'topLevelAwait', 'node', 'last']);
-		assert.deepEqual(Object.keys(x), ['name', 'kind', 'scope', 'write', 'node', 'declaration', 'binding', 'declares', 'read', 'mutate', 'writeExpr', 'reassigned', 'mutated', 'previous']);
+		assert.deepEqual(Object.keys(answer.scopes[0]), ['kind', 'parent', 'topLevelAwait', 'node']);
+		assert.deepEqual(Object.keys(x), ['name', 'kind', 'scope', 'write', 'node', 'declaration', 'binding', 'declares', 'read', 'mutate', 'writeExpr', 'reassigned', 'mutated']);
 		assert.deepEqual(answer.bindings.map((b: Any) => b.name), ['x', 'f', 'y']);
 		assert.deepEqual([x.reassigned, x.mutated, y.reassigned, y.mutated], [true, false, false, false]);
-		assert.deepEqual([bindingOf(y.scope, 'x'), bindingOf(y.scope, 'y'), bindingOf(x.scope, 'y'), bindingOf(y.scope, 'z')], [x, y, null, null]);
+		assert.deepEqual([bindingOf(answer, y.scope, 'x'), bindingOf(answer, y.scope, 'y'), bindingOf(answer, x.scope, 'y'), bindingOf(answer, y.scope, 'z')], [x, y, null, null]);
 		const facts = parse('const a = {}, b = {}; a.x = 1; a.y++; delete b.z; var c; var c = 2; function g(a) { arguments[0] = a; }');
 		assert.deepEqual(facts.bindings.map((b: Any) => [b.name, b.reassigned, b.mutated]), [['a', false, true], ['b', false, true], ['c', true, false], ['g', false, false], ['a', false, false], ['arguments', false, true]]);
-		assert.equal(bindingOf(facts.bindings[4].scope, 'a'), facts.bindings[4]);
-		assert.equal(bindingOf(facts.bindings[4].scope, 'arguments'), facts.bindings[5]);
+		assert.equal(bindingOf(facts, facts.bindings[4].scope, 'a'), facts.bindings[4]);
+		assert.equal(bindingOf(facts, facts.bindings[4].scope, 'arguments'), facts.bindings[5]);
 		assert.equal(x.declaration, tree.body[0].declarations[0]);
 		assert.equal(f.declaration, tree.body[1]);
 		assert.equal(y.declaration, tree.body[1]);

@@ -24,10 +24,11 @@ export function scopeOf(node: Node | SvelteNode | null | undefined): Scope | und
 export function referenceOf(node: Node | null | undefined): Reference | undefined {
 	return slot(node, REFERENCE);
 }
-/** The binding `name` resolves to from `scope`: what the nearest scope that declares the name holds for it, the body's when a function's parameters and its body each declare it. Null for a global. */
-export function bindingOf(scope: Scope | null | undefined, name: string): Binding | null {
+/** The binding of `answer` that `name` resolves to from `scope`: what the nearest scope that declares the name holds for it, the body's when a function's parameters and its body each declare it. Null for a global. It looks through the bindings at each scope: an identifier has `referenceOf`. */
+export function bindingOf(answer: { bindings: Binding[] }, scope: Scope | null | undefined, name: string): Binding | null {
+	const { bindings } = answer;
 	for (let at = scope ?? null; at !== null; at = at.parent) {
-		for (let binding = at.last; binding !== null; binding = binding.previous) if (binding.name === name) return binding;
+		for (let i = bindings.length - 1; i >= 0; i--) if (bindings[i].scope === at && bindings[i].name === name) return bindings[i];
 	}
 	return null;
 }
