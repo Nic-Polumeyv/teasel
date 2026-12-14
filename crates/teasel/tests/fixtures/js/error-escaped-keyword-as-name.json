@@ -1,0 +1,11 @@
+{
+	"node": null,
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"Escape sequence in keyword if"
+		],
+		"pos": 4,
+		"end": 4
+	}
+}

@@ -1,14 +1,11 @@
 {
 	"node": null,
-	"end": 15,
-	"errors": [
-		{
-			"code": 0,
-			"args": [],
-			"pos": 15,
-			"end": 17,
-			"line": 1,
-			"column": 15
-		}
-	]
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"Unexpected token"
+		],
+		"pos": 15,
+		"end": 15
+	}
 }

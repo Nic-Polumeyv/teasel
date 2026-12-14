@@ -1,0 +1,214 @@
+{
+	"node": {
+		"type": "Program",
+		"start": 0,
+		"end": 30,
+		"scope": 0,
+		"body": [
+			{
+				"type": "ExpressionStatement",
+				"start": 0,
+				"end": 14,
+				"expression": {
+					"type": "AssignmentExpression",
+					"start": 0,
+					"end": 13,
+					"operator": "=",
+					"left": {
+						"type": "Identifier",
+						"start": 0,
+						"end": 1,
+						"reference": 0,
+						"decorators": [],
+						"optional": false,
+						"name": "x"
+					},
+					"right": {
+						"type": "BinaryExpression",
+						"start": 4,
+						"end": 13,
+						"writes": [
+							0
+						],
+						"left": {
+							"type": "TSInstantiationExpression",
+							"start": 4,
+							"end": 8,
+							"expression": {
+								"type": "Identifier",
+								"start": 4,
+								"end": 5,
+								"reference": 1,
+								"decorators": [],
+								"optional": false,
+								"name": "a"
+							},
+							"typeArguments": {
+								"type": "TSTypeParameterInstantiation",
+								"start": 5,
+								"end": 8,
+								"params": [
+									{
+										"type": "TSTypeReference",
+										"start": 6,
+										"end": 7,
+										"typeName": {
+											"type": "Identifier",
+											"start": 6,
+											"end": 7,
+											"decorators": [],
+											"optional": false,
+											"name": "b"
+										}
+									}
+								]
+							}
+						},
+						"operator": "<<",
+						"right": {
+							"type": "Identifier",
+							"start": 12,
+							"end": 13,
+							"reference": 2,
+							"decorators": [],
+							"optional": false,
+							"name": "c"
+						}
+					}
+				}
+			},
+			{
+				"type": "ExpressionStatement",
+				"start": 15,
+				"end": 29,
+				"expression": {
+					"type": "AssignmentExpression",
+					"start": 15,
+					"end": 28,
+					"operator": "=",
+					"left": {
+						"type": "Identifier",
+						"start": 15,
+						"end": 16,
+						"reference": 3,
+						"decorators": [],
+						"optional": false,
+						"name": "y"
+					},
+					"right": {
+						"type": "BinaryExpression",
+						"start": 19,
+						"end": 28,
+						"writes": [
+							3
+						],
+						"left": {
+							"type": "TSInstantiationExpression",
+							"start": 19,
+							"end": 23,
+							"expression": {
+								"type": "Identifier",
+								"start": 19,
+								"end": 20,
+								"reference": 4,
+								"decorators": [],
+								"optional": false,
+								"name": "a"
+							},
+							"typeArguments": {
+								"type": "TSTypeParameterInstantiation",
+								"start": 20,
+								"end": 23,
+								"params": [
+									{
+										"type": "TSTypeReference",
+										"start": 21,
+										"end": 22,
+										"typeName": {
+											"type": "Identifier",
+											"start": 21,
+											"end": 22,
+											"decorators": [],
+											"optional": false,
+											"name": "b"
+										}
+									}
+								]
+							}
+						},
+						"operator": "<=",
+						"right": {
+							"type": "Identifier",
+							"start": 27,
+							"end": 28,
+							"reference": 5,
+							"decorators": [],
+							"optional": false,
+							"name": "c"
+						}
+					}
+				}
+			}
+		],
+		"sourceType": "module"
+	},
+	"comments": [],
+	"scopes": [
+		{
+			"kind": "module",
+			"parent": null,
+			"topLevelAwait": false
+		}
+	],
+	"bindings": [],
+	"references": [
+		{
+			"scope": 0,
+			"binding": null,
+			"write": true,
+			"read": false,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 0,
+			"binding": null,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 0,
+			"binding": null,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 0,
+			"binding": null,
+			"write": true,
+			"read": false,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 0,
+			"binding": null,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 0,
+			"binding": null,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		}
+	]
+}

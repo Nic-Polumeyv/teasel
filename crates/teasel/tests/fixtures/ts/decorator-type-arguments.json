@@ -1,0 +1,250 @@
+{
+	"node": {
+		"type": "Program",
+		"start": 0,
+		"end": 43,
+		"scope": 0,
+		"body": [
+			{
+				"type": "ClassDeclaration",
+				"start": 0,
+				"end": 42,
+				"scope": 1,
+				"defines": [
+					0
+				],
+				"implements": [],
+				"decorators": [
+					{
+						"type": "Decorator",
+						"start": 0,
+						"end": 11,
+						"expression": {
+							"type": "CallExpression",
+							"start": 1,
+							"end": 11,
+							"typeArguments": {
+								"type": "TSTypeParameterInstantiation",
+								"start": 6,
+								"end": 9,
+								"params": [
+									{
+										"type": "TSTypeReference",
+										"start": 7,
+										"end": 8,
+										"typeName": {
+											"type": "Identifier",
+											"start": 7,
+											"end": 8,
+											"decorators": [],
+											"optional": false,
+											"name": "T"
+										}
+									}
+								]
+							},
+							"callee": {
+								"type": "MemberExpression",
+								"start": 1,
+								"end": 6,
+								"object": {
+									"type": "MemberExpression",
+									"start": 1,
+									"end": 4,
+									"object": {
+										"type": "Identifier",
+										"start": 1,
+										"end": 2,
+										"reference": 0,
+										"decorators": [],
+										"optional": false,
+										"name": "a"
+									},
+									"property": {
+										"type": "Identifier",
+										"start": 3,
+										"end": 4,
+										"decorators": [],
+										"optional": false,
+										"name": "b"
+									},
+									"computed": false,
+									"optional": false
+								},
+								"property": {
+									"type": "Identifier",
+									"start": 5,
+									"end": 6,
+									"decorators": [],
+									"optional": false,
+									"name": "c"
+								},
+								"computed": false,
+								"optional": false
+							},
+							"arguments": [],
+							"optional": false
+						}
+					}
+				],
+				"declare": false,
+				"abstract": false,
+				"id": {
+					"type": "Identifier",
+					"start": 18,
+					"end": 19,
+					"declares": 0,
+					"decorators": [],
+					"optional": false,
+					"name": "A"
+				},
+				"superClass": null,
+				"body": {
+					"type": "ClassBody",
+					"start": 20,
+					"end": 42,
+					"body": [
+						{
+							"type": "MethodDefinition",
+							"start": 23,
+							"end": 40,
+							"decorators": [
+								{
+									"type": "Decorator",
+									"start": 23,
+									"end": 33,
+									"expression": {
+										"type": "CallExpression",
+										"start": 24,
+										"end": 33,
+										"typeArguments": {
+											"type": "TSTypeParameterInstantiation",
+											"start": 25,
+											"end": 31,
+											"params": [
+												{
+													"type": "TSTypeReference",
+													"start": 26,
+													"end": 27,
+													"typeName": {
+														"type": "Identifier",
+														"start": 26,
+														"end": 27,
+														"decorators": [],
+														"optional": false,
+														"name": "U"
+													}
+												},
+												{
+													"type": "TSTypeReference",
+													"start": 29,
+													"end": 30,
+													"typeName": {
+														"type": "Identifier",
+														"start": 29,
+														"end": 30,
+														"decorators": [],
+														"optional": false,
+														"name": "V"
+													}
+												}
+											]
+										},
+										"callee": {
+											"type": "Identifier",
+											"start": 24,
+											"end": 25,
+											"reference": 1,
+											"decorators": [],
+											"optional": false,
+											"name": "d"
+										},
+										"arguments": [],
+										"optional": false
+									}
+								}
+							],
+							"optional": false,
+							"abstract": false,
+							"override": false,
+							"static": false,
+							"computed": false,
+							"key": {
+								"type": "Identifier",
+								"start": 34,
+								"end": 35,
+								"decorators": [],
+								"optional": false,
+								"name": "m"
+							},
+							"kind": "method",
+							"value": {
+								"type": "FunctionExpression",
+								"start": 35,
+								"end": 40,
+								"scope": 2,
+								"declare": false,
+								"id": null,
+								"expression": false,
+								"generator": false,
+								"async": false,
+								"params": [],
+								"body": {
+									"type": "BlockStatement",
+									"start": 38,
+									"end": 40,
+									"body": []
+								}
+							}
+						}
+					]
+				}
+			}
+		],
+		"sourceType": "module"
+	},
+	"comments": [],
+	"scopes": [
+		{
+			"kind": "module",
+			"parent": null,
+			"topLevelAwait": false
+		},
+		{
+			"kind": "class",
+			"parent": 0,
+			"topLevelAwait": false
+		},
+		{
+			"kind": "function",
+			"parent": 1,
+			"topLevelAwait": false
+		}
+	],
+	"bindings": [
+		{
+			"name": "A",
+			"kind": "class",
+			"scope": 0,
+			"write": true
+		}
+	],
+	"references": [
+		{
+			"scope": 0,
+			"binding": null,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 1,
+			"binding": null,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		}
+	]
+}

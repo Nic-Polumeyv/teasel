@@ -1,14 +1,11 @@
 {
 	"node": null,
-	"end": 10,
-	"errors": [
-		{
-			"code": 124,
-			"args": [],
-			"pos": 10,
-			"end": 10,
-			"line": 1,
-			"column": 10
-		}
-	]
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"Decorators must be attached to a class or a class element, and must all precede 'export' or all follow it"
+		],
+		"pos": 10,
+		"end": 10
+	}
 }

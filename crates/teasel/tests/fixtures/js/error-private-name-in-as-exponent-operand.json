@@ -1,0 +1,11 @@
+{
+	"node": null,
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"Private identifier can only be left side of binary expression"
+		],
+		"pos": 25,
+		"end": 25
+	}
+}

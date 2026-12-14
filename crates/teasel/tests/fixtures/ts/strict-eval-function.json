@@ -1,16 +1,11 @@
 {
 	"node": null,
-	"end": 9,
-	"errors": [
-		{
-			"code": 37,
-			"args": [
-				"eval"
-			],
-			"pos": 9,
-			"end": 9,
-			"line": 1,
-			"column": 9
-		}
-	]
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"Binding or assigning to eval in strict mode"
+		],
+		"pos": 9,
+		"end": 9
+	}
 }

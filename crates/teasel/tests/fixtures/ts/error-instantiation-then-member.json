@@ -1,14 +1,11 @@
 {
 	"node": null,
-	"end": 12,
-	"errors": [
-		{
-			"code": 170,
-			"args": [],
-			"pos": 12,
-			"end": 13,
-			"line": 1,
-			"column": 12
-		}
-	]
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"Invalid property access after an instantiation expression. You can either wrap the instantiation expression in parentheses, or delete the type arguments"
+		],
+		"pos": 12,
+		"end": 12
+	}
 }

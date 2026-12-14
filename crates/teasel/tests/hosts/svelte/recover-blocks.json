@@ -135,58 +135,7 @@
 			]
 		}
 	},
-	"end": 72,
 	"comments": [],
-	"errors": [
-		{
-			"code": 2,
-			"args": [
-				"{#if}"
-			],
-			"pos": 5,
-			"end": 6,
-			"line": 1,
-			"column": 5
-		},
-		{
-			"code": 2,
-			"args": [
-				"{#each}"
-			],
-			"pos": 26,
-			"end": 27,
-			"line": 2,
-			"column": 7
-		},
-		{
-			"code": 6,
-			"args": [
-				"A branch outside its block"
-			],
-			"pos": 47,
-			"end": 48,
-			"line": 3,
-			"column": 0
-		},
-		{
-			"code": 3,
-			"args": [
-				"{/each}"
-			],
-			"pos": 55,
-			"end": 56,
-			"line": 4,
-			"column": 0
-		},
-		{
-			"code": 0,
-			"args": [],
-			"pos": 70,
-			"end": 70,
-			"line": 5,
-			"column": 7
-		}
-	],
 	"scopes": [
 		{
 			"kind": "module",

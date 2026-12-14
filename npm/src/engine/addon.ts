@@ -1,16 +1,13 @@
 // scripts/addon.ts imports this file to build the binary that node.ts loads on import, so the two stay apart
 const { existsSync, readFileSync } = process.getBuiltinModule('node:fs');
 const { createRequire } = process.getBuiltinModule('node:module');
-import type { Engine, Tree } from '../types.ts';
+import type { Tree } from '../types.ts';
 
-/** `crates/teasel-node/src/lib.rs`: the operations over a source and a grammar, the source as V8's bytes. */
-export interface Addon extends Omit<Engine, 'parse' | 'tree' | 'grammar' | 'about'> {
-	readonly parse: (source: Uint8Array, flags: number, entry: number, offset: number, stop: string, grammar: number) => Uint32Array;
-	/** The number of a grammar read from its JSON, from 1; 0 is none. */
-	readonly grammar: (definition: string) => number;
-	readonly about: (grammar: number) => string;
-	/** Whether the tree is the TypeScript one, then each view as long as its buffer's room; the lengths ride in the answer's words. */
-	readonly tree: () => Tree | undefined;
+/** `crates/teasel-node/src/lib.rs`: the operations over a source, the source as V8's bytes. */
+export interface Addon {
+	readonly layout: () => string;
+	/** The answer's views when a buffer of one moved since the last call, in the one array the addon keeps. */
+	readonly parse: (source: Uint8Array, word: number) => Tree | undefined;
 }
 
 export const platforms: Record<string, { target: string; os: NodeJS.Platform; cpu: NodeJS.Architecture; libc?: string }> = {

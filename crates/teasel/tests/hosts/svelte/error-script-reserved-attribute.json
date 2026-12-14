@@ -1,0 +1,11 @@
+{
+	"node": null,
+	"error": {
+		"code": "script_reserved_attribute",
+		"args": [
+			"server"
+		],
+		"pos": 8,
+		"end": 14
+	}
+}

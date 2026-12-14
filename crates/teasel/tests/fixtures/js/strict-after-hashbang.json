@@ -1,0 +1,11 @@
+{
+	"node": null,
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"'with' in strict mode"
+		],
+		"pos": 34,
+		"end": 34
+	}
+}

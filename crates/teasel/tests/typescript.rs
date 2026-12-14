@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use teasel::estree::parse;
-use teasel::{Entry, Options};
+use teasel::Options;
 
 /// Grammar diagnostics (`TS1xxx`) only the checker can see, or where ECMAScript decides otherwise.
 const CHECKER: &[(&str, &str)] = &[
@@ -34,10 +34,6 @@ const CHECKER: &[(&str, &str)] = &[
 	("1166", "computed property names of literal type: a type"),
 	("1169", "computed property names of literal type: a type"),
 	("1170", "computed property names of literal type: a type"),
-	(
-		"1189",
-		"an initializer in a for-in head: Annex B allows it in sloppy code",
-	),
 	("1202", "import assignments under an ES module target: an option"),
 	("1203", "export assignments under an ES module target: an option"),
 	(
@@ -59,7 +55,6 @@ const CHECKER: &[(&str, &str)] = &[
 	("1288", "verbatimModuleSyntax: an option"),
 	("1319", "a default export under a module kind: an option"),
 	("1337", "index signature parameter types"),
-	("1489", "a decimal with leading zeros: Annex B allows it in sloppy code"),
 	("1344", "a label on a var statement: ECMAScript allows it"),
 ];
 
@@ -122,6 +117,82 @@ const BY_NAME: &[(&str, &str)] = &[
 		"jsdocDisallowedInTypescript.ts",
 		"a JSDoc type outside a comment, which the checker refuses",
 	),
+	(
+		"asyncArrowFunction2_es2017.ts",
+		"await as a name, which TypeScript allows in a script",
+	),
+	(
+		"asyncArrowFunction2_es5.ts",
+		"await as a name, which TypeScript allows in a script",
+	),
+	(
+		"asyncArrowFunction2_es6.ts",
+		"await as a name, which TypeScript allows in a script",
+	),
+	(
+		"asyncArrowFunction4_es2017.ts",
+		"await as a name, which TypeScript allows in a script",
+	),
+	(
+		"asyncArrowFunction4_es5.ts",
+		"await as a name, which TypeScript allows in a script",
+	),
+	(
+		"asyncArrowFunction4_es6.ts",
+		"await as a name, which TypeScript allows in a script",
+	),
+	(
+		"asyncFunctionDeclaration11_es2017.ts",
+		"await as a name, which TypeScript allows in a script",
+	),
+	(
+		"asyncFunctionDeclaration11_es5.ts",
+		"await as a name, which TypeScript allows in a script",
+	),
+	(
+		"asyncFunctionDeclaration11_es6.ts",
+		"await as a name, which TypeScript allows in a script",
+	),
+	(
+		"asyncFunctionDeclaration2_es2017.ts",
+		"await as a name, which TypeScript allows in a script",
+	),
+	(
+		"asyncFunctionDeclaration2_es5.ts",
+		"await as a name, which TypeScript allows in a script",
+	),
+	(
+		"asyncFunctionDeclaration2_es6.ts",
+		"await as a name, which TypeScript allows in a script",
+	),
+	(
+		"asyncFunctionDeclaration4_es2017.ts",
+		"await as a name, which TypeScript allows in a script",
+	),
+	(
+		"asyncFunctionDeclaration4_es5.ts",
+		"await as a name, which TypeScript allows in a script",
+	),
+	(
+		"asyncFunctionDeclaration4_es6.ts",
+		"await as a name, which TypeScript allows in a script",
+	),
+	(
+		"asyncOrYieldAsBindingIdentifier1.ts",
+		"await as a name, which TypeScript allows in a script",
+	),
+	(
+		"classStaticBlock22.ts",
+		"await as a name, which TypeScript allows in a script",
+	),
+	(
+		"VariableDeclaration13_es6.ts",
+		"let as a name, which TypeScript allows in a script",
+	),
+	(
+		"topLevelAwaitNonModule.ts",
+		"top-level await, which TypeScript refuses in a script",
+	),
 ];
 
 /// Cases whose error TypeScript reports on a later line than the parser.
@@ -132,18 +203,6 @@ const REPORTED_LATER: &[(&str, &str)] = &[
 	),
 	("scannerS7.4_A2_T2.ts", "an unclosed comment reported where it opens"),
 ];
-
-/// A file TypeScript treats as a module: one with an import or export of its own, or `import.meta`.
-fn is_module(source: &str) -> bool {
-	source.contains("import.meta")
-		|| source.lines().any(|line| {
-			let line = line.trim_start();
-			["import", "export"].iter().any(|word| {
-				line.strip_prefix(word)
-					.is_some_and(|after| !after.starts_with(|c: char| c.is_alphanumeric() || c == '_' || c == '$'))
-			})
-		})
-}
 
 /// TypeScript's baselines number a case's lines after dropping its byte order mark, its option lines
 /// and the empty lines before its code.
@@ -182,14 +241,27 @@ fn cases(root: &Path, out: &mut Vec<PathBuf>) {
 	}
 }
 
-fn error_line(answer: &str) -> u32 {
-	let at = answer.find("\"line\":").unwrap() + 7;
-	answer[at..]
+/// The line of the error a failed answer reports, counted from 1 as TypeScript's baselines count.
+fn error_line(source: &str, answer: &str) -> u32 {
+	let at = answer.find("\"pos\":").unwrap() + 6;
+	let pos: usize = answer[at..]
 		.chars()
 		.take_while(|c| c.is_ascii_digit())
 		.collect::<String>()
 		.parse()
-		.unwrap()
+		.unwrap();
+	let (mut units, mut line, mut after_return) = (0, 1, false);
+	for c in source.chars() {
+		if units >= pos {
+			break;
+		}
+		if matches!(c, '\r' | '\u{2028}' | '\u{2029}') || (c == '\n' && !after_return) {
+			line += 1;
+		}
+		after_return = c == '\r';
+		units += c.len_utf16();
+	}
+	line
 }
 
 #[test]
@@ -246,13 +318,12 @@ fn conformance() {
 		}
 		let excused = |c: &String| CHECKER.iter().any(|(code, _)| code == c);
 		let grammar_error = codes.iter().any(|c| c.starts_with('1') && c.len() == 4 && !excused(c));
-		let module = if is_module(&source) { Options::MODULE } else { 0 };
-		let answer = parse(&source, Entry::Program, 0, Options(Options::TYPESCRIPT | module));
+		let answer = parse(&source, Options(Options::TYPESCRIPT));
 		let failed = answer.starts_with("{\"node\":null");
 		counted += 1;
 		let later = REPORTED_LATER.iter().any(|(n, _)| *n == name);
 		// TypeScript reports early errors from its binder and checker, redeclarations say
-		if (failed && !later && error_line(&answer) < first_line) || (!failed && grammar_error) {
+		if (failed && !later && error_line(&source, &answer) < first_line) || (!failed && grammar_error) {
 			let what = if failed {
 				answer[..answer.len().min(160)].to_owned()
 			} else {

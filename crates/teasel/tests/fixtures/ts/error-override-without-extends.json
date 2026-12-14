@@ -1,14 +1,11 @@
 {
 	"node": null,
-	"end": 10,
-	"errors": [
-		{
-			"code": 117,
-			"args": [],
-			"pos": 10,
-			"end": 10,
-			"line": 1,
-			"column": 10
-		}
-	]
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"This member cannot have an 'override' modifier because its containing class does not extend another class"
+		],
+		"pos": 10,
+		"end": 10
+	}
 }

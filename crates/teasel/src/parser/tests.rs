@@ -1,4 +1,5 @@
-use crate::ast::{Ast, List, NodeId, NodeKind};
+use crate::ast::{Ast, NodeId, NodeKind};
+use crate::parser::reader::{Read, Reader};
 
 /// How many allocations the test binary made, for the bench.
 pub(crate) static ALLOCATIONS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -15,15 +16,11 @@ unsafe impl std::alloc::GlobalAlloc for Counting {
 	}
 }
 
-use crate::{Code, Entry, Options, SyntaxError};
+use crate::{Code, Options, SyntaxError};
 
 /// The options of a TypeScript parse: these, read as TypeScript.
 pub(crate) fn typescript(options: Options) -> Options {
-	if options.typescript() {
-		options
-	} else {
-		options.with(Options::TYPESCRIPT)
-	}
+	options.with(Options::TYPESCRIPT)
 }
 
 /// An error with its arguments read from the strings of its parse.
@@ -41,10 +38,49 @@ impl std::fmt::Display for Failed {
 	}
 }
 
-/// The tree and roots of a parse, or its error.
-pub(crate) fn settled((ast, parsed): (Ast, Result<(List, u32), SyntaxError>)) -> Result<(Ast, List, u32), Failed> {
+/// What a test reads: a piece of JavaScript as the Svelte walker asks for one, or a whole module.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Piece {
+	Module,
+	Expression,
+	Pattern,
+	Params,
+	Statement,
+	TypeParameters,
+}
+
+/// `piece` at `offset` of `src`, an expression or a pattern up to one of `stop`, read by the reader
+/// the walker and the engine read with: the tree, and the roots with the offset after what the read
+/// consumed.
+pub(crate) fn read(piece: Piece, src: &str, offset: u32, options: Options, stop: &'static str) -> (Ast, Result<(Vec<NodeId>, u32), SyntaxError>) {
+	let mut ast = Ast::sized(src.len());
+	let mut reader = Reader::open(src, options, &mut ast);
+	let fixed = match piece {
+		Piece::Expression | Piece::Pattern => stop,
+		Piece::Statement | Piece::Params => "}",
+		Piece::TypeParameters | Piece::Module => "",
+	};
+	assert_eq!(stop, fixed, "{piece:?} is read up to {fixed:?}");
+	let one = |(read, end, _): Read<NodeId>| (read.map(|root| vec![root]), end);
+	let (roots, end) = match piece {
+		Piece::Module => (reader.program(offset, src.len() as u32, false).map(|root| vec![root]), src.len() as u32),
+		Piece::Expression => one(reader.expression(offset, stop, false)),
+		Piece::Pattern => one(reader.pattern(offset, stop)),
+		Piece::Statement => one(reader.statement(offset)),
+		Piece::TypeParameters => one(reader.type_parameters(offset)),
+		Piece::Params => {
+			let (read, end, _) = reader.params(offset);
+			(read.map(|list| reader.tree().list(list).iter().flatten().copied().collect()), end)
+		}
+	};
+	reader.close();
+	(ast, roots.map(|roots| (roots, end)).map_err(|error| *error))
+}
+
+/// The tree and roots of a read, or its error.
+pub(crate) fn roots((ast, parsed): (Ast, Result<(Vec<NodeId>, u32), SyntaxError>)) -> Result<(Ast, Vec<NodeId>, u32), Failed> {
 	match parsed {
-		Ok((list, end)) => Ok((ast, list, end)),
+		Ok((roots, end)) => Ok((ast, roots, end)),
 		Err(e) => Err(Failed {
 			code: e.code,
 			text: e.describe(&ast.strings),
@@ -53,35 +89,27 @@ pub(crate) fn settled((ast, parsed): (Ast, Result<(List, u32), SyntaxError>)) ->
 	}
 }
 
-/// The roots of an answer as a vector.
-pub(crate) fn roots(parsed: (Ast, Result<(List, u32), SyntaxError>)) -> Result<(Ast, Vec<NodeId>, u32), Failed> {
-	settled(parsed).map(|(ast, list, end)| {
-		let roots = ast.list(list).iter().flatten().copied().collect();
-		(ast, roots, end)
-	})
-}
-
-/// The one root of an answer.
-pub(crate) fn one(parsed: (Ast, Result<(List, u32), SyntaxError>)) -> Result<(Ast, NodeId, u32), Failed> {
+/// The one root of a read.
+pub(crate) fn one(parsed: (Ast, Result<(Vec<NodeId>, u32), SyntaxError>)) -> Result<(Ast, NodeId, u32), Failed> {
 	roots(parsed).map(|(ast, roots, end)| (ast, roots[0], end))
 }
 
-fn at(entry: Entry, src: &str, offset: u32, options: Options, stop: &str) -> Result<(Ast, NodeId, u32), Failed> {
-	one(crate::parse_at(src, offset, entry, options, stop))
+fn at(piece: Piece, src: &str, offset: u32, options: Options, stop: &'static str) -> Result<(Ast, NodeId, u32), Failed> {
+	one(read(piece, src, offset, options, stop))
 }
 
-fn params(src: &str, offset: u32, options: Options, stop: &str) -> Result<(Ast, Vec<NodeId>, u32), Failed> {
-	roots(crate::parse_at(src, offset, Entry::Params, options, stop))
+fn params(src: &str, offset: u32, options: Options) -> Result<(Ast, Vec<NodeId>, u32), Failed> {
+	roots(read(Piece::Params, src, offset, options, "}"))
 }
 
 fn program(src: &str, options: Options) -> Result<Ast, Failed> {
-	settled(crate::parse_at(src, 0, Entry::Program, options, "")).map(|(ast, _, _)| ast)
+	one(read(Piece::Module, src, 0, options, "")).map(|(ast, _, _)| ast)
 }
 
-/// A whole source as a program, with the list holding its root.
-fn whole(src: &str, options: Options) -> (Ast, List) {
-	let (ast, roots, _) = settled(crate::parse_at(src, 0, Entry::Program, options, "")).unwrap();
-	(ast, roots)
+/// A whole source as a program, with its root.
+fn whole(src: &str, options: Options) -> (Ast, NodeId) {
+	let (ast, root, _) = one(read(Piece::Module, src, 0, options, "")).unwrap();
+	(ast, root)
 }
 
 /// Renders a node as its Debug form with ids, strings and lists expanded inline, then what
@@ -144,12 +172,12 @@ fn plain(_: &Ast, _: NodeId) -> String {
 }
 
 fn expr(src: &str) -> String {
-	let (ast, id, _) = at(Entry::Expression, src, 0, Options::default(), "").unwrap_or_else(|e| panic!("{src}: {e}"));
+	let (ast, id, _) = at(Piece::Expression, src, 0, Options::default(), "").unwrap_or_else(|e| panic!("{src}: {e}"));
 	dump(&ast, id, &plain)
 }
 
 fn module_error(src: &str) -> String {
-	match program(src, Options(Options::MODULE)) {
+	match program(src, Options(0)) {
 		Ok(_) => panic!("no error for {src:?}"),
 		Err(e) => e.to_string(),
 	}
@@ -177,7 +205,7 @@ fn a_literal_keeps_its_facts() {
 	assert_eq!(module_error("async (...r, a = 1) => 1;"), "comma_after_rest (11)");
 	program(
 		"({a = 1} = b); [{a = 1}] = b; for ({a = 1} of b);",
-		Options(Options::MODULE),
+		Options(0),
 	)
 	.unwrap();
 }
@@ -185,7 +213,7 @@ fn a_literal_keeps_its_facts() {
 /// A list the closer reader decides is read right, and where it is unsure the parser tries.
 #[test]
 fn a_decided_list_is_read_right() {
-	let module = Options(Options::MODULE);
+	let module = Options(0);
 	for src in [
 		"f((a = b.default / 2, c = \"/\") => 1, \"x)\" + \"\");",
 		"x = (a = b?.delete / 2, c = \"/\") => c; y = \")\" + \"\";",
@@ -193,7 +221,7 @@ fn a_decided_list_is_read_right() {
 		"f((a = void /[)]/.b, c) => c, \")\");",
 	] {
 		program(src, module).unwrap_or_else(|e| panic!("{src:?}: {e}"));
-		JS.recovered(src, 0, Entry::Program, module, "");
+		JS.recovered(src, 0, Piece::Module, module, "");
 	}
 	for src in [
 		"f((a = b as void / 2, c = \"/\") => 1, \"x)\" + \"\");",
@@ -202,23 +230,72 @@ fn a_decided_list_is_read_right() {
 		"f((a = b.default! / 2, c = \"/\") => 1, \"x)\" + \"\");",
 	] {
 		program(src, typescript(module)).unwrap_or_else(|e| panic!("{src:?}: {e}"));
-		TS.recovered(src, 0, Entry::Program, module, "");
+		TS.recovered(src, 0, Piece::Module, module, "");
+	}
+}
+
+/// A read forgets the read before it: after any read on the same reader, as a component is
+/// read, a read gives what it gives on a reader of its own.
+#[test]
+fn a_read_forgets_the_read_before() {
+	let firsts = [
+		"a as T<}", "a < b}", "(a, b}", "`x${a}", "`x${", "a => {", "<T>(a}", "yield}", "await a}", "async (a}", "/re}",
+		"class { #p }}", "a ? b}", "{ a, b }}", "function* () { yield", "x: for (;;) break x}", "a satisfies}",
+		"new.target}", "a\\u0062c}", "\"open}", "/* open", "@d class {}}", "let}", "[a, b] = c}", "(a: T)}", "<T,>(}",
+		"a!}", "0x}", "#p in a}", "import.meta}", "super.x}", "a ?? b || c}", "<T>(a: }", "a < b > (c}", "(a: T) => }",
+		"async <T>(}", "((((a}", "f(a, (b) => (c, {d: [e, }", "a ? (b) : c => }", "(a = yield, b = await) => }", "({a = 1})}",
+	];
+	let seconds = [
+		"a >> b}", "a > b}", "(a) => a}", "<T>(a: T) => a}", "x = y}", "yield}", "await}", "/re/g}", "`t${a}`}",
+		"a as T}", "b}", "{ a }}", "async () => await a}", "function* () { yield 1 }}",
+		"class { #p = 1; m() { this.#p } }}", "x: 1}", "a +}", "(a,}", "a b}", "({a = 1})}", "(a, b) => }", "<T>(a) => }",
+		"a as}", "yield = 1}", "(await) => a}", "f(...)}",
+	];
+	for bits in [0, Options::TYPESCRIPT, Options::ERROR_RECOVERY, Options::TYPESCRIPT | Options::ERROR_RECOVERY] {
+		for (first, second) in firsts.iter().flat_map(|first| seconds.iter().map(move |second| (first, second))) {
+			let src = format!("{first}{second}");
+			let at = first.len() as u32;
+			let answer = |before: Option<u8>| {
+				let mut ast = Ast::sized(src.len());
+				let mut reader = Reader::open(&src, Options(bits), &mut ast);
+				match before {
+					Some(0) => drop(reader.expression(0, "}", false)),
+					Some(1) => drop(reader.expression(0, "}", true)),
+					Some(2) => drop(reader.pattern(0, "}")),
+					Some(3) => drop(reader.statement(0)),
+					Some(4) => drop(reader.params(0)),
+					Some(_) => drop(reader.type_parameters(0)),
+					None => {}
+				}
+				let (read, end, stopped) = reader.expression(at, "}", false);
+				reader.close();
+				let read = match read {
+					Ok(root) => Ok((ast.node(root).start, ast.node(root).end, dump(&ast, root, &|_, _| String::new()))),
+					Err(error) => Err((error.code, error.pos, error.end)),
+				};
+				(read, end, stopped)
+			};
+			let alone = answer(None);
+			for before in 0..6 {
+				assert_eq!(answer(Some(before)), alone, "{first:?} read as {before}, then {second:?}, options {bits}");
+			}
+		}
 	}
 }
 
 #[test]
 fn consumed_end() {
-	let options = Options(Options::MODULE);
-	let end = |src: &str, offset: u32| at(Entry::Expression, src, offset, options, "").unwrap().2;
+	let options = Options(0);
+	let end = |src: &str, offset: u32| at(Piece::Expression, src, offset, options, "").unwrap().2;
 	assert_eq!(end("{a /* c */ }", 1), 10);
 	assert_eq!(end("{(a) }", 1), 4);
 	assert_eq!(end("{a} /* c */", 1), 2);
-	assert_eq!(at(Entry::Statement, "{@const x = 1}", 2, options, "").unwrap().2, 13);
-	assert_eq!(params("{#snippet s(a) /* c */}", 11, options, "").unwrap().2, 22);
+	assert_eq!(at(Piece::Statement, "{@const x = 1}", 2, options, "}").unwrap().2, 13);
+	assert_eq!(params("{#snippet s(a) /* c */}", 11, options).unwrap().2, 22);
 }
 
 fn span(src: &str) -> (u32, u32) {
-	let (ast, id, _) = at(Entry::Expression, src, 0, Options::default(), "").unwrap();
+	let (ast, id, _) = at(Piece::Expression, src, 0, Options::default(), "").unwrap();
 	(ast.node(id).start, ast.node(id).end)
 }
 
@@ -226,24 +303,21 @@ fn span(src: &str) -> (u32, u32) {
 fn expression_ends_where_it_ends() {
 	assert_eq!(span("a + b }"), (0, 5));
 	assert_eq!(span("  x"), (2, 3));
-	let (ast, id, _) = at(Entry::Expression, "{ a.b }", 2, Options::default(), "").unwrap();
+	let (ast, id, _) = at(Piece::Expression, "{ a.b }", 2, Options::default(), "").unwrap();
 	assert_eq!((ast.node(id).start, ast.node(id).end), (2, 5));
 }
 
 #[test]
 fn the_crate_entry_reads_a_stylesheet() {
-	let (_, parsed) = crate::parse_at("a { b: c }", 0, Entry::StyleSheet, crate::Options::default(), "");
+	let (_, parsed) = crate::parse("a { b: c }", crate::Options(crate::Options::CSS), None);
 	assert!(parsed.is_ok());
 }
 
 #[test]
-fn an_entry_is_one_of_its_numbers() {
-	assert_eq!(crate::engine::entry(6.0), Ok(Entry::StyleSheet));
-	for index in [7.0, -1.0, 6.5, f64::NAN] {
-		assert!(
-			crate::engine::entry(index).unwrap_err().contains(" is no entry"),
-			"{index}"
-		);
+fn the_options_are_a_word_of_one_language() {
+	assert_eq!(crate::engine::options(260.0), Ok(Options(Options::CSS | Options::ERROR_RECOVERY)));
+	for word in [768.0, -1.0, 1.5, f64::NAN] {
+		assert!(crate::engine::options(word).unwrap_err().contains(" is no option word"), "{word}");
 	}
 }
 
@@ -251,26 +325,19 @@ fn an_entry_is_one_of_its_numbers() {
 fn the_session_writes_the_same_words_again() {
 	use crate::Options;
 	use crate::engine::parse;
-	let options = Options(Options::MODULE | Options::COMMENTS | Options::SCOPES);
+	let options = Options(0);
 	let source = "let x = /* a */ 1; function f(y) { return x + y; } // b";
 	let words = || crate::engine::words(|words| words.to_vec());
 	// a failed parse answers words too, flagged as such; its first one settles the error buffer
-	parse("a +", options, Entry::Expression, 0.0, "", None).unwrap();
+	parse("a +", options);
 	let failed = words();
-	assert_eq!((failed[1], failed[2 + failed[1] as usize] & 1), (0, 1));
-	parse(source, options, Entry::Program, 0.0, "", None).unwrap();
+	assert_eq!((failed[0], failed[1] >> 31), (0, 1));
+	parse(source, options);
 	let first = words();
-	let _ = parse("a + b", options, Entry::Expression, 0.0, "", None);
-	let _ = parse("a +", options, Entry::Expression, 0.0, "", None);
-	parse(source, options, Entry::Program, 0.0, "", None).unwrap();
-	let again = words();
-	// but for the first saying its buffers are new to the decoder
-	let what = 2 + first[1] as usize;
-	assert_eq!(first[what] & !1, again[what] & !1);
-	assert_eq!(
-		(&first[..what], &first[what + 1..]),
-		(&again[..what], &again[what + 1..])
-	);
+	parse("a + b", options);
+	parse("a +", options);
+	parse(source, options);
+	assert_eq!(first, words());
 }
 
 #[test]
@@ -290,11 +357,18 @@ fn nesting_limits() {
 			let arrows = format!("x = {}x{};", "(a = ".repeat(450), ") => a".repeat(450));
 			assert_eq!(module_error(&arrows).as_str(), "nesting_depth (1665)");
 			let typed = format!("x = {}x{};", "(a = ".repeat(450), "): T => a".repeat(450));
-			let error = program(&typed, typescript(Options(Options::MODULE))).unwrap_err();
+			let error = program(&typed, typescript(Options(0))).unwrap_err();
 			assert_eq!((error.text.as_str(), error.pos), ("nesting_depth", 1665));
 			let spine = format!("x = {}c{};", "a ? (b): T => ".repeat(334), " : d".repeat(334));
-			let error = program(&spine, typescript(Options(Options::MODULE))).unwrap_err();
+			let error = program(&spine, typescript(Options(0))).unwrap_err();
 			assert_eq!((error.text.as_str(), error.pos), ("nesting_depth", 4656));
+			// a heritage is an expression that may hold a class
+			let heritage = format!("x = {}a{};", "class extends ".repeat(40_000), " {}".repeat(40_000));
+			assert_eq!(module_error(&heritage).as_str(), "nesting_depth (13962)");
+			let generic = |levels| format!("x = {}a;", "<T>(a) => ".repeat(levels));
+			assert!(program(&generic(831), typescript(Options(0))).is_ok());
+			let error = program(&generic(2000), typescript(Options(0))).unwrap_err();
+			assert_eq!((error.text.as_str(), error.pos), ("nesting_depth", 9968));
 			// a list the closer reader leaves undecided is tried once: without its outcome kept, every
 			// enclosing failure tried it again, 2x per level, and 24 levels took 15 s
 			let nest = format!(
@@ -314,21 +388,66 @@ fn nesting_limits() {
 	limits.join().unwrap();
 }
 
+/// A chain is a loop of the parser, so chains in parentheses nest a tree deeper than the parser
+/// recursed: the walks over it loop where the parser did, and the JSON writer stops at a count.
 #[test]
-fn entry_points() {
-	let options = Options(Options::MODULE);
-	let (ast, id, _) = at(Entry::Pattern, "{#each items as {a, b = 1}, i}", 16, options, "").unwrap();
+fn deep_trees() {
+	let mut deep = String::from("a /* c */");
+	for _ in 0..5 {
+		deep = format!("({deep}{})", ".b".repeat(9_000));
+	}
+	let source = format!("y; // y\nx = {deep};\nlet y = 1; // let\n");
+	let walks = {
+		let source = source.clone();
+		// a level of recursion a link would take more than this
+		std::thread::Builder::new().stack_size(1 << 20).spawn(move || {
+			for recover in [0, Options::ERROR_RECOVERY] {
+				let options = Options(recover);
+				crate::engine::read(&source, options, |ast, roots, _, _| {
+					assert!(roots.is_ok());
+					let scopes = ast.scopes.as_ref().unwrap();
+					let text = |r: &crate::scopes::Reference| &source[ast.node(r.node).start as usize..ast.node(r.node).end as usize];
+					let names: Vec<_> = scopes.references.iter().map(|r| (text(r), r.binding.is_some())).collect();
+					assert_eq!(names, [("y", true), ("x", false), ("a", false)]);
+					let trailing = |comment: u32| ast.attached.owners().iter().any(|&n| ast.attached.get(n).unwrap().trailing.indices().any(|i| i == comment));
+					assert!(trailing(0) && trailing(1) && trailing(2));
+				});
+			}
+		})
+	};
+	walks.unwrap().join().unwrap();
+	std::thread::Builder::new()
+		.stack_size(64 << 20)
+		.spawn(move || {
+			let sentence = Code::NestingDepth.sentence().unwrap();
+			let failed = format!(r#"{{"node":null,"error":{{"code":"js_parse_error","args":["{sentence}"],"pos":14,"end":14}}}}"#);
+			assert_eq!(crate::estree::parse(&source, Options(0)), failed);
+			// the facts of an erased wrapper whose child the count left out go on no other node
+			let cut = format!("x = ((v = w as any){}){};", ".b".repeat(5_000), ".b".repeat(5_235));
+			let bits = Options::TYPESCRIPT | Options::ERASE | Options::ERROR_RECOVERY;
+			let recovered = crate::estree::parse(&cut, Options(bits));
+			assert!(recovered.contains(r#""right":null}"#) && !recovered.contains(r#""writes":[1]"#));
+		})
+		.unwrap()
+		.join()
+		.unwrap();
+}
+
+#[test]
+fn each_kind_of_read() {
+	let options = Options(0);
+	let (ast, id, _) = at(Piece::Pattern, "{#each items as {a, b = 1}, i}", 16, options, "").unwrap();
 	assert_eq!(
 		dump(&ast, id, &plain),
 		r#"ObjectPattern { properties: [Property { key: Identifier { name: "a" }, value: Identifier { name: "a" }, kind: Init, computed: false, method: false, shorthand: true }, Property { key: Identifier { name: "b" }, value: AssignmentPattern { left: Identifier { name: "b" }, right: NumberLiteral { value: 1.0 } }, kind: Init, computed: false, method: false, shorthand: true }] }"#
 	);
 	assert_eq!(ast.node(id).end, 26);
-	let (ast, id, _) = at(Entry::Pattern, "{#each items as item (item.id)}", 16, options, "").unwrap();
+	let (ast, id, _) = at(Piece::Pattern, "{#each items as item (item.id)}", 16, options, "").unwrap();
 	assert_eq!(dump(&ast, id, &plain), r#"Identifier { name: "item" }"#);
 	assert_eq!(ast.node(id).end, 20);
-	assert!(at(Entry::Pattern, "{#each items as 1}", 16, options, "").is_err());
+	assert!(at(Piece::Pattern, "{#each items as 1}", 16, options, "").is_err());
 
-	let (ast, list, end) = params("{#snippet row(a, {b}, ...rest)}", 13, options, "").unwrap();
+	let (ast, list, end) = params("{#snippet row(a, {b}, ...rest)}", 13, options).unwrap();
 	let dumped: Vec<String> = list.iter().map(|p| dump(&ast, *p, &plain)).collect();
 	assert_eq!(
 		dumped,
@@ -340,12 +459,12 @@ fn entry_points() {
 	);
 	assert_eq!(end, 30);
 	assert_eq!(
-		params("{#snippet row(a, a)}", 13, options, "").unwrap_err().text,
+		params("{#snippet row(a, a)}", 13, options).unwrap_err().text,
 		"duplicate_parameter"
 	);
 	// Parameters are read as bindings, as an arrow's are.
 	let params_error = |src: &str| {
-		let e = params(src, 13, options, "").unwrap_err();
+		let e = params(src, 13, options).unwrap_err();
 		(e.text, e.pos)
 	};
 	assert_eq!(params_error("{#snippet row(a.b)}"), ("unexpected_token".into(), 15));
@@ -361,15 +480,15 @@ fn entry_points() {
 		.stack_size(stack)
 		.spawn(move || {
 			let deep = format!("({}a{})", "[".repeat(20_000), "]".repeat(20_000));
-			assert_eq!(params(&deep, 0, options, "").unwrap_err().code, Code::NestingDepth);
+			assert_eq!(params(&deep, 0, options).unwrap_err().code, Code::NestingDepth);
 			let news = format!("(a = {}a)", "new ".repeat(20_000));
-			assert_eq!(params(&news, 0, options, "").unwrap_err().code, Code::NestingDepth);
+			assert_eq!(params(&news, 0, options).unwrap_err().code, Code::NestingDepth);
 		})
 		.unwrap()
 		.join()
 		.unwrap();
 
-	let (ast, id, _) = at(Entry::Statement, "{@const x = a + 1}", 2, options, "").unwrap();
+	let (ast, id, _) = at(Piece::Statement, "{@const x = a + 1}", 2, options, "}").unwrap();
 	assert_eq!(
 		dump(&ast, id, &plain),
 		r#"VariableDeclaration { declarations: [VariableDeclarator { id: Identifier { name: "x" }, init: Some(BinaryExpression { operator: Add, left: Identifier { name: "a" }, right: NumberLiteral { value: 1.0 } }) }], kind: Const }"#
@@ -390,24 +509,22 @@ impl Api {
 		&self,
 		src: &str,
 		offset: u32,
-		entry: Entry,
+		piece: Piece,
 		options: Options,
-		stop: &str,
+		stop: &'static str,
 	) -> Result<(Ast, Vec<NodeId>, u32), Failed> {
 		let options = if self.typescript { typescript(options) } else { options };
-		roots(crate::parse_at(src, offset, entry, options, stop))
+		roots(read(piece, src, offset, options, stop))
 	}
 
 	/// Parses under recovery and checks what the recovered tree promises: it never fails, its
-	/// roots end within what was consumed, a parent contains its children, a placeholder has no
-	/// width, and there are errors exactly when the strict parse throws.
-	fn recovered(&self, src: &str, offset: u32, entry: Entry, options: Options, stop: &str) -> (Ast, Vec<NodeId>, u32) {
-		let throws = self.run(src, offset, entry, options, stop).is_err();
+	/// roots end within what was consumed, a parent contains its children and a placeholder
+	/// under a root has no width.
+	fn recovered(&self, src: &str, offset: u32, piece: Piece, options: Options, stop: &'static str) -> (Ast, Vec<NodeId>, u32) {
 		let recovering = options.with(Options::ERROR_RECOVERY);
 		let (ast, roots, end) = self
-			.run(src, offset, entry, recovering, stop)
+			.run(src, offset, piece, recovering, stop)
 			.unwrap_or_else(|e| panic!("{src:?}: {e}"));
-		assert_eq!(!ast.errors.is_empty(), throws, "{src:?}: errors {:?}", ast.errors);
 		let mut stack = roots.clone();
 		let mut children = Vec::new();
 		for &root in &roots {
@@ -428,6 +545,7 @@ impl Api {
 			);
 			if let NodeKind::Identifier { name } = node.kind
 				&& ast.str(name).is_empty()
+				&& !roots.contains(&id)
 			{
 				assert_eq!(node.start, node.end, "{src:?}: a placeholder with width");
 			}
@@ -454,27 +572,21 @@ impl Api {
 
 #[test]
 fn recovery() {
-	let module = Options(Options::MODULE);
-	fn codes(ast: &Ast) -> Vec<String> {
-		ast.errors
-			.iter()
-			.map(|e| format!("{}@{}", e.code.name(), e.pos))
-			.collect()
-	}
-	let expr = |src: &str, stop: &str| {
-		let (ast, roots, end) = JS.recovered(src, 1, Entry::Expression, module, stop);
-		(dump(&ast, roots[0], &plain), end, codes(&ast))
+	let module = Options(0);
+	let expr = |src: &str, stop: &'static str| {
+		let (ast, roots, end) = JS.recovered(src, 1, Piece::Expression, module, stop);
+		(dump(&ast, roots[0], &plain), end)
 	};
 
 	// a missing operand or name: a placeholder where the token was expected
 	assert_eq!(
 		expr("{x.}", "}"),
-		(r#"MemberExpression { object: Identifier { name: "x" }, property: Identifier { name: "" }, computed: false, optional: false }"#.into(), 3, vec!["unexpected_token@3".into()])
+		(r#"MemberExpression { object: Identifier { name: "x" }, property: Identifier { name: "" }, computed: false, optional: false }"#.into(), 3)
 	);
 	// a stop word after `.` is a property name: the host's syntax cannot start there
 	assert_eq!(
 		expr("{obj. as item}", "as"),
-		(r#"MemberExpression { object: Identifier { name: "obj" }, property: Identifier { name: "as" }, computed: false, optional: false }"#.into(), 8, vec![])
+		(r#"MemberExpression { object: Identifier { name: "obj" }, property: Identifier { name: "as" }, computed: false, optional: false }"#.into(), 8)
 	);
 	assert_eq!(
 		expr("{a + }", "}"),
@@ -482,46 +594,35 @@ fn recovery() {
 			r#"BinaryExpression { operator: Add, left: Identifier { name: "a" }, right: Identifier { name: "" } }"#
 				.into(),
 			5,
-			vec!["unexpected_token@5".into()],
 		)
 	);
 	// a missing closer: the expression fails, a placeholder stands for it, the host's token kept
 	assert_eq!(
 		expr("{f(a, }", "}"),
-		(
-			r#"Identifier { name: "" }"#.into(),
-			6,
-			vec!["unexpected_token@6".into()]
-		)
+		(r#"Identifier { name: "" }"#.into(), 6)
 	);
 	assert_eq!(
 		expr("{[f(a, ]}", "}"),
-		(
-			r#"Identifier { name: "" }"#.into(),
-			8,
-			vec!["unexpected_token@7".into()]
-		)
+		(r#"Identifier { name: "" }"#.into(), 8)
 	);
-	// nothing wrong: the strict tree, no errors
-	assert_eq!(expr("{a + b}", "}"), (super::tests::expr("a + b"), 6, vec![]));
+	// nothing wrong: the strict tree
+	assert_eq!(expr("{a + b}", "}"), (super::tests::expr("a + b"), 6));
 
 	// the host's declaration tag: `let` is a declaration in strict code, its name a placeholder
-	let (ast, roots, end) = JS.recovered("{let }", 1, Entry::Statement, module, "}");
+	let (ast, roots, end) = JS.recovered("{let }", 1, Piece::Statement, module, "}");
 	assert_eq!(
 		dump(&ast, roots[0], &plain),
 		r#"VariableDeclaration { declarations: [VariableDeclarator { id: Identifier { name: "" }, init: None }], kind: Let }"#
 	);
-	assert_eq!((end, codes(&ast)), (5, vec!["unexpected_token@5".into()]));
-	let (ast, roots, _) = JS.recovered("{const x}", 1, Entry::Statement, module, "}");
+	assert_eq!(end, 5);
+	let (ast, roots, _) = JS.recovered("{const x}", 1, Piece::Statement, module, "}");
 	assert_eq!(
 		dump(&ast, roots[0], &plain),
 		r#"VariableDeclaration { declarations: [VariableDeclarator { id: Identifier { name: "x" }, init: None }], kind: Const }"#
 	);
-	assert_eq!(codes(&ast), ["unexpected_token@8"]);
 
 	// unterminated tokens run to the end of their line or of the source
-	let (ast, _, _) = JS.recovered("x = 'abc\ny = 1", 0, Entry::Program, module, "");
-	assert_eq!(codes(&ast), ["unterminated_string@4"]);
+	let (ast, _, _) = JS.recovered("x = 'abc\ny = 1", 0, Piece::Module, module, "");
 	assert_eq!(
 		script_body(&ast),
 		[
@@ -529,77 +630,55 @@ fn recovery() {
 			r#"ExpressionStatement { expression: AssignmentExpression { operator: Assign, left: Identifier { name: "y" }, right: NumberLiteral { value: 1.0 } }, directive: None }"#
 		]
 	);
-	let (ast, _, _) = JS.recovered("f(`abc${x} ", 0, Entry::Program, module, "");
-	assert_eq!(codes(&ast), ["unterminated_template@10", "unexpected_eof@11"]);
-	let (ast, _, _) = JS.recovered("/* c", 0, Entry::Program, module, "");
-	assert_eq!(codes(&ast), ["unterminated_comment@0"]);
+	let (ast, _, _) = JS.recovered("f(`abc${x} ", 0, Piece::Module, module, "");
+	assert!(script_body(&ast).is_empty());
+	let (ast, _, _) = JS.recovered("/* c", 0, Piece::Module, module, "");
 	assert_eq!(ast.comments.len(), 1);
 	// a character no token starts, inside an arrow's parameters: the arrow is read around it
-	let (ast, _, _) = JS.recovered("f((a, b = #) => a);", 0, Entry::Program, module, "");
-	assert_eq!(codes(&ast), ["unexpected_token@11", "unexpected_character@11"]);
+	let (ast, _, _) = JS.recovered("f((a, b = #) => a);", 0, Piece::Module, module, "");
 	assert!(script_body(&ast)[0].contains("ArrowFunctionExpression"));
 
-	// a missing semicolon is recorded and the statement kept; a statement that fails is skipped
+	// a statement missing its semicolon is kept; a statement that fails is skipped
 	// to `;`, the closing brace or a keyword on a new line
 	let (ast, _, _) = JS.recovered(
 		"let x = ;\nfoo bar baz;\nlet y = (\nz = 1",
 		0,
-		Entry::Program,
+		Piece::Module,
 		module,
 		"",
 	);
-	assert_eq!(
-		codes(&ast),
-		[
-			"unexpected_token@8",
-			"unexpected_token@14",
-			"unexpected_token@18",
-			"unexpected_eof@38"
-		]
-	);
 	assert_eq!(script_body(&ast).len(), 4);
-	let (ast, _, _) = JS.recovered("f(;\nx = 1;\nlet y = )\nreturn", 0, Entry::Program, module, "");
-	assert_eq!(
-		codes(&ast),
-		[
-			"unexpected_token@2",
-			"unexpected_token@19",
-			"return_outside_function@21"
-		]
-	);
+	let (ast, _, _) = JS.recovered("f(;\nx = 1;\nlet y = )\nreturn", 0, Piece::Module, module, "");
 	let body = script_body(&ast);
 	assert_eq!(body.len(), 2);
 	assert!(body[1].starts_with("VariableDeclaration"));
 	// an unclosed body fails with the statement around it, which is skipped
-	let (ast, _, _) = JS.recovered("class A { m() { if (x) { y", 0, Entry::Program, module, "");
+	let (ast, _, _) = JS.recovered("class A { m() { if (x) { y", 0, Piece::Module, module, "");
 	// a token no element starts, at the end: the body must not spin on it
-	JS.recovered("class A {\n/", 0, Entry::Program, module, "");
+	JS.recovered("class A {\n/", 0, Piece::Module, module, "");
 	for src in ["namespace N {\n/", "interface I {\n/", "enum E {\n/"] {
-		TS.recovered(src, 0, Entry::Program, module, "");
+		TS.recovered(src, 0, Piece::Module, module, "");
 	}
-	assert_eq!(codes(&ast), ["unexpected_eof@26"]);
-	// a closer nothing opened is reported and skipped
-	let (ast, _, _) = JS.recovered("x; ) y", 0, Entry::Program, module, "");
-	assert_eq!(codes(&ast), ["unexpected_token@3"]);
+	assert!(script_body(&ast).is_empty());
+	// a closer nothing opened is skipped
+	let (ast, _, _) = JS.recovered("x; ) y", 0, Piece::Module, module, "");
 	assert_eq!(script_body(&ast).len(), 2);
 
-	// entries: what follows the root is the host's, as in strict mode; a parameter list that fails is empty
-	let (ast, roots, end) = JS.recovered("{a b}", 1, Entry::Expression, module, "}");
+	// reads: what follows the root is the host's, as in strict mode; a parameter list that fails is empty
+	let (ast, roots, end) = JS.recovered("{a b}", 1, Piece::Expression, module, "}");
 	assert_eq!(
-		(dump(&ast, roots[0], &plain).as_str(), end, codes(&ast)),
-		(r#"Identifier { name: "a" }"#, 2, vec![])
+		(dump(&ast, roots[0], &plain).as_str(), end),
+		(r#"Identifier { name: "a" }"#, 2)
 	);
-	let (ast, roots, end) = JS.recovered("(a, , b)", 0, Entry::Params, module, "");
-	assert_eq!(roots.len(), 3);
-	assert_eq!((end, codes(&ast)), (8, vec!["unexpected_token@4".into()]));
-	let (ast, roots, end) = JS.recovered("{#each xs as [a, }", 13, Entry::Pattern, module, "}");
+	let (_, roots, end) = JS.recovered("(a, , b)", 0, Piece::Params, module, "}");
+	assert_eq!((roots.len(), end), (3, 8));
+	let (ast, roots, end) = JS.recovered("{#each xs as [a, }", 13, Piece::Pattern, module, "}");
 	assert_eq!(dump(&ast, roots[0], &plain), r#"Identifier { name: "" }"#);
-	assert_eq!((end, codes(&ast)), (17, vec!["unexpected_token@17".into()]));
+	assert_eq!(end, 17);
 
 	// a placeholder is neither a binding nor a reference
-	let (mut ast, roots, _) = JS.recovered("let = f(a, b)", 0, Entry::Program, module, "");
-	let roots = ast.add_list(&[Some(roots[0])]);
-	crate::scopes::analyze(&mut ast, Entry::Program, roots);
+	let (mut ast, roots, _) = JS.recovered("let = f(a, b)", 0, Piece::Module, module, "");
+	crate::scopes::analyze(&mut ast, roots[0]);
 	let scopes = ast.scopes.as_ref().unwrap();
 	assert_eq!(scopes.bindings.len(), 0);
 	assert_eq!(
@@ -613,17 +692,16 @@ fn recovery() {
 
 	// a regular expression whose flags do not read is passed over as far as it was read
 	{
-		let (ast, _, end) = JS.recovered("/a/g\\u{1}", 0, Entry::Expression, module, "");
-		assert_eq!((end, codes(&ast)), (9, vec!["invalid_unicode_escape@4".to_string()]));
+		let (_, _, end) = JS.recovered("/a/g\\u{1}", 0, Piece::Expression, module, "");
+		assert_eq!(end, 9);
 	}
 
 	// TypeScript: a speculation fails as in strict mode, so `g<A, B` is a sequence; a missing type
 	// is a placeholder
 	{
-		let (ast, _, end) = TS.recovered("{g<A, B }", 1, Entry::Expression, module, "}");
-		assert_eq!((end, codes(&ast)), (7, vec![]));
-		let (ast, _, _) = TS.recovered("let x: = 1", 0, Entry::Program, module, "");
-		assert_eq!(codes(&ast), ["unexpected_token@7"]);
+		let (_, _, end) = TS.recovered("{g<A, B }", 1, Piece::Expression, module, "}");
+		assert_eq!(end, 7);
+		let (ast, _, _) = TS.recovered("let x: = 1", 0, Piece::Module, module, "");
 		assert_eq!(ast.node(ast.last()).end, 10);
 	}
 }
@@ -660,7 +738,7 @@ fn recovery_prefixes() {
 		}
 	}
 	files.sort();
-	let module = Options(Options::MODULE);
+	let module = Options(0);
 	let mut prefixes = 0;
 	let log = std::env::var("PREFIX_LOG").ok();
 	for path in &files {
@@ -677,12 +755,12 @@ fn recovery_prefixes() {
 			if src.is_char_boundary(cut) {
 				let prefix = &src[..cut];
 				let outcome = std::panic::catch_unwind(|| {
-					for entry in [Entry::Program, Entry::Expression] {
+					for piece in [Piece::Module, Piece::Expression] {
 						if ts {
-							TS.recovered(prefix, 0, entry, module, "");
+							TS.recovered(prefix, 0, piece, module, "");
 							continue;
 						}
-						JS.recovered(prefix, 0, entry, module, "");
+						JS.recovered(prefix, 0, piece, module, "");
 					}
 				});
 				if outcome.is_err() {
@@ -697,9 +775,10 @@ fn recovery_prefixes() {
 }
 
 #[test]
-fn undeclared_exports_can_be_allowed() {
-	let options = Options(Options::MODULE | Options::ALLOW_UNDECLARED_EXPORTS);
-	assert!(program("export { nope };", options).is_ok());
+fn a_component_may_export_what_its_markup_declares() {
+	assert!(program("export { nope };", Options(0)).is_err());
+	let (_, root) = crate::parse("<script>export { nope };</script>", Options(Options::SVELTE), None);
+	assert!(root.is_ok());
 }
 
 // TEASEL_BENCH=file cargo test --release phases -- --ignored --nocapture
@@ -708,14 +787,13 @@ fn undeclared_exports_can_be_allowed() {
 fn phases() {
 	use crate::Options;
 	use crate::estree::Writer;
-	use crate::lexer::Lexer;
-	use crate::lexer::token::TokenKind;
+	use crate::parser::{Kind, Lexer};
 	use crate::positions::Positions;
 	let Ok(path) = std::env::var("TEASEL_BENCH") else {
 		return;
 	};
 	let source = std::fs::read_to_string(path).unwrap();
-	let options = crate::Options(crate::Options::MODULE);
+	let options = crate::Options(0);
 	for _ in 0..300 {
 		let _ = whole(&source, options);
 	}
@@ -734,12 +812,13 @@ fn phases() {
 	let mut tokens = 0;
 	let mut reached = 0;
 	best("lex every token", &mut || {
-		let mut lexer = Lexer::new(&source);
-		lexer.module = true;
+		let mut lexer = Lexer::new(&source, true);
+		lexer.start(0);
 		tokens = 0;
-		while let Ok(token) = lexer.next_token() {
+		loop {
+			let token = lexer.next(false);
 			tokens += 1;
-			if token.kind == TokenKind::Eof {
+			if token.kind == Kind::Eof {
 				break;
 			}
 		}
@@ -763,17 +842,17 @@ fn phases() {
 		let _ = whole(&source, options);
 	});
 	best("parse + attach comments", &mut || {
-		let (mut ast, roots) = whole(&source, options);
-		crate::comments::attach(&mut ast, &source, roots, 0);
+		let (mut ast, root) = whole(&source, options);
+		crate::comments::attach(&mut ast, &source, root);
 	});
 	best("parse + scopes", &mut || {
-		let (mut ast, roots) = whole(&source, options);
-		crate::scopes::analyze(&mut ast, Entry::Program, roots);
+		let (mut ast, root) = whole(&source, options);
+		crate::scopes::analyze(&mut ast, root);
 	});
 	{
-		let (mut ast, roots) = whole(&source, options);
-		crate::comments::attach(&mut ast, &source, roots, 0);
-		crate::scopes::analyze(&mut ast, Entry::Program, roots);
+		let (mut ast, root) = whole(&source, options);
+		crate::comments::attach(&mut ast, &source, root);
+		crate::scopes::analyze(&mut ast, root);
 		let s = ast.scopes.as_ref().unwrap();
 		eprintln!(
 			"scopes {} bindings {} references {} of_node {} of_identifier {}",
@@ -788,46 +867,21 @@ fn phases() {
 	best("Positions::new", &mut || {
 		let _ = Positions::new(&source);
 	});
-	let (mut ast, roots) = whole(&source, options);
-	crate::comments::attach(&mut ast, &source, roots, 0);
-	let end = source.len() as u32;
-	{
-		let options = Options(Options::MODULE | Options::COMMENTS);
-		best("whole parse: positions, parse, comments, encode, finish", &mut || {
-			crate::engine::parse(&source, options, Entry::Program, 0.0, "", None).unwrap();
-		});
-		let options = Options(Options::MODULE | Options::COMMENTS | Options::SCOPES);
-		best("whole parse with scopes", &mut || {
-			crate::engine::parse(&source, options, Entry::Program, 0.0, "", None).unwrap();
-		});
-	}
-	let grammar = crate::engine::grammar(
-		&std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/hosts/svelte/host.json")).unwrap(),
-	)
-	.unwrap();
-	let grammar = crate::engine::grammar_at(grammar);
+	let (mut ast, root) = whole(&source, options);
+	crate::comments::attach(&mut ast, &source, root);
+	best("whole parse: positions, parse, comments, scopes, encode, finish", &mut || {
+		crate::engine::parse(&source, Options(0));
+	});
 	let document = format!(
 		"<script>let items = [1,2,3];</script>\n{}",
 		"{#each items as item}<p class=\"row\" onclick={() => f(item)}>{item + 1}</p>{/each}\n".repeat(200)
 	);
-	for (flags, label) in [
-		(Options::MODULE, "module"),
-		(
-			Options::MODULE | Options::SCOPES | Options::COMMENTS,
-			"module scopes comments",
-		),
-	] {
-		best(&format!("host: 200 each blocks, {label}"), &mut || {
-			crate::engine::parse(&document, Options(flags), Entry::Program, 0.0, "", grammar).unwrap();
-		});
-	}
+	best("svelte: 200 each blocks", &mut || {
+		crate::engine::parse(&document, Options(Options::SVELTE));
+	});
 	best("Json write", &mut || {
-		let names = crate::host::grammar::own::NAMES;
-		let _ = Writer::new(&ast, &source, &positions, names, options.with(Options::COMMENTS)).answer(
-			Entry::Program,
-			Some(roots),
-			end,
-		);
+		let _ = Writer::new(&ast, &source, &positions, options)
+			.answer(Ok(root));
 	});
 	eprintln!(
 		"nodes {} lists {} strings {} comments {}",
@@ -839,7 +893,7 @@ fn phases() {
 	eprintln!(
 		"node {} bytes, token {} bytes",
 		std::mem::size_of::<crate::ast::Node>(),
-		std::mem::size_of::<crate::lexer::token::Token>()
+		std::mem::size_of::<crate::parser::Token>()
 	);
 }
 
@@ -853,7 +907,7 @@ fn profile() {
 		return;
 	};
 	let source = std::fs::read_to_string(path).unwrap();
-	let options = crate::Options(crate::Options::MODULE);
+	let options = crate::Options(0);
 	let mut sink = 0usize;
 	let (stacks, cut) = sample(|| {
 		let (ast, _) = whole(&source, options);
@@ -944,8 +998,8 @@ fn profile() {
 	eprintln!(
 		"samples {}, {cut} of them without their callers, sink {sink}, token {} bytes, result {} bytes",
 		stacks.len(),
-		std::mem::size_of::<crate::lexer::token::Token>(),
-		std::mem::size_of::<std::result::Result<crate::lexer::token::Token, Box<crate::error::SyntaxError>>>()
+		std::mem::size_of::<crate::parser::Token>(),
+		std::mem::size_of::<std::result::Result<crate::parser::Token, Box<crate::error::SyntaxError>>>()
 	);
 	let share = |count: usize| count as f64 * 100.0 / stacks.len() as f64;
 	let short = |name: &str| {
@@ -1108,25 +1162,125 @@ fn sample(mut work: impl FnMut()) -> (Vec<Vec<usize>>, usize) {
 	(stacks, CUT.load(Relaxed))
 }
 
+/// One piece at a byte offset as JSON, no comments attached and no scopes.
+fn written(source: &str, piece: Piece, offset: u32, options: Options) -> String {
+	let positions = crate::positions::Positions::new(source);
+	let (ast, parsed) = read(piece, source, offset, options, if piece == Piece::Statement { "}" } else { "" });
+	crate::estree::Writer::new(&ast, source, &positions, options).answer(parsed.map(|(roots, _)| roots[0]))
+}
+
+/// The `node` of an answer, `{"node":{...},...}`; none for a failed parse.
+fn node_of(answer: &str) -> Option<&str> {
+	answer.strip_prefix("{\"node\":{")?;
+	// the brace that closes it, strings passed over
+	let bytes = answer.as_bytes();
+	let (mut depth, mut i, mut quoted) = (0, 8, false);
+	loop {
+		match bytes[i] {
+			b'\\' if quoted => i += 1,
+			b'"' => quoted = !quoted,
+			b'{' if !quoted => depth += 1,
+			b'}' if !quoted => {
+				depth -= 1;
+				if depth == 0 {
+					return Some(&answer[8..=i]);
+				}
+			}
+			_ => {}
+		}
+		i += 1;
+	}
+}
+
+/// The byte offset of a UTF-16 offset, which is how the answers count.
+fn byte_at(source: &str, utf16: u32) -> u32 {
+	let mut units = 0u32;
+	for (i, c) in source.char_indices() {
+		if units >= utf16 {
+			return i as u32;
+		}
+		units += c.len_utf16() as u32;
+	}
+	source.len() as u32
+}
+
+// over every file of test262-parser-tests that parses
 #[test]
-fn parenthesized_fact() {
-	let options = Options(Options::PARENTHESIZED);
-	let marked = |src: &str| {
-		let (ast, id, _) = at(Entry::Expression, src, 0, options, "").unwrap();
-		ast.is_parenthesized(id)
+fn a_read_gives_what_the_program_gave() {
+	let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/test262-parser-tests");
+	if !root.exists() {
+		eprintln!("skipped: no tests/test262-parser-tests");
+		return;
+	}
+	let mut differ = Vec::new();
+	for dir in ["pass", "pass-explicit"] {
+		let mut names: Vec<String> = std::fs::read_dir(root.join(dir))
+			.unwrap()
+			.map(|entry| entry.unwrap().file_name().into_string().unwrap())
+			.collect();
+		names.sort();
+		for name in names {
+			let source = String::from_utf8_lossy(&std::fs::read(root.join(dir).join(&name)).unwrap()).into_owned();
+			let options = Options(0);
+			let program = written(&source, Piece::Module, 0, options);
+			if program.starts_with("{\"node\":null") {
+				continue;
+			}
+			let mut at = 0u32;
+			while (at as usize) < source.len() {
+				let answer = written(&source, Piece::Statement, at, options);
+				let Some(node) = node_of(&answer) else { break };
+				// the next statement is read from where this one ends
+				let from = node.find(",\"end\":").unwrap() + 7;
+				let digits = node[from..].find(|c: char| !c.is_ascii_digit()).unwrap();
+				let end: u32 = node[from..from + digits].parse().unwrap();
+				// a directive is what a statement is in the prologue: the read cannot know that
+				let prologue = &node[..node.len() - 1];
+				if !program.contains(node) && !program.contains(&format!("{prologue},\"directive\":")) {
+					differ.push(format!("{dir}/{name} at {at}: {}", node.chars().take(120).collect::<String>()));
+				}
+				let next = byte_at(&source, end);
+				if next <= at {
+					break;
+				}
+				at = next;
+			}
+		}
+	}
+	assert!(
+		differ.is_empty(),
+		"{} statements read differently:\n{}",
+		differ.len(),
+		differ.join("\n")
+	);
+}
+
+#[test]
+fn a_component_marks_a_markup_expression_written_in_parentheses() {
+	let marks = |language, src: &str| {
+		let json = crate::estree::parse(src, Options(language));
+		assert!(!json.starts_with("{\"node\":null"), "{json}");
+		json.matches("\"parenthesized\":true").count()
 	};
-	assert!(marked("(a, b)"));
-	assert!(marked("((a))"));
-	assert!(!marked("a, b"));
-	assert!(!marked("(a) => a"));
-	let (ast, _, _) = at(Entry::Expression, "(a, b)", 0, Options::default(), "").unwrap();
-	assert!((0..ast.nodes.len() as u32).all(|i| !ast.is_parenthesized(NodeId::at(i))));
+	assert_eq!(marks(Options::SVELTE, "{(a, b)}"), 1);
+	assert_eq!(marks(Options::SVELTE, "{((a))}"), 1);
+	assert_eq!(marks(Options::SVELTE, "{(a) => a}{a + b}{(a) + b}{f((a))}{[(a)]}"), 0);
+	assert_eq!(marks(Options::SVELTE, "<a b={(c, d)} bind:e={(f)}>{#if (g)}{/if}</a>"), 3);
+	assert_eq!(marks(Options::SVELTE, "<script>(a).b; (x, y); c; ((d));</script>"), 0);
+	assert_eq!(marks(Options::SVELTE, "<script lang=\"ts\"></script>{<T>(a)}{(<T>(a) => a)}"), 1);
+	assert_eq!(marks(0, "(a).b; (x, y); c; ((d));"), 0);
+	let ts = |markup: &str| format!("<script lang=\"ts\"></script>{markup}");
+	let wrapped = "{(a) as T}{(b)!}{<T>(c)}{(d)<T>}{(e as T)}{((f, g) as T)}{(<T>h) as U}";
+	assert_eq!(marks(Options::SVELTE | Options::ERASE, &ts(wrapped)), 7);
+	assert_eq!(marks(Options::SVELTE, &ts(wrapped)), 2);
+	let bare = "{a as T}{b!}{<T>c}{d<T>}{<T>(e).f}{(g).h as T}{f((i) as T)}";
+	assert_eq!(marks(Options::SVELTE | Options::ERASE, &ts(bare)), 0);
 }
 
 #[test]
 #[ignore]
 fn alloc_probe() {
-	let options = crate::Options(crate::Options::MODULE);
+	let options = crate::Options(0);
 	let count = |src: &str| {
 		let _ = whole(src, options);
 		let before = ALLOCATIONS.load(std::sync::atomic::Ordering::Relaxed);
@@ -1168,24 +1322,9 @@ fn alloc_probe() {
 
 #[test]
 #[ignore]
-fn host_alloc_probe() {
-	let grammar = crate::engine::grammar(
-		&std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/hosts/svelte/host.json")).unwrap(),
-	)
-	.unwrap();
-	let grammar = crate::engine::grammar_at(grammar);
+fn markup_alloc_probe() {
 	let count = |src: &str| {
-		let parse = || {
-			crate::engine::parse(
-				src,
-				crate::Options(crate::Options::MODULE),
-				Entry::Program,
-				0.0,
-				"",
-				grammar,
-			)
-			.unwrap()
-		};
+		let parse = || crate::engine::parse(src, crate::Options(crate::Options::SVELTE));
 		parse();
 		let before = ALLOCATIONS.load(std::sync::atomic::Ordering::Relaxed);
 		parse();
@@ -1232,32 +1371,18 @@ fn layout_sizes() {
 		size_of::<crate::ast::Node>(),
 		size_of::<crate::ast::NodeKind>(),
 		size_of::<Option<NodeId>>(),
-		size_of::<crate::lexer::token::Token>(),
-		size_of::<crate::lexer::token::TokenKind>()
+		size_of::<crate::parser::Token>(),
+		size_of::<crate::parser::Kind>()
 	);
 	eprintln!(
-		"Scope {} Binding {} Reference {} Comment {} HostRow {} Attached {} TokenSnapshot {}",
+		"Scope {} Binding {} Reference {} Comment {} Attached {} TokSnap {}",
 		size_of::<crate::scopes::Scope>(),
 		size_of::<crate::scopes::Binding>(),
 		size_of::<crate::scopes::Reference>(),
 		size_of::<crate::ast::Comment>(),
-		size_of::<crate::ast::HostRow>(),
 		size_of::<crate::ast::Attached>(),
-		size_of::<super::TokenSnapshot>()
+		size_of::<super::ts::TokSnap>()
 	);
 }
 
-#[test]
-#[should_panic(expected = "is not a character boundary")]
-fn an_offset_inside_a_character_is_refused() {
-	crate::estree::parse("é", Entry::Program, 1, crate::Options(crate::Options::MODULE));
-}
 
-#[test]
-fn parenthesized_bits() {
-	let options = crate::Options(crate::Options::MODULE | crate::Options::PARENTHESIZED);
-	let json = crate::estree::parse("(a).b; (x, y); c; ((d));", Entry::Program, 0, options);
-	assert_eq!(json.matches("\"parenthesized\":true").count(), 3, "{json}");
-	let json = crate::estree::parse("(a, b) => a; (c);", Entry::Program, 0, options);
-	assert_eq!(json.matches("\"parenthesized\":true").count(), 1, "{json}");
-}

@@ -6,7 +6,6 @@ use crate::ast::{Ast, Kind, List, NodeId, NodeKind, VariableKind};
 use crate::error::{Code, SyntaxError};
 use crate::handed::{Handed, Raw};
 use crate::interner::{FastMap, StrId};
-use crate::parser::Entry;
 
 crate::layout::names! {
 	#[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,12 +24,11 @@ crate::layout::names! {
 		For = "for",
 		Switch = "switch",
 		StaticBlock = "static-block",
-		With = "with",
 		/// A TypeScript namespace body.
 		Namespace = "namespace",
 		/// A TypeScript enum body, where the members are names.
 		Enum = "enum",
-		/// What a host parses at an offset: an expression, a statement, a pattern.
+		/// A component's fragment or a block's body, where the markup's expressions sit.
 		Fragment = "fragment",
 	}
 }
@@ -72,7 +70,8 @@ crate::layout::names! {
 		Enum = "enum",
 		EnumMember = "enum-member",
 		Namespace = "namespace",
-		/// What a pattern parsed on its own declares; the host says what kind of binding it is.
+		/// What a pattern a component reads on its own declares; the node it stands in says what kind
+		/// of binding it is.
 		Pattern = "pattern",
 	}
 }
@@ -84,9 +83,9 @@ impl BindingKind {
 	}
 }
 
-pub type ScopeId = u32;
-pub type BindingId = u32;
-pub type ReferenceId = u32;
+pub(crate) type ScopeId = u32;
+pub(crate) type BindingId = u32;
+pub(crate) type ReferenceId = u32;
 
 crate::layout::record! {
 	#[derive(Clone, Copy, Debug)]
@@ -230,7 +229,7 @@ impl<T: Packed> NodeTable<T> {
 }
 
 crate::layout::record! {
-	/// A piece of JavaScript a host read on its own, and what the tables hold for it: the scope it
+	/// A piece of JavaScript a component holds, read on its own, and what the tables hold for it: the scope it
 	/// sits in, and the scopes opened, the bindings declared and the references made inside it, each
 	/// a range of its table since a piece is visited in one go.
 	#[derive(Clone, Copy, Debug)]
@@ -248,7 +247,7 @@ pub struct Scopes {
 	pub scopes: Handed<Scope>,
 	pub bindings: Handed<Binding>,
 	pub references: Handed<Reference>,
-	/// The pieces of JavaScript in a host's document, in the order a walk over the tree meets them;
+	/// The pieces of JavaScript in a component, in the order a walk over the tree meets them;
 	/// empty for a plain parse.
 	pub roots: Handed<Root>,
 	pub root_of: NodeTable<u32>,
@@ -258,8 +257,9 @@ pub struct Scopes {
 	/// assigned by: `Binding::declaration` and `Reference::write_expr` from the node's side.
 	pub declared_by: ByNode,
 	pub writes_of: ByNode,
-	/// A name declared twice in one of the host's scopes, which are lexical like a block's.
-	pub errors: Vec<SyntaxError>,
+	/// The first name declared twice in one of the scopes a component's markup opens, which are
+	/// lexical like a block's.
+	pub error: Option<SyntaxError>,
 	scratch: Scratch,
 }
 
@@ -307,15 +307,12 @@ impl ByNode {
 struct Scratch {
 	envs: Vec<Env>,
 	open: Vec<u32>,
-	host_declared: Vec<List>,
-	/// The groups of the host nodes being walked, each node's sorted behind the ones outside it.
-	host_groups: Vec<crate::ast::HostGroup>,
-	open_groups: Vec<usize>,
 	env_of: Vec<u32>,
 	owned: FastMap<BindingId, u32>,
 	/// The name maps of earlier analyses by environment id, emptied: a document of the same shape
 	/// finds each environment's map back where it was, so a root's room never lands on a small scope.
 	names: Vec<FastMap<StrId, BindingId>>,
+	links: Vec<Link>,
 }
 
 /// A name map with room for more than this is freed rather than kept.
@@ -359,7 +356,7 @@ impl Scopes {
 		self.of_identifier.reset(nodes);
 		self.declared_by.clear();
 		self.writes_of.clear();
-		self.errors.clear();
+		self.error = None;
 		self.scratch.owned.clear();
 	}
 
@@ -367,19 +364,24 @@ impl Scopes {
 		&self.scopes[id as usize]
 	}
 
+	/// How many tables the decoder reads in place; a tree without analysis has none of them.
+	pub const VIEWS: usize = 11;
+
 	/// The per-node tables the decoder reads in place.
-	pub fn views(&mut self, out: &mut impl FnMut(&'static str, Option<&mut dyn Raw>)) {
-		out("scopes", Some(&mut self.scopes));
-		out("bindings", Some(&mut self.bindings));
-		out("references", Some(&mut self.references));
-		out("roots", Some(&mut self.roots));
-		out("of_node", Some(&mut self.of_node.0));
-		out("of_identifier", Some(&mut self.of_identifier.0));
-		out("root_of", Some(&mut self.root_of.0));
-		out("declared_by", Some(&mut self.declared_by.ids));
-		out("declared_by_at", Some(&mut self.declared_by.starts.0));
-		out("writes_of", Some(&mut self.writes_of.ids));
-		out("writes_of_at", Some(&mut self.writes_of.starts.0));
+	pub fn views(&mut self) -> [&mut dyn Raw; Scopes::VIEWS] {
+		[
+			&mut self.scopes,
+			&mut self.bindings,
+			&mut self.references,
+			&mut self.roots,
+			&mut self.of_node.0,
+			&mut self.of_identifier.0,
+			&mut self.root_of.0,
+			&mut self.declared_by.ids,
+			&mut self.declared_by.starts.0,
+			&mut self.writes_of.ids,
+			&mut self.writes_of.starts.0,
+		]
 	}
 
 	/// Marks the nodes with what the decoder links once a node is whole, in `late`, and those with
@@ -403,25 +405,6 @@ impl Scopes {
 		}
 	}
 
-	/// The same names over nothing, for a tree without analysis.
-	pub fn no_views(out: &mut impl FnMut(&'static str, Option<&mut dyn Raw>)) {
-		for name in [
-			"scopes",
-			"bindings",
-			"references",
-			"roots",
-			"of_node",
-			"of_identifier",
-			"root_of",
-			"declared_by",
-			"declared_by_at",
-			"writes_of",
-			"writes_of_at",
-		] {
-			out(name, None);
-		}
-	}
-
 	pub fn binding(&self, id: BindingId) -> &Binding {
 		&self.bindings[id as usize]
 	}
@@ -433,17 +416,17 @@ impl Scopes {
 
 /// What a node is visited as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Mode {
+pub(crate) enum Mode {
 	Expression,
 	/// A pattern that declares bindings of this kind.
 	Declare(BindingKind),
 }
 
 /// Runs an analysis under one outermost scope and puts the answer on the tree.
-fn analyze_with(ast: &mut Ast, kind: ScopeKind, root: Option<NodeId>, f: impl FnOnce(&mut Binder)) {
+fn analyze_with(ast: &mut Ast, kind: ScopeKind, root: NodeId, f: impl FnOnce(&mut Binder)) {
 	let reused = ast.scopes.take();
 	let mut binder = Binder::new(ast, reused);
-	binder.enter(kind, root, false);
+	binder.enter(kind, Some(root), false);
 	f(&mut binder);
 	binder.exit();
 	let walked = (
@@ -465,11 +448,9 @@ fn analyze_with(ast: &mut Ast, kind: ScopeKind, root: Option<NodeId>, f: impl Fn
 		mut out,
 		mut envs,
 		open,
-		host_declared,
-		host_groups,
-		open_groups,
 		mut env_of,
 		owned,
+		links,
 		..
 	} = binder;
 	for (id, binding) in out.bindings.iter().enumerate() {
@@ -500,59 +481,28 @@ fn analyze_with(ast: &mut Ast, kind: ScopeKind, root: Option<NodeId>, f: impl Fn
 	out.scratch = Scratch {
 		envs,
 		open,
-		host_declared,
-		host_groups,
-		open_groups,
 		env_of,
 		owned,
 		names,
+		links,
 	};
 	ast.scopes = Some(out);
 }
 
-/// Analyzes an answer: a program opens its own scope, a parameter list a function scope whose
-/// patterns declare `param` bindings, a pattern a fragment scope whose names are `pattern`
-/// bindings, and anything else a fragment scope.
-pub fn analyze(ast: &mut Ast, entry: Entry, roots: List) {
-	let root = ast.list(roots).first().copied().flatten();
-	match entry {
-		Entry::Program => {
-			if let NodeKind::Host(_) = ast.node(root.unwrap()).kind {
-				return analyze_with(ast, ScopeKind::Module, root, |b| {
-					b.visit(root.unwrap(), Mode::Expression)
-				});
-			}
-			let NodeKind::Program { body, module } = ast.node(root.unwrap()).kind else {
-				unreachable!()
-			};
-			let kind = if module { ScopeKind::Module } else { ScopeKind::Script };
-			analyze_with(ast, kind, root, |b| b.statements(body));
-		}
-		Entry::Pattern => analyze_with(ast, ScopeKind::Fragment, root, |b| {
-			b.visit(root.unwrap(), Mode::Declare(BindingKind::Pattern))
-		}),
-		Entry::Params => analyze_with(ast, ScopeKind::Function, None, |b| {
-			let ast = b.ast;
-			for &param in ast.list(roots).iter().flatten() {
-				b.visit(param, Mode::Declare(BindingKind::Param));
-			}
-		}),
-		_ => analyze_with(ast, ScopeKind::Fragment, root, |b| {
-			b.visit(root.unwrap(), Mode::Expression)
-		}),
+/// Analyzes an answer: a component from its root, a program in a scope of its own.
+pub(crate) fn analyze(ast: &mut Ast, root: NodeId) {
+	match ast.node(root).kind {
+		NodeKind::Program { body } => analyze_with(ast, ScopeKind::Module, root, |b| b.statements(body)),
+		_ => analyze_with(ast, ScopeKind::Module, root, |b| b.visit(root, Mode::Expression)),
 	}
 }
 
-pub struct Binder<'a> {
+pub(crate) struct Binder<'a> {
 	ast: &'a Ast,
 	out: Scopes,
 	envs: Vec<Env>,
 	/// The environments open here, innermost last.
 	open: Vec<u32>,
-	/// The patterns the open host scopes declare, which their fields do not reference.
-	host_declared: Vec<List>,
-	host_groups: Vec<crate::ast::HostGroup>,
-	open_groups: Vec<usize>,
 	/// The node whose pattern is being declared, for `Binding::declaration`.
 	declaring: Option<NodeId>,
 	/// What the target being visited is assigned, for `Reference::write_expr`.
@@ -570,9 +520,20 @@ pub struct Binder<'a> {
 	owned: FastMap<BindingId, u32>,
 	arguments: Option<StrId>,
 	this_name: Option<StrId>,
-	/// Whether TypeScript added keys to any node, decorators among them.
-	// looked up at every node of a JavaScript tree instead, a parse with scopes took 1% longer
-	extras: bool,
+	/// Whether any node has decorators.
+	// looked up at every node of a tree that has none instead, a parse with scopes took 1 to 2% longer
+	decorated: bool,
+	/// What the links of the chains being walked down hold after the links they nest, the last
+	/// link met last.
+	links: Vec<Link>,
+}
+
+/// What a link of a chain holds after the link it nests: the chain's operand or property to its
+/// right, or a call's arguments.
+#[derive(Clone, Copy, Debug)]
+enum Link {
+	Node(NodeId),
+	List(List),
 }
 
 impl<'a> Binder<'a> {
@@ -592,12 +553,10 @@ impl<'a> Binder<'a> {
 		let Scratch {
 			envs,
 			open,
-			host_declared,
-			host_groups,
-			open_groups,
 			env_of,
 			owned,
 			names,
+			links,
 		} = std::mem::take(&mut out.scratch);
 		out.scratch.names = names;
 		Binder {
@@ -605,9 +564,6 @@ impl<'a> Binder<'a> {
 			out,
 			envs,
 			open,
-			host_declared,
-			host_groups,
-			open_groups,
 			declaring: None,
 			writing: None,
 			compound: false,
@@ -617,7 +573,8 @@ impl<'a> Binder<'a> {
 			owned,
 			arguments: ast.strings.find("arguments"),
 			this_name: ast.strings.find("this"),
-			extras: !ast.extras.is_empty(),
+			decorated: ast.extras.records().iter().any(|extras| extras.decorators.is_some()),
+			links,
 		}
 	}
 
@@ -632,10 +589,6 @@ impl<'a> Binder<'a> {
 		}
 	}
 
-	pub fn ast(&self) -> &'a Ast {
-		self.ast
-	}
-
 	fn kind(&self, id: NodeId) -> NodeKind {
 		self.ast.node(id).kind
 	}
@@ -648,7 +601,7 @@ impl<'a> Binder<'a> {
 		self.envs[self.env() as usize].scope
 	}
 
-	pub fn enter(&mut self, kind: ScopeKind, node: Option<NodeId>, arrow: bool) {
+	pub(crate) fn enter(&mut self, kind: ScopeKind, node: Option<NodeId>, arrow: bool) {
 		let parent = self.open.last().map(|&env| self.envs[env as usize].scope);
 		let function_depth =
 			parent.map_or(0, |p| self.out.scopes[p as usize].function_depth) + u32::from(kind == ScopeKind::Function);
@@ -712,7 +665,7 @@ impl<'a> Binder<'a> {
 
 	/// Opens the scope a binding owns, or reopens it when the binding declared one before, as
 	/// the blocks of one namespace share what they export.
-	pub fn enter_owned(&mut self, kind: ScopeKind, node: NodeId, binding: Option<BindingId>) {
+	pub(crate) fn enter_owned(&mut self, kind: ScopeKind, node: NodeId, binding: Option<BindingId>) {
 		if let Some(&shared) = binding.and_then(|b| self.owned.get(&b)) {
 			self.out.of_node.insert(node, self.envs[shared as usize].scope);
 			self.open.push(shared);
@@ -730,7 +683,7 @@ impl<'a> Binder<'a> {
 	}
 
 	/// The binding an identifier declares, once declared.
-	pub fn declared_by(&self, node: NodeId) -> Option<BindingId> {
+	pub(crate) fn declared_by(&self, node: NodeId) -> Option<BindingId> {
 		match self.out.of_identifier.get(node)? {
 			Role::Declares(binding) => Some(binding),
 			Role::Reference(reference) => {
@@ -741,7 +694,7 @@ impl<'a> Binder<'a> {
 	}
 
 	/// Leaves the scope: its environments close, the one that opened it last.
-	pub fn exit(&mut self) {
+	pub(crate) fn exit(&mut self) {
 		while let Some(env) = self.open.pop() {
 			if self.envs[env as usize].opens {
 				if self.envs[env as usize].parameters && !self.envs[env as usize].arrow {
@@ -882,7 +835,7 @@ impl<'a> Binder<'a> {
 
 	/// Declares `node`, an identifier, as `declaration` does: in the current scope, or for `var` in
 	/// the nearest scope that holds it. A name declared twice keeps its first binding.
-	pub fn declare_by(&mut self, node: NodeId, kind: BindingKind, declaration: NodeId) {
+	pub(crate) fn declare_by(&mut self, node: NodeId, kind: BindingKind, declaration: NodeId) {
 		let outer = self.declaring.replace(declaration);
 		self.declare(node, kind);
 		self.declaring = outer;
@@ -958,7 +911,7 @@ impl<'a> Binder<'a> {
 		});
 		if let Some(existing) = existing {
 			let scope = here.scope;
-			let opened_by_host = match self.out.scopes[scope as usize] {
+			let opened_by_markup = match self.out.scopes[scope as usize] {
 				Scope {
 					kind: ScopeKind::Fragment,
 					..
@@ -967,14 +920,14 @@ impl<'a> Binder<'a> {
 					kind: ScopeKind::Block,
 					node: Some(n),
 					..
-				} => matches!(self.kind(n), NodeKind::Host(_)),
+				} => self.kind(n).is_svelte(),
 				_ => false,
 			};
-			if opened_by_host && !kind.is_var() && !self.out.bindings[existing as usize].kind.is_var() {
+			if opened_by_markup && !kind.is_var() && !self.out.bindings[existing as usize].kind.is_var() {
 				let n = *self.ast.node(node);
 				self.out
-					.errors
-					.push(SyntaxError::new(n.start, Code::Redeclaration).arg(name).to(n.end));
+					.error
+					.get_or_insert_with(|| SyntaxError::new(n.start, Code::Redeclaration).arg(name).to(n.end));
 			}
 			self.declared(node, existing, kind, false);
 			return;
@@ -983,7 +936,7 @@ impl<'a> Binder<'a> {
 		self.declared(node, id, kind, true);
 	}
 
-	pub fn reference(&mut self, node: NodeId, write: bool, mutate: bool) {
+	pub(crate) fn reference(&mut self, node: NodeId, write: bool, mutate: bool) {
 		if let NodeKind::Identifier { name } = self.kind(node)
 			&& self.ast.str(name).is_empty()
 		{
@@ -1011,7 +964,7 @@ impl<'a> Binder<'a> {
 		self.out.of_identifier.insert(node, Role::Reference(id));
 	}
 
-	pub fn statements(&mut self, list: List) {
+	pub(crate) fn statements(&mut self, list: List) {
 		self.list(list, Mode::Expression);
 	}
 
@@ -1059,25 +1012,42 @@ impl<'a> Binder<'a> {
 		self.visit_member_target(id, root);
 	}
 
-	fn visit_member_target(&mut self, id: NodeId, root: Option<NodeId>) {
-		match self.kind(id) {
-			NodeKind::Identifier { .. } if Some(id) == root => self.reference(id, false, true),
-			NodeKind::MemberExpression {
-				object,
-				property,
-				computed,
-				..
-			} => {
-				self.visit_member_target(object, root);
-				if computed {
-					self.visit(property, Mode::Expression);
+	fn visit_member_target(&mut self, mut id: NodeId, root: Option<NodeId>) {
+		let mut links = 0;
+		loop {
+			match self.kind(id) {
+				NodeKind::Identifier { .. } if Some(id) == root => break self.reference(id, false, true),
+				NodeKind::MemberExpression {
+					object,
+					property,
+					computed,
+					..
+				} => {
+					if computed {
+						self.links.push(Link::Node(property));
+						links += 1;
+					}
+					id = object;
 				}
+				NodeKind::ChainExpression { expression } => id = expression,
+				_ => match self.ast.wrapped(id) {
+					Some(inner) => id = inner,
+					None => break self.visit(id, Mode::Expression),
+				},
 			}
-			NodeKind::ChainExpression { expression } => self.visit_member_target(expression, root),
-			_ => match self.ast.wrapped(id) {
-				Some(inner) => self.visit_member_target(inner, root),
-				None => self.visit(id, Mode::Expression),
-			},
+		}
+		self.back_up(links);
+	}
+
+	/// What the last `count` links of the chains walked down hold after the links they nest, the
+	/// innermost link's first.
+	#[inline(always)]
+	fn back_up(&mut self, count: u32) {
+		for _ in 0..count {
+			match self.links.pop().unwrap() {
+				Link::Node(id) => self.visit(id, Mode::Expression),
+				Link::List(list) => self.list(list, Mode::Expression),
+			}
 		}
 	}
 
@@ -1091,15 +1061,15 @@ impl<'a> Binder<'a> {
 
 	fn function(&mut self, id: NodeId, params: List, body: NodeId, arrow: bool) {
 		// a parameter's decorators are evaluated where the function is defined
-		if self.extras {
+		if self.decorated {
 			for &param in self.ast.list(params).iter().flatten() {
 				self.decorators(param);
 			}
 		}
 		self.enter(ScopeKind::Function, Some(id), arrow);
-		// a TypeScript `this` parameter, first in the list, is a type position and binds nothing
-		for (i, &param) in self.ast.list(params).iter().flatten().enumerate() {
-			if i == 0 && matches!(self.kind(param), NodeKind::Identifier { name } if Some(name) == self.this_name) {
+		// a TypeScript `this` parameter is a type position and binds nothing
+		for &param in self.ast.list(params).iter().flatten() {
+			if matches!(self.kind(param), NodeKind::Identifier { name } if Some(name) == self.this_name) {
 				continue;
 			}
 			self.initializing(None, |b| {
@@ -1142,98 +1112,76 @@ impl<'a> Binder<'a> {
 		)
 	}
 
-	pub fn visit(&mut self, id: NodeId, mode: Mode) {
+	pub(crate) fn visit(&mut self, id: NodeId, mode: Mode) {
 		self.visit_with(id, mode, true);
 	}
 
-	/// A host node: its fields in order, inside the scope it opens from `Opens::from` on.
-	fn host(&mut self, id: NodeId, index: u32) {
-		let fields = self.ast.host_rows[index as usize].fields;
-		let (from, len) = (fields.start, fields.len);
-		let Some(opens) = self.ast.host_scopes[index as usize] else {
-			for i in from..from + len {
-				self.host_field(i);
-			}
-			return;
-		};
-		for &pattern in self.ast.list(opens.outside).iter().flatten() {
-			self.root(pattern, |b| b.visit(pattern, Mode::Declare(BindingKind::Pattern)));
+	/// An element: what its `let:` directives name is declared in a scope over its attributes and
+	/// its fragment, and the fragment has a scope of its own.
+	fn element(&mut self, id: NodeId, this: Option<NodeId>, attributes: List, fragment: NodeId) {
+		if let Some(this) = this {
+			self.field_value(this);
 		}
-		let depth = self.host_declared.len();
-		self.host_declared.push(opens.outside);
-		// groups nest: the outer one opens first at a field and closes last
-		let base = self.host_groups.len();
-		let open_base = self.open_groups.len();
-		self.host_groups.extend_from_slice(
-			&self.ast.host_groups[opens.groups.0 as usize..(opens.groups.0 + opens.groups.1) as usize],
-		);
-		self.host_groups[base..].sort_unstable_by_key(|group| (group.from, std::cmp::Reverse(group.until)));
-		let mut next = base;
-		for i in from..from + len {
-			while next < self.host_groups.len() && self.host_groups[next].from == i {
-				let group = self.host_groups[next];
-				// a script's program hoists `var` like a script; a fragment is where a template's expressions sit
-				let node = group.node.unwrap_or(id);
-				let kind = match self.ast.node(node).kind {
-					NodeKind::Program { .. } => ScopeKind::Script,
-					NodeKind::Host(inner) if !self.ast.host_rows[inner as usize].spanned() => ScopeKind::Fragment,
-					_ => ScopeKind::Block,
-				};
-				self.enter(kind, Some(node), false);
-				for &pattern in self.ast.list(group.inside).iter().flatten() {
+		let named = |b: &Self, i: u32| match b.ast.nth(attributes, i).map(|attribute| b.kind(attribute)) {
+			Some(NodeKind::Directive {
+				ty: crate::ast::DirectiveType::Let,
+				expression,
+				..
+			}) => expression,
+			_ => None,
+		};
+		let declares = (0..attributes.len).any(|i| named(self, i).is_some());
+		if declares {
+			self.enter(ScopeKind::Block, Some(id), false);
+			for i in 0..attributes.len {
+				if let Some(pattern) = named(self, i) {
 					self.root(pattern, |b| b.visit(pattern, Mode::Declare(BindingKind::Pattern)));
 				}
-				self.host_declared.push(group.inside);
-				self.open_groups.push(next);
-				next += 1;
-			}
-			self.host_field(i);
-			while self.open_groups.len() > open_base
-				&& self
-					.open_groups
-					.pop_if(|&mut g| self.host_groups[g].until == i + 1)
-					.is_some()
-			{
-				self.exit();
-				self.host_declared.pop();
 			}
 		}
-		debug_assert_eq!(self.open_groups.len(), open_base, "a host's scope groups must nest");
-		self.open_groups.truncate(open_base);
-		self.host_groups.truncate(base);
-		self.host_declared.truncate(depth);
-	}
-
-	/// A host node's field as an expression, the patterns the open host scopes declare left to them.
-	fn host_field(&mut self, i: u32) {
-		let declared = |b: &Self, child: NodeId| {
-			b.host_declared
-				.iter()
-				.any(|list| b.ast.list(*list).contains(&Some(child)))
-		};
-		match self.ast.host_vals[i as usize] {
-			crate::ast::Value::Node(child) if !declared(self, child) => self.field_value(child),
-			crate::ast::Value::Nodes(children) => {
-				for &child in self.ast.list(children).iter().flatten() {
-					if !declared(self, child) {
-						self.field_value(child);
-					}
-				}
+		for i in 0..attributes.len {
+			if let Some(attribute) = self.ast.nth(attributes, i) {
+				self.field_value(attribute);
 			}
-			_ => {}
+		}
+		self.enter(ScopeKind::Fragment, Some(fragment), false);
+		self.field_value(fragment);
+		self.exit();
+		if declares {
+			self.exit();
 		}
 	}
 
-	/// A host field's value: a host node visited as such, JavaScript as a root of its own.
+	/// A body: its fragment's scope, where what its block names for it is declared.
+	fn body(&mut self, pattern: Option<NodeId>, fragment: Option<NodeId>) {
+		let Some(fragment) = fragment else { return };
+		self.enter(ScopeKind::Fragment, Some(fragment), false);
+		if let Some(pattern) = pattern {
+			self.root(pattern, |b| b.visit(pattern, Mode::Declare(BindingKind::Pattern)));
+		}
+		self.field_value(fragment);
+		self.exit();
+	}
+
+	/// Each node a list of Svelte's holds.
+	fn held_all(&mut self, children: List) {
+		for i in 0..children.len {
+			if let Some(child) = self.ast.nth(children, i) {
+				self.field_value(child);
+			}
+		}
+	}
+
+	/// What a node of Svelte's holds: another of them visited as such, JavaScript as a root of its own.
 	fn field_value(&mut self, child: NodeId) {
-		if matches!(self.kind(child), NodeKind::Host(_)) {
+		if self.kind(child).is_svelte() {
 			self.visit(child, Mode::Expression);
 		} else {
 			self.root(child, |b| b.visit(child, Mode::Expression));
 		}
 	}
 
-	/// Visits a piece of JavaScript the host read on its own, recording what the tables gain for it.
+	/// Visits a piece of JavaScript the walker read on its own, recording what the tables gain for it.
 	fn root(&mut self, node: NodeId, f: impl FnOnce(&mut Self)) {
 		let index = self.out.roots.len() as u32;
 		let from = (
@@ -1256,13 +1204,176 @@ impl<'a> Binder<'a> {
 		root.references[1] = self.out.references.len() as u32;
 	}
 
-	fn visit_with(&mut self, id: NodeId, mode: Mode, extras: bool) {
+	fn visit_with(&mut self, mut id: NodeId, mut mode: Mode, extras: bool) {
+		// a chain is a loop of the parser's: it nests the tree deeper than the parser recursed
+		let mut links = 0;
+		let mut extras = extras;
+		while let Some(link) = self.visit_node(id, mode, extras, &mut links) {
+			(id, mode, extras) = (link.0, link.1, true);
+		}
+		self.back_up(links);
+	}
+
+	/// Visits the node at `id`, or, at a link of a chain, pushes what it holds after the link it
+	/// nests to `links` and answers that link, with the mode it is visited in.
+	#[inline(always)]
+	fn visit_node(&mut self, id: NodeId, mode: Mode, extras: bool, links: &mut u32) -> Option<(NodeId, Mode)> {
 		use NodeKind::*;
-		if extras && self.extras {
+		if extras && self.decorated {
 			self.decorators(id);
 		}
 		match self.kind(id) {
-			Host(index) => self.host(id, index),
+			Fragment { nodes: held } | DebugTag { identifiers: held } => self.held_all(held),
+			Text | TextDecoded { .. } | MarkupComment => {}
+			// a stylesheet holds no JavaScript
+			StyleElement { .. }
+			| StyleSheet { .. }
+			| CssComment
+			| CssCommentAt { .. }
+			| Atrule { .. }
+			| CssRule { .. }
+			| SelectorList { .. }
+			| ComplexSelector { .. }
+			| RelativeSelector { .. }
+			| NamedSelector { .. }
+			| TypeSelector { .. }
+			| TypeSelectorIn { .. }
+			| PseudoClassSelector { .. }
+			| PseudoElementSelector { .. }
+			| PseudoElementSelectorOf { .. }
+			| AttributeSelector { .. }
+			| Nth
+			| Percentage
+			| CssBlock { .. }
+			| Declaration { .. } => {}
+			ExpressionTag { expression: held }
+			| HtmlTag { expression: held }
+			| RenderTag { expression: held }
+			| AttachTag { expression: held }
+			| SpreadAttribute { expression: held }
+			| ConstTag { declaration: held }
+			| DeclarationTag { declaration: held }
+			| AttributeTag { value: held, .. }
+			| StyleDirectiveTag { value: held, .. } => self.field_value(held),
+			Attribute { value: held, .. } | StyleDirective { value: held, .. } => self.held_all(held),
+			AttributeFlag { .. } | StyleDirectiveFlag { .. } => {}
+			// what a `let:` directive names is declared by its element
+			Directive {
+				ty: crate::ast::DirectiveType::Let,
+				..
+			} => {}
+			Directive { expression, .. } | TransitionDirective { expression, .. } => {
+				if let Some(expression) = expression {
+					self.field_value(expression);
+				}
+			}
+			Element {
+				attributes, fragment, ..
+			} => self.element(id, None, attributes, fragment),
+			SvelteElement {
+				tag: this,
+				attributes,
+				fragment,
+				..
+			}
+			| SvelteComponent {
+				expression: this,
+				attributes,
+				fragment,
+				..
+			} => self.element(id, Some(this), attributes, fragment),
+			Script {
+				content, attributes, ..
+			} => {
+				self.field_value(content);
+				self.held_all(attributes);
+			}
+			IfBlock {
+				test,
+				consequent,
+				branches,
+				alternate,
+			} => {
+				self.field_value(test);
+				self.body(None, Some(consequent));
+				self.held_all(branches);
+				self.body(None, alternate);
+			}
+			ElseIf {
+				test: expression,
+				consequent: fragment,
+			}
+			| KeyBlock { expression, fragment } => {
+				self.field_value(expression);
+				self.body(None, Some(fragment));
+			}
+			EachBlock {
+				expression,
+				parts,
+				body,
+			} => {
+				self.field_value(expression);
+				let [context, index, key, fallback] = [0, 1, 2, 3].map(|place| self.ast.nth(parts, place));
+				// the key is read where the item is known, when the block names one
+				let names = context.is_some() || index.is_some();
+				if let (false, Some(key)) = (names, key) {
+					self.field_value(key);
+				}
+				self.enter(ScopeKind::Fragment, Some(body), false);
+				for pattern in [context, index].into_iter().flatten() {
+					self.root(pattern, |b| b.visit(pattern, Mode::Declare(BindingKind::Pattern)));
+				}
+				if let (true, Some(key)) = (names, key) {
+					self.field_value(key);
+				}
+				self.field_value(body);
+				self.exit();
+				self.body(None, fallback);
+			}
+			AwaitBlock { expression, parts } => {
+				self.field_value(expression);
+				let [value, then, error, catch, pending] = [0, 1, 2, 3, 4].map(|place| self.ast.nth(parts, place));
+				self.body(value, then);
+				self.body(error, catch);
+				self.body(None, pending);
+			}
+			// a snippet's name is declared around it, its parameters in its body
+			SnippetBlock {
+				expression,
+				parameters,
+				fragment,
+				..
+			} => {
+				self.root(expression, |b| b.visit(expression, Mode::Declare(BindingKind::Pattern)));
+				self.enter(ScopeKind::Fragment, Some(fragment), false);
+				for place in 0..parameters.len {
+					if let Some(pattern) = self.ast.nth(parameters, place) {
+						self.root(pattern, |b| b.visit(pattern, Mode::Declare(BindingKind::Pattern)));
+					}
+				}
+				self.field_value(fragment);
+				self.exit();
+			}
+			Root { css, scripts, fragment } => {
+				if let Some(css) = css {
+					self.field_value(css);
+				}
+				let [module, instance] = [0, 1].map(|place| self.ast.nth(scripts, place));
+				if let Some(module) = module {
+					self.field_value(module);
+				}
+				// the fragment's own scope inside the one the instance script opens, a second of the
+				// fragment's when there is none
+				match instance.map(|script| self.kind(script)) {
+					Some(Script { content, .. }) => self.enter(ScopeKind::Script, Some(content), false),
+					_ => self.enter(ScopeKind::Fragment, Some(fragment), false),
+				}
+				if let Some(instance) = instance {
+					self.field_value(instance);
+				}
+				self.body(None, Some(fragment));
+				self.exit();
+			}
 			Identifier { .. } => match mode {
 				Mode::Expression => self.reference(id, false, false),
 				Mode::Declare(kind) => self.declare(id, kind),
@@ -1272,7 +1383,8 @@ impl<'a> Binder<'a> {
 			| NonNullExpression { expression }
 			| TypeAssertion { expression, .. }
 			| InstantiationExpression { expression, .. }
-			| ParameterProperty { parameter: expression } => self.visit(expression, mode),
+			| ParameterProperty { parameter: expression }
+			| ChainExpression { expression } => return Some((expression, mode)),
 			Decorator { expression } | ExportAssignment { expression } => self.visit(expression, Mode::Expression),
 			EnumDeclaration { id: name, members, .. } => {
 				self.declare_by(name, BindingKind::Enum, id);
@@ -1381,8 +1493,9 @@ impl<'a> Binder<'a> {
 			| ExportAllDeclaration { .. } => {}
 			TemplateLiteral { expressions, .. } => self.list(expressions, Mode::Expression),
 			TaggedTemplateExpression { tag, quasi } => {
-				self.visit(tag, Mode::Expression);
-				self.visit(quasi, Mode::Expression);
+				self.links.push(Link::Node(quasi));
+				*links += 1;
+				return Some((tag, Mode::Expression));
 			}
 			ArrayExpression { elements } => self.list(elements, Mode::Expression),
 			ObjectExpression { properties } => self.list(properties, Mode::Expression),
@@ -1404,8 +1517,9 @@ impl<'a> Binder<'a> {
 			}
 			UpdateExpression { argument, .. } => self.writing(None, true, |b| b.target(argument)),
 			BinaryExpression { left, right, .. } | LogicalExpression { left, right, .. } => {
-				self.visit(left, Mode::Expression);
-				self.visit(right, Mode::Expression);
+				self.links.push(Link::Node(right));
+				*links += 1;
+				return Some((left, Mode::Expression));
 			}
 			AssignmentExpression { left, right, operator } => {
 				let compound = operator != crate::ast::AssignmentOperator::Assign;
@@ -1427,16 +1541,17 @@ impl<'a> Binder<'a> {
 				computed,
 				..
 			} => {
-				self.visit(object, Mode::Expression);
 				if computed {
-					self.visit(property, Mode::Expression);
+					self.links.push(Link::Node(property));
+					*links += 1;
 				}
+				return Some((object, Mode::Expression));
 			}
 			CallExpression { callee, arguments, .. } | NewExpression { callee, arguments } => {
-				self.visit(callee, Mode::Expression);
-				self.list(arguments, Mode::Expression);
+				self.links.push(Link::List(arguments));
+				*links += 1;
+				return Some((callee, Mode::Expression));
 			}
-			ChainExpression { expression } => self.visit(expression, mode),
 			SequenceExpression { expressions } => self.list(expressions, Mode::Expression),
 			ArrowFunctionExpression { params, body, .. } => self.function(id, params, body, true),
 			FunctionExpression { function } => match function.id {
@@ -1503,12 +1618,6 @@ impl<'a> Binder<'a> {
 			BlockStatement { body } => {
 				self.enter(ScopeKind::Block, Some(id), false);
 				self.statements(body);
-				self.exit();
-			}
-			WithStatement { object, body } => {
-				self.visit(object, Mode::Expression);
-				self.enter(ScopeKind::With, Some(id), false);
-				self.visit(body, Mode::Expression);
 				self.exit();
 			}
 			ReturnStatement { argument } => self.maybe(argument, Mode::Expression),
@@ -1634,11 +1743,15 @@ impl<'a> Binder<'a> {
 			}
 			ExportDefaultDeclaration { declaration } => self.visit(declaration, Mode::Expression),
 		}
+		None
 	}
 
 	/// An assignment or update target: an identifier is written, a member chain mutates its root,
 	/// a pattern does both to what it names.
-	fn target(&mut self, id: NodeId) {
+	fn target(&mut self, mut id: NodeId) {
+		while let Some(inner) = self.ast.wrapped(id) {
+			id = inner;
+		}
 		match self.kind(id) {
 			NodeKind::Identifier { .. } => self.reference(id, true, false),
 			NodeKind::MemberExpression { .. } => self.assign_member(id),
@@ -1658,10 +1771,7 @@ impl<'a> Binder<'a> {
 				}
 				self.target(value);
 			}
-			_ => match self.ast.wrapped(id) {
-				Some(inner) => self.target(inner),
-				None => self.visit(id, Mode::Expression),
-			},
+			_ => self.visit(id, Mode::Expression),
 		}
 	}
 
@@ -1721,39 +1831,21 @@ mod tests {
 	}
 
 	use super::*;
-	use crate::SyntaxError;
 	use crate::parser::Options;
 	use std::assert_matches;
 
-	fn analyzed((mut ast, parsed): (Ast, Result<(List, u32), SyntaxError>)) -> Ast {
-		let (roots, _) = parsed.unwrap();
-		analyze(&mut ast, Entry::Program, roots);
+	fn analyzed((mut ast, parsed): (Box<Ast>, crate::parser::Result<NodeId>)) -> Box<Ast> {
+		analyze(&mut ast, parsed.unwrap());
 		ast
 	}
 
 	/// Every identifier as `name@start` with what it declares or refers to.
 	fn facts(src: &str) -> String {
-		facts_in(src, true)
-	}
-
-	fn facts_in(src: &str, module: bool) -> String {
-		facts_of(&analyzed(crate::parse_at(
-			src,
-			0,
-			Entry::Program,
-			Options(if module { Options::MODULE } else { 0 }),
-			"",
-		)))
+		facts_of(&analyzed(crate::parse(src, Options(0), None)))
 	}
 
 	fn ts_facts(src: &str) -> String {
-		facts_of(&analyzed(crate::parse_at(
-			src,
-			0,
-			Entry::Program,
-			Options(Options::MODULE | Options::TYPESCRIPT),
-			"",
-		)))
+		facts_of(&analyzed(crate::parse(src, Options(Options::TYPESCRIPT), None)))
 	}
 
 	fn facts_of(ast: &Ast) -> String {
@@ -1834,11 +1926,8 @@ mod tests {
 		);
 		// a parameter default sees the function's own `arguments`; the body sees what it declares
 		assert_eq!(
-			facts_in(
-				"function f(a = arguments) { let arguments = 2; return arguments; }",
-				false
-			),
-			"f@9 declares function in script\na@11 declares param in function\narguments@15 -> arguments\narguments@32 declares let in function\narguments@54 -> @32"
+			ts_facts("function f(a = arguments) { declare let arguments; return arguments; }"),
+			"f@9 declares function in module\na@11 declares param in function\narguments@15 -> arguments\narguments@40 declares let in function\narguments@58 -> @40"
 		);
 	}
 
@@ -1850,73 +1939,54 @@ mod tests {
 		);
 	}
 
-	/// The walk declares a function's own `arguments` when the function closes, so a host's root
+	/// The walk declares a function's own `arguments` when the function closes, so a component's root
 	/// lists it with the rest of the piece, and resolution declares nothing.
 	#[test]
 	fn arguments_is_declared_by_the_walk() {
 		// nothing to settle: sources without the word, a parameter list on its own
 		assert_eq!(
-			facts_in("function f(a) { return a; }", false),
-			"f@9 declares function in script\na@11 declares param in function\na@23 -> @11"
+			facts("function f(a) { return a; }"),
+			"f@9 declares function in module\na@11 declares param in function\na@23 -> @11"
 		);
-		let (mut ast, parsed) = crate::parse_at("(a, b = a)", 0, Entry::Params, Options::default(), "");
-		let (roots, _) = parsed.unwrap();
-		analyze(&mut ast, Entry::Params, roots);
-		assert_eq!(ast.scopes.as_ref().unwrap().bindings.len(), 2);
-		// a declaration on the way, even a later one, is what a reference means
+		let (mut ast, parsed) = crate::parse("{#snippet s(a, b = a)}{/snippet}", Options(Options::SVELTE), None);
+		analyze(&mut ast, parsed.unwrap());
+		assert_eq!(ast.scopes.as_ref().unwrap().bindings.len(), 3);
+		// a declaration on the way, even a later one, is what a reference means: only an ambient
+		// one may be named `arguments`
 		let cases = [
 			(
-				"function f() { arguments; let arguments; }",
-				"f@9 declares function in script\narguments@15 -> @30\narguments@30 declares let in function",
+				"function f() { arguments; declare let arguments; }",
+				"f@9 declares function in module\narguments@15 -> @38\narguments@38 declares let in function",
 			),
 			(
-				"function f() { arguments; var arguments; }",
-				"f@9 declares function in script\narguments@15 -> @30\narguments@30 declares var in function",
+				"function f() { arguments; declare var arguments; }",
+				"f@9 declares function in module\narguments@15 -> @38\narguments@38 declares var in function",
 			),
 			(
-				"function f() { { let arguments; arguments; } arguments; }",
-				"f@9 declares function in script\narguments@21 declares let in block\narguments@32 -> @21\narguments@45 -> arguments",
-			),
-			(
-				"function f() { try {} catch (arguments) { arguments } arguments }",
-				"f@9 declares function in script\narguments@29 declares catch in catch\narguments@42 -> @29\narguments@54 -> arguments",
-			),
-			(
-				"function f(arguments) { arguments }",
-				"f@9 declares function in script\narguments@11 declares param in function\narguments@24 -> @11",
+				"function f() { { declare let arguments; arguments; } arguments; }",
+				"f@9 declares function in module\narguments@29 declares let in block\narguments@40 -> @29\narguments@53 -> arguments",
 			),
 			(
 				"function f() { return () => { function g() { return () => arguments } return arguments } }",
-				"f@9 declares function in script\ng@39 declares function in function\narguments@58 -> arguments\narguments@77 -> arguments",
-			),
-			(
-				"(function arguments() { arguments })",
-				"arguments@10 declares function-name in function-name\narguments@24 -> arguments",
+				"f@9 declares function in module\ng@39 declares function in function\narguments@58 -> arguments\narguments@77 -> arguments",
 			),
 		];
-		let actual: Vec<String> = cases.iter().map(|(src, _)| facts_in(src, false)).collect();
+		let actual: Vec<String> = cases.iter().map(|(src, _)| ts_facts(src)).collect();
 		let expected: Vec<String> = cases.iter().map(|(_, e)| e.to_string()).collect();
 		assert_eq!(actual, expected);
 		// a class field or static block cannot say `arguments` at all
 		for src in ["class C { x = arguments }", "class C { static { arguments } }"] {
 			assert!(
-				crate::parse_at(src, 0, Entry::Program, Options::default(), "")
+				crate::parse(src, Options::default(), None)
 					.1
 					.is_err(),
 				"{src}"
 			);
 		}
-		// a host document: each piece's root lists the `arguments` of the functions inside it
-		let grammar = crate::host::grammar::Grammar::read(
-			std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/hosts/svelte/host.json"))
-				.unwrap()
-				.leak(),
-		)
-		.unwrap();
+		// a component: each piece's root lists the `arguments` of the functions inside it
 		let src = "<script>let n = 1; function f() { return arguments; }</script>\n{(function () { return arguments + n; })()}";
-		let (mut ast, root) = crate::host::parse_document(src, &grammar, Options::default(), None);
-		let roots = ast.add_list(&[Some(root.unwrap())]);
-		analyze(&mut ast, Entry::Program, roots);
+		let (mut ast, root) = crate::parse(src, Options(Options::SVELTE), None);
+		analyze(&mut ast, root.unwrap());
 		let scopes = ast.scopes.as_ref().unwrap();
 		let mut implicit = 0;
 		for (i, binding) in scopes.bindings.iter().enumerate() {
@@ -1951,18 +2021,12 @@ mod tests {
 	#[test]
 	fn delete_and_wrappers() {
 		assert_eq!(
-			facts_in("delete x; delete y.z; delete (w).v;", false),
-			"x@7 -> global\ny@17 -> global mutate\nw@30 -> global mutate"
+			facts("delete y.z; delete (w).v;"),
+			"y@7 -> global mutate\nw@20 -> global mutate"
 		);
 		{
 			let src = "(a as any).b = 1; (c!).d = 2; (e as any) = 3;";
-			let ast = analyzed(crate::parse_at(
-				src,
-				0,
-				Entry::Program,
-				Options(Options::MODULE | Options::TYPESCRIPT),
-				"",
-			));
+			let ast = analyzed(crate::parse(src, Options(Options::TYPESCRIPT), None));
 			let scopes = ast.scopes.as_ref().unwrap();
 			let flags: Vec<_> = scopes.references.iter().map(|r| (r.write, r.mutate)).collect();
 			assert_eq!(flags, [(false, true), (false, true), (true, false)]);
@@ -1972,13 +2036,7 @@ mod tests {
 	#[test]
 	fn typescript_declarations() {
 		let src = "import type { X } from 'm'; import { type Y, Z } from 'm'; export { type X }; enum E { A = 1, B = A } namespace N { export const n = 1; } namespace N { n; } export function f(): void; class C { m(@dec p) {} } function dec() {} function g(this: T, a) {} enum M { this = 1 }";
-		let ast = analyzed(crate::parse_at(
-			src,
-			0,
-			Entry::Program,
-			Options(Options::MODULE | Options::TYPESCRIPT),
-			"",
-		));
+		let ast = analyzed(crate::parse(src, Options(Options::TYPESCRIPT), None));
 		let scopes = ast.scopes.as_ref().unwrap();
 		let names: Vec<_> = scopes
 			.bindings
@@ -2031,13 +2089,7 @@ mod tests {
 	#[test]
 	fn typescript_values_and_types() {
 		let src = "enum E { A = x } namespace N { export const n: T = y as T; } let t: T; @d class C { constructor(public p: P) {} }";
-		let ast = analyzed(crate::parse_at(
-			src,
-			0,
-			Entry::Program,
-			Options(Options::MODULE | Options::TYPESCRIPT),
-			"",
-		));
+		let ast = analyzed(crate::parse(src, Options(Options::TYPESCRIPT), None));
 		let scopes = ast.scopes.as_ref().unwrap();
 		let names: Vec<_> = scopes
 			.bindings
@@ -2071,7 +2123,7 @@ mod tests {
 	#[test]
 	fn declarations_writes_and_top_level_await() {
 		let src = "let [a = 1, b] = c; a = b + 1; a++; for (b of c) {} function f(p) { g = p; } await c;";
-		let ast = analyzed(crate::parse_at(src, 0, Entry::Program, Options(Options::MODULE), ""));
+		let ast = analyzed(crate::parse(src, Options(0), None));
 		let scopes = ast.scopes.as_ref().unwrap();
 		let start = |id: Option<NodeId>| id.map(|id| ast.node(id).start);
 		let declarations: Vec<_> = scopes
@@ -2111,13 +2163,7 @@ mod tests {
 
 	#[test]
 	fn redeclarations_are_references() {
-		let ast = analyzed(crate::parse_at(
-			"var x; var x = 1; function x() {}",
-			0,
-			Entry::Program,
-			Options::default(),
-			"",
-		));
+		let ast = analyzed(crate::parse("(function () { var x; var x = 1; function x() {} });", Options::default(), None));
 		let scopes = ast.scopes.as_ref().unwrap();
 		let start = |id: Option<NodeId>| id.map(|id| ast.node(id).start);
 		assert_eq!(scopes.bindings.len(), 1);
@@ -2137,19 +2183,13 @@ mod tests {
 			.collect();
 		assert_eq!(
 			again,
-			[(11, true, true, Some(15), Some(0)), (27, true, true, None, Some(0))]
+			[(26, true, true, Some(30), Some(0)), (42, true, true, None, Some(0))]
 		);
 	}
 
 	#[test]
 	fn imports_and_exports() {
-		let ast = analyzed(crate::parse_at(
-			"import { a } from 'a'; export { a as b }; function f() { return () => a; }",
-			0,
-			Entry::Program,
-			Options(Options::MODULE),
-			"",
-		));
+		let ast = analyzed(crate::parse("import { a } from 'a'; export { a as b }; function f() { return () => a; }", Options(0), None));
 		let scopes = ast.scopes.as_ref().unwrap();
 		assert_eq!(scopes.scopes.len(), 3);
 		let a = &scopes.bindings[0];
@@ -2171,10 +2211,9 @@ mod tests {
 		let mut room = Vec::new();
 		for round in 0..12 {
 			let (mut ast, parsed) =
-				crate::parse_at(&document(5 + round % 2), 0, Entry::Program, Options::default(), "");
-			let (roots, _) = parsed.unwrap();
+				crate::parse(&document(5 + round % 2), Options::default(), None);
 			ast.scopes = pool.take();
-			analyze(&mut ast, Entry::Program, roots);
+			analyze(&mut ast, parsed.unwrap());
 			let scopes = ast.scopes.take().unwrap();
 			room.push(scopes.scratch.names.iter().map(|m| m.capacity()).sum::<usize>());
 			pool = Some(scopes);

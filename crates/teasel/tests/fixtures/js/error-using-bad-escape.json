@@ -1,0 +1,11 @@
+{
+	"node": null,
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"Bad character escape sequence"
+		],
+		"pos": 9,
+		"end": 9
+	}
+}

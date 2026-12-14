@@ -1,16 +1,11 @@
 {
 	"node": null,
-	"end": 7,
-	"errors": [
-		{
-			"code": 9,
-			"args": [
-				"const"
-			],
-			"pos": 7,
-			"end": 7,
-			"line": 1,
-			"column": 7
-		}
-	]
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"Unexpected keyword 'const'"
+		],
+		"pos": 7,
+		"end": 7
+	}
 }

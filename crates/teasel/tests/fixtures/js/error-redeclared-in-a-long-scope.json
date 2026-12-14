@@ -1,0 +1,11 @@
+{
+	"node": null,
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"Identifier 'a69' has already been declared"
+		],
+		"pos": 981,
+		"end": 981
+	}
+}

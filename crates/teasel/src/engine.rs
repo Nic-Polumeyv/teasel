@@ -1,289 +1,380 @@
 //! What the Node addon and the WebAssembly module call.
 
 use crate::Options;
-use crate::ast::{Ast, List};
+use crate::ast::{Ast, NodeId};
+use crate::error::SyntaxError;
+use crate::interner::StrId;
 use crate::comments::attach;
 use crate::handed::Raw;
-use crate::host::{self, Grammar};
-use crate::json::Json;
-use crate::parser::{Entry, parse_at};
+use crate::layout::{Field, Ty};
 use crate::positions::{Cursor, Positions};
+use crate::recipe::{Op, Rest, Slot};
 use crate::scopes;
+use crate::svelte;
 
 /// The answer's words, read in place by the decoder that takes the allocation over.
 pub type Words = crate::handed::Handed<u32>;
 
 /// The tree's layout, the names of its views and the recipes, as JSON: what the decoder reading
 /// the tree in place builds its readers from.
-pub fn layout_json() -> String {
-	use crate::ast::Extras;
-	use crate::ast::Node;
+pub fn layout_json() -> &'static str {
+	LAYOUT
+}
+
+const LAYOUT: &str = match std::str::from_utf8(&LAYOUT_BYTES) {
+	Ok(text) => text,
+	Err(_) => panic!("the layout is UTF-8"),
+};
+
+const LAYOUT_BYTES: [u8; LAYOUT_LEN] = {
+	let mut out = [0; LAYOUT_LEN];
+	layout(&mut out);
+	out
+};
+
+const LAYOUT_LEN: usize = layout(&mut []);
+
+/// Writes the layout into `out` as far as it has room, and says how long it is.
+const fn layout(out: &mut [u8]) -> usize {
 	use crate::ast::node_layout::VARIANTS;
-	use crate::layout::{Field, Ty};
-	use crate::recipe::{Op, Rest, Slot};
-	fn ty(ty: Ty) -> &'static str {
-		match ty {
-			Ty::Node => "node",
-			Ty::OptNode => "?node",
-			Ty::List => "list",
-			Ty::OptList => "?list",
-			Ty::Str => "str",
-			Ty::OptStr => "?str",
-			Ty::Bool => "bool",
-			Ty::U32 => "u32",
-			Ty::OptU32 => "?u32",
-			Ty::Pair => "pair",
-			Ty::Enum(_) => "enum",
-			Ty::OptEnum(_) => "?enum",
-			Ty::Struct(_) => "struct",
+	use crate::ast::{Extras, Node, RECORDS, VIEWS};
+	use crate::recipe::{ADDS, EXTRAS_ERASED, KINDS, ROWS};
+	let mut w = Text {
+		out,
+		len: 0,
+		first: true,
+	};
+	w.open(b'{');
+	w.key("node");
+	w.open(b'{');
+	w.key("size");
+	w.int(size_of::<Node>());
+	w.key("start");
+	w.int(std::mem::offset_of!(Node, start));
+	w.key("end");
+	w.int(std::mem::offset_of!(Node, end));
+	w.key("kind");
+	w.int(std::mem::offset_of!(Node, kind));
+	w.close(b'}');
+	w.key("kinds");
+	w.open(b'[');
+	let mut i = 0;
+	while i < VARIANTS.len() {
+		w.text(VARIANTS[i].name);
+		i += 1;
+	}
+	w.close(b']');
+	w.key("extras");
+	w.record(size_of::<Extras>(), Extras::FIELDS);
+	w.key("records");
+	w.open(b'{');
+	let mut i = 0;
+	while i < RECORDS.len() {
+		let (name, size, fields) = RECORDS[i];
+		w.key(name);
+		w.record(size, fields);
+		i += 1;
+	}
+	w.close(b'}');
+	let none = crate::layout::missing();
+	w.key("none");
+	w.open(b'{');
+	w.key("enum");
+	w.int(none.r#enum as usize);
+	w.tagged("list", &none.list);
+	w.tagged("str", &none.str);
+	w.tagged("int", &none.int);
+	w.close(b'}');
+	w.key("views");
+	w.texts(&VIEWS);
+	w.key("recipes");
+	w.open(b'{');
+	w.key("kinds");
+	w.open(b'[');
+	let mut i = 0;
+	while i < KINDS.len() {
+		w.ops(KINDS[i]);
+		i += 1;
+	}
+	w.close(b']');
+	w.key("rows");
+	w.open(b'[');
+	let mut i = 0;
+	while i < ROWS.len() {
+		let (name, size, ops) = ROWS[i];
+		w.open(b'[');
+		w.text(name);
+		w.int(size);
+		w.ops(ops);
+		w.close(b']');
+		i += 1;
+	}
+	w.close(b']');
+	w.key("adds");
+	w.open(b'[');
+	let mut i = 0;
+	while i < ADDS.len() {
+		w.ops(ADDS[i]);
+		i += 1;
+	}
+	w.close(b']');
+	w.key("erased");
+	w.ops(EXTRAS_ERASED);
+	w.close(b'}');
+	w.close(b'}');
+	w.len
+}
+
+/// JSON written into `out` as far as it has room, its whole length counted.
+struct Text<'a> {
+	out: &'a mut [u8],
+	len: usize,
+	/// Whether the next entry of the open container is its first.
+	first: bool,
+}
+
+impl Text<'_> {
+	const fn byte(&mut self, byte: u8) {
+		if self.len < self.out.len() {
+			self.out[self.len] = byte;
+		}
+		self.len += 1;
+	}
+
+	const fn sep(&mut self) {
+		if !self.first {
+			self.byte(b',');
+		}
+		self.first = false;
+	}
+
+	const fn open(&mut self, bracket: u8) {
+		self.sep();
+		self.byte(bracket);
+		self.first = true;
+	}
+
+	const fn close(&mut self, bracket: u8) {
+		self.byte(bracket);
+		self.first = false;
+	}
+
+	const fn key(&mut self, key: &str) {
+		self.text(key);
+		self.byte(b':');
+		self.first = true;
+	}
+
+	const fn word(&mut self, word: &str) {
+		self.sep();
+		let mut i = 0;
+		while i < word.len() {
+			self.byte(word.as_bytes()[i]);
+			i += 1;
 		}
 	}
-	fn field(w: &mut Json, field: &Field) {
-		w.object();
-		w.key("name");
-		w.text(field.name);
-		w.key("at");
-		w.int(field.at as u32);
-		w.key("ty");
-		w.text(ty(field.ty));
-		match field.ty {
-			Ty::Enum(names) | Ty::OptEnum(names) => {
-				w.key("names");
-				w.list();
-				names.iter().for_each(|name| w.text(name));
-				w.end();
-			}
-			Ty::Struct(inner) => {
-				w.key("fields");
-				fields(w, inner);
-			}
-			_ => {}
+
+	const fn text(&mut self, text: &str) {
+		self.sep();
+		self.byte(b'"');
+		let mut i = 0;
+		while i < text.len() {
+			let byte = text.as_bytes()[i];
+			assert!(byte >= b' ' && byte != b'"' && byte != b'\\', "a name needs no escape");
+			self.byte(byte);
+			i += 1;
 		}
-		w.end();
+		self.byte(b'"');
 	}
-	fn fields(w: &mut Json, list: &[Field]) {
-		w.list();
-		list.iter().for_each(|f| field(w, f));
-		w.end();
+
+	const fn texts(&mut self, texts: &[&str]) {
+		self.open(b'[');
+		let mut i = 0;
+		while i < texts.len() {
+			self.text(texts[i]);
+			i += 1;
+		}
+		self.close(b']');
 	}
-	fn record(w: &mut Json, size: usize, list: &[Field]) {
-		w.object();
-		w.key("size");
-		w.int(size as u32);
-		w.key("fields");
-		fields(w, list);
-		w.end();
+
+	const fn int(&mut self, value: usize) {
+		self.sep();
+		let mut unit = 1;
+		while value / unit >= 10 {
+			unit *= 10;
+		}
+		while unit > 0 {
+			self.byte(b'0' + (value / unit % 10) as u8);
+			unit /= 10;
+		}
 	}
+
+	const fn record(&mut self, size: usize, fields: &[Field]) {
+		self.open(b'{');
+		self.key("size");
+		self.int(size);
+		self.key("fields");
+		self.fields(fields);
+		self.close(b'}');
+	}
+
+	const fn fields(&mut self, fields: &[Field]) {
+		self.open(b'[');
+		let mut i = 0;
+		while i < fields.len() {
+			let field = &fields[i];
+			self.open(b'{');
+			self.key("name");
+			self.text(field.name);
+			self.key("at");
+			self.int(field.at);
+			self.key("ty");
+			self.text(ty(field.ty));
+			match field.ty {
+				Ty::Enum(names) | Ty::OptEnum(names) => {
+					self.key("names");
+					self.texts(names);
+				}
+				Ty::Struct(inner) => {
+					self.key("fields");
+					self.fields(inner);
+				}
+				_ => {}
+			}
+			self.close(b'}');
+			i += 1;
+		}
+		self.close(b']');
+	}
+
+	const fn tagged(&mut self, name: &str, tagged: &crate::layout::Tagged) {
+		self.key(name);
+		self.open(b'{');
+		self.key("tag");
+		self.int(tagged.tag);
+		self.key("missing");
+		self.int(tagged.missing as usize);
+		self.close(b'}');
+	}
+
 	// an operation is its name, its key, where its field sits, the field's type and an enum's
 	// names, where its second field sits, what a constant spells or the name for true, the name
 	// for false or for none, and the operations inside it
-	fn ops(w: &mut Json, list: &[Op]) {
-		w.list();
-		for op in list {
-			let (name, key, slot, rest) = op.told();
-			w.list();
-			w.text(name);
-			w.text(key);
-			w.int(slot.map_or(0, |slot| slot.at as u32));
-			w.text(slot.map_or("", |slot| ty(*slot.ty)));
-			w.list();
-			if let Some(Slot {
-				ty: Ty::Enum(names) | Ty::OptEnum(names),
-				..
-			}) = slot
-			{
-				names.iter().for_each(|name| w.text(name));
-			}
-			w.end();
-			w.int(if let Rest::Second(slot) = rest {
-				slot.at as u32
-			} else {
-				0
+	const fn ops(&mut self, ops: &[Op]) {
+		self.open(b'[');
+		let mut i = 0;
+		while i < ops.len() {
+			let (name, key, slot, rest) = ops[i].told();
+			self.open(b'[');
+			self.text(name);
+			self.text(key);
+			self.int(match (slot, &rest) {
+				(Some(slot), _) => slot.at,
+				(None, Rest::Cut(front, _)) => *front as usize,
+				_ => 0,
 			});
-			match rest {
-				Rest::Bool(value) => w.bool(value),
-				Rest::Names(yes, _) => w.text(yes),
-				_ => w.null(),
+			match slot {
+				Some(slot) => self.text(ty(*slot.ty)),
+				None => self.text(""),
 			}
-			w.text(if let Rest::Names(_, other) | Rest::Other(other) = rest {
-				other
-			} else {
-				""
+			match slot {
+				Some(Slot {
+					ty: Ty::Enum(names) | Ty::OptEnum(names),
+					..
+				}) => self.texts(names),
+				_ => self.texts(&[]),
+			}
+			self.int(match &rest {
+				Rest::Second(slot) => slot.at,
+				Rest::Cut(_, back) => *back as usize,
+				Rest::Place(place) => *place as usize,
+				_ => 0,
 			});
-			ops(w, if let Rest::Ops(inner) = rest { inner } else { &[] });
-			w.end();
+			match &rest {
+				Rest::Bool(true) => self.word("true"),
+				Rest::Bool(false) => self.word("false"),
+				Rest::Names(yes, _) => self.text(yes),
+				_ => self.word("null"),
+			}
+			match &rest {
+				Rest::Names(_, other) | Rest::Other(other) => self.text(other),
+				_ => self.text(""),
+			}
+			match &rest {
+				Rest::Ops(inner) => self.ops(inner),
+				_ => self.ops(&[]),
+			}
+			self.close(b']');
+			i += 1;
 		}
-		w.end();
+		self.close(b']');
 	}
-	let mut w = Json::default();
-	w.object();
-	w.key("node");
-	w.object();
-	w.key("size");
-	w.int(size_of::<Node>() as u32);
-	w.key("start");
-	w.int(std::mem::offset_of!(Node, start) as u32);
-	w.key("end");
-	w.int(std::mem::offset_of!(Node, end) as u32);
-	w.key("kind");
-	w.int(std::mem::offset_of!(Node, kind) as u32);
-	w.key("payload");
-	w.int((std::mem::offset_of!(Node, kind) + crate::ast::node_layout::Host::FIELDS[0].at) as u32);
-	w.end();
-	w.key("kinds");
-	texts(&mut w, VARIANTS.iter().map(|variant| variant.name));
-	w.key("extras");
-	record(&mut w, size_of::<Extras>(), Extras::FIELDS);
-	w.key("records");
-	w.object();
-	for (name, size, list) in crate::ast::RECORDS {
-		w.key(name);
-		record(&mut w, *size, list);
-	}
-	w.end();
-	let none = crate::layout::missing();
-	w.key("none");
-	w.object();
-	w.key("enum");
-	w.int(none.r#enum as u32);
-	for (name, tagged) in [("list", none.list), ("str", none.str), ("int", none.int)] {
-		w.key(name);
-		w.object();
-		w.key("tag");
-		w.int(tagged.tag as u32);
-		w.key("missing");
-		w.int(tagged.missing);
-		w.end();
-	}
-	w.end();
-	w.key("views");
-	w.object();
-	w.key("js");
-	texts(&mut w, view_names(false));
-	w.key("ts");
-	texts(&mut w, view_names(true));
-	w.end();
-	w.key("names");
-	texts(&mut w, host::grammar::own::NAMES.iter().copied());
-	w.key("stylesheet");
-	children_table(&mut w, host::stylesheet_children());
-	w.key("recipes");
-	w.object();
-	w.key("kinds");
-	w.list();
-	crate::recipe::KINDS.iter().for_each(|list| ops(&mut w, list));
-	w.end();
-	w.key("rows");
-	w.list();
-	for (name, size, list) in crate::recipe::ROWS {
-		w.list();
-		w.text(name);
-		w.int(*size as u32);
-		ops(&mut w, list);
-		w.end();
-	}
-	w.end();
-	w.key("adds");
-	w.list();
-	crate::recipe::ADDS.iter().for_each(|list| ops(&mut w, list));
-	w.end();
-	w.key("erased");
-	ops(&mut w, crate::recipe::EXTRAS_ERASED);
-	w.end();
-	w.end();
-	w.finish()
 }
 
-/// What the decoder learns of a grammar once, as JSON: every type of node its documents hold, each
-/// with the fields that hold nodes (see `Grammar::children`), and its names by the numbers the
-/// hosts' rows give them.
-pub fn about(grammar: &Grammar) -> String {
-	let mut w = Json::default();
-	w.object();
-	w.key("children");
-	children_table(&mut w, grammar.children());
-	w.key("names");
-	texts(&mut w, grammar.names.iter().copied());
-	w.end();
-	w.finish()
-}
-
-fn children_table(w: &mut Json, table: Vec<(&'static str, Vec<&'static str>)>) {
-	w.object();
-	for (ty, fields) in table {
-		w.key(ty);
-		texts(w, fields);
+const fn ty(ty: Ty) -> &'static str {
+	match ty {
+		Ty::Node => "node",
+		Ty::OptNode => "?node",
+		Ty::List => "list",
+		Ty::OptList => "?list",
+		Ty::Str => "str",
+		Ty::OptStr => "?str",
+		Ty::Bool => "bool",
+		Ty::U32 => "u32",
+		Ty::OptU32 => "?u32",
+		Ty::Pair => "pair",
+		Ty::Slice => "slice",
+		Ty::OptSlice => "?slice",
+		Ty::Enum(_) => "enum",
+		Ty::OptEnum(_) => "?enum",
+		Ty::Struct(_) => "struct",
 	}
-	w.end();
 }
 
-fn texts<'a>(w: &mut Json, list: impl IntoIterator<Item = &'a str>) {
-	w.list();
-	list.into_iter().for_each(|text| w.text(text));
-	w.end();
-}
-
-/// One entry at a UTF-16 offset, as JavaScript counts; with a grammar, the whole source as a
-/// document of its language. Its words at `words`; an offset the source has no place for is refused.
-pub fn parse(
-	source: &str,
-	options: Options,
-	entry: Entry,
-	start: f64,
-	stop: &str,
-	grammar: Option<&Grammar>,
-) -> Result<(), String> {
+/// The whole source as `options` say it is: a program, a stylesheet or a Svelte component. Its
+/// words at `words`. Returns where the answer's buffers sit, the tree's and the words', folded: a
+/// bridge keeps its views while that holds.
+pub fn parse(source: &str, options: Options) -> u64 {
 	let positions = Positions::new(source);
-	let offset = positions.byte_offset(start)?;
-	if !source.is_char_boundary(offset as usize) {
-		return Err(format!("offset {start} is inside a surrogate pair"));
-	}
-	read(
-		source,
-		options,
-		entry,
-		offset,
-		stop,
-		grammar,
-		|ast, roots, end, options, words| {
-			let failed = roots.is_none();
-			prepare(ast, source, &positions, options, failed);
-			// `end`, the roots by number, the options the answer was read with, each view's length, then where
-			// the tree's buffers sit folded into two words: the decoder keeps its views while that holds
-			words.clear();
-			let roots = roots.map_or(&[][..], |roots| ast.list(roots));
-			words.extend_from_slice(&[positions.offset(&mut Cursor::default(), end), roots.len() as u32]);
-			words.extend(roots.iter().map(|root| root.unwrap().index()));
-			words.push((options.0 & !FAILED) | if failed { FAILED } else { 0 });
-			let mut sits = 0u64;
-			let mut note = |_, buffer: Option<&mut dyn Raw>| {
-				words.push(buffer.as_ref().map_or(0, |buffer| buffer.elements() as u32));
-				if let Some(buffer) = buffer {
-					sits = (sits ^ buffer.as_ptr() as u64 ^ (buffer.capacity_bytes() as u64) << 32)
-						.wrapping_mul(0x9e37_79b9_7f4a_7c15);
-				}
-			};
-			ast.views(options.typescript(), &mut note);
-			words.extend_from_slice(&[sits as u32, (sits >> 32) as u32]);
-		},
-	);
-	Ok(())
+	read(source, options, |ast, parsed, options, words| {
+		let failed = parsed.is_err();
+		prepare(ast, &positions, options, failed);
+		// the root by number, 0 for a failed parse, the options the answer was read with,
+		// each view's length; then a failed parse's error: its code, its span as JavaScript
+		// counts it, its two arguments as strings of the tree, `u32::MAX` for one it does not have
+		words.clear();
+		words.push(parsed.as_ref().map_or(0, |root| root.index()));
+		words.push((options.0 & !FAILED) | if failed { FAILED } else { 0 });
+		let mut sits = 0u64;
+		let mut fold = |buffer: &dyn Raw| {
+			sits = (sits ^ buffer.as_ptr() as u64 ^ (buffer.capacity_bytes() as u64) << 32)
+				.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+		};
+		ast.views(&mut |buffer| {
+			words.push(buffer.as_ref().map_or(0, |buffer| buffer.elements() as u32));
+			if let Some(buffer) = buffer {
+				fold(buffer);
+			}
+		});
+		if let Err(error) = parsed {
+			let span = positions.span(&mut Cursor::default(), error.pos, error.end);
+			let [first, second] = error.args.map(|arg| arg.map_or(u32::MAX, StrId::index));
+			words.extend_from_slice(&[error.code as u32, span.start, span.end, first, second]);
+		}
+		fold(words);
+		sits
+	})
 }
 
-/// What every parse on a thread reuses: the trees, emptied, and the answer's buffers.
+/// What every parse on a thread reuses: the tree, emptied, and the answer's buffers.
 #[derive(Default)]
 struct Session {
-	/// The JavaScript tree, then the TypeScript one: the decoder keeps the views of the two apart.
-	trees: [Option<Box<Ast>>; 2],
+	tree: Option<Box<Ast>>,
 	words: Words,
-	/// Whether the last parse used the TypeScript tree.
-	typescript: bool,
 }
 
 thread_local! {
 	static SESSION: std::cell::RefCell<Session> = std::cell::RefCell::new(Session::default());
-	/// Grammars by their JSON, read once each.
-	static GRAMMARS: std::cell::RefCell<Vec<(&'static str, &'static Grammar)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 pub fn reset_session() {
@@ -291,149 +382,84 @@ pub fn reset_session() {
 }
 
 /// The words of the last answer read in place on this thread, where they were written.
-pub fn words<R>(f: impl FnOnce(&mut Words) -> R) -> R {
+#[cfg(test)]
+pub(crate) fn words<R>(f: impl FnOnce(&mut Words) -> R) -> R {
 	SESSION.with(|session| f(&mut session.borrow_mut().words))
 }
 
-/// Visits the buffers of the last parse's tree on this thread, kept until the next parse takes
-/// it, in the order `layout_json` names them; whether it is the TypeScript tree, None before any.
-pub fn tree(mut f: &mut dyn FnMut(&'static str, Option<&mut dyn Raw>)) -> Option<bool> {
+/// Visits the buffers of the last answer on this thread, kept until the next parse takes them: the
+/// tree's in the order `layout_json` names them, then the words. Nothing before any parse.
+pub fn views(f: &mut dyn FnMut(Option<&mut dyn Raw>)) {
 	SESSION.with(|session| {
 		let session = &mut *session.borrow_mut();
-		let typescript = session.typescript;
-		session.trees[typescript as usize]
-			.as_deref_mut()?
-			.views(typescript, &mut f);
-		Some(typescript)
-	})
-}
-
-/// The names of a tree's views in order.
-fn view_names(typescript: bool) -> Vec<&'static str> {
-	let mut names = Vec::new();
-	Ast::default().views(typescript, &mut |name, _| names.push(name));
-	names
-}
-
-/// The number of the grammar its JSON describes, from 1: read once per thread and kept for good,
-/// as its names are.
-pub fn grammar(text: &str) -> Result<u32, String> {
-	GRAMMARS.with(|grammars| {
-		let mut grammars = grammars.borrow_mut();
-		if let Some(at) = grammars.iter().position(|(known, _)| *known == text) {
-			return Ok(at as u32 + 1);
+		if let Some(ast) = &mut session.tree {
+			ast.views(&mut |buffer| f(buffer));
+			f(Some(&mut session.words));
 		}
-		let text = crate::host::grammar::keep(text);
-		let grammar: &'static Grammar = Box::leak(Box::new(Grammar::read(text)?));
-		grammars.push((text, grammar));
-		Ok(grammars.len() as u32)
 	})
 }
 
-/// The grammar of that number on this thread.
-pub fn grammar_at(number: u32) -> Option<&'static Grammar> {
-	GRAMMARS.with(|grammars| {
-		let at = (number as usize).wrapping_sub(1);
-		grammars.borrow().get(at).map(|&(_, grammar)| grammar)
-	})
+/// The options of the number a bridge was called with; none of a number that is not a word of
+/// bits or says two languages.
+pub fn options(word: f64) -> Result<Options, String> {
+	let options = Options(word as u32);
+	let both = Options::CSS | Options::SVELTE;
+	if f64::from(options.0) != word || options.0 & both == both {
+		return Err(format!("{word} is no option word"));
+	}
+	Ok(options)
 }
 
-pub fn entry(index: f64) -> Result<Entry, String> {
-	Entry::from_index(index as u32)
-		.filter(|_| f64::from(index as u32) == index)
-		.ok_or_else(|| format!("{index} is no entry"))
-}
-
-/// On the answer's word beside the options as they ended up, a document's language being the
-/// grammar's to tell: the parse failed.
+/// On the answer's word beside the options as they ended up, a component's script tags telling
+/// whether it is TypeScript: the parse failed.
 const FAILED: u32 = 1 << 31;
 
-/// Parses with the session's tree of its language, in TypeScript when the grammar says so of a
-/// script tag; `finish` gets the tree, its roots, `end`, the options as they ended up and the words.
+/// Parses with the session's tree, in TypeScript when a component's script tag
+/// says so, erasing only TypeScript; `finish` gets the tree, its root or the error the parse
+/// failed with, the options as they ended up and the words.
 pub(crate) fn read<R>(
 	source: &str,
 	options: Options,
-	entry: Entry,
-	offset: u32,
-	stop: &str,
-	grammar: Option<&Grammar>,
-	finish: impl FnOnce(&mut Ast, Option<List>, u32, Options, &mut Words) -> R,
+	finish: impl FnOnce(&mut Ast, Result<NodeId, SyntaxError>, Options, &mut Words) -> R,
 ) -> R {
-	let options = if !options.typescript() && grammar.is_some_and(|grammar| host::typescript(source, grammar)) {
+	let typescript = options.has(Options::TYPESCRIPT) || options.has(Options::SVELTE) && svelte::typescript(source);
+	let options = if typescript {
 		options.with(Options::TYPESCRIPT)
 	} else {
-		options
+		options.without(Options::ERASE)
 	};
 	SESSION.with(|session| {
 		let session = &mut *session.borrow_mut();
-		session.typescript = options.typescript();
-		let slot = &mut session.trees[options.typescript() as usize];
-		let reused = slot.take().map(|mut ast| {
-			ast.clear();
-			ast
-		});
-		let (mut ast, parsed) = match grammar {
-			Some(grammar) => {
-				let (mut ast, root) = host::parse_document(source, grammar, options, reused);
-				let parsed = root.map(|root| (ast.add_list(&[Some(root)]), source.len() as u32));
-				(ast, parsed)
-			}
-			None => parse_at(source, offset, entry, options, stop, reused),
-		};
-		let (mut roots, mut end) = match parsed {
-			Ok((roots, end)) => (Some(roots), end),
-			Err(error) => (None, fail(&mut ast, *error)),
-		};
-		if let Some(list) = roots {
-			if options.has(Options::COMMENTS) {
-				attach(&mut ast, source, list, offset);
-			}
-			if options.has(Options::SCOPES) {
-				scopes::analyze(&mut ast, entry, list);
-				let errors = std::mem::take(&mut ast.scopes.as_mut().unwrap().errors);
-				if !errors.is_empty() {
-					if options.has(Options::ERROR_RECOVERY) {
-						ast.errors.extend(errors);
-						ast.errors.sort_by_key(|error| error.pos);
-					} else {
-						(roots, end) = (None, fail(&mut ast, errors[0]));
-					}
-				}
+		let (mut ast, parsed) = crate::parser::parse(source, options, session.tree.take());
+		let mut parsed = parsed.map_err(|error| *error);
+		if let Ok(root) = parsed
+			&& !options.has(Options::CSS)
+		{
+			attach(&mut ast, source, root);
+			scopes::analyze(&mut ast, root);
+			if let Some(error) = ast.scopes.as_mut().unwrap().error.take()
+				&& !options.has(Options::ERROR_RECOVERY)
+			{
+				parsed = Err(error);
 			}
 		}
-		if options.has(Options::ERASE) && roots.is_some() {
+		if options.has(Options::ERASE) && parsed.is_ok() {
 			ast.mark_erased();
 		} else {
 			ast.erased.clear();
 		}
-		let answer = finish(&mut ast, roots, end, options, &mut session.words);
-		*slot = Some(ast);
+		let answer = finish(&mut ast, parsed, options, &mut session.words);
+		session.tree = Some(ast);
 		answer
 	})
 }
 
 /// What the decoder reading the tree in place needs beside it: every node's span as JavaScript
-/// counts it, the nodes erasure leaves out, the comments, the errors and the strings' UTF-16
-/// starts; a failed parse prepares its error row alone.
-fn prepare(ast: &mut Ast, source: &str, positions: &Positions, options: Options, failed: bool) {
+/// counts it, the nodes erasure leaves out, the comments and the strings' UTF-16 starts; a failed
+/// parse has no tree to prepare.
+fn prepare(ast: &mut Ast, positions: &Positions, options: Options, failed: bool) {
 	if !failed {
 		prepare_tree(ast, positions, options);
-	}
-	ast.error_rows.clear();
-	if failed || options.has(Options::ERROR_RECOVERY) {
-		let places = positions.of_errors(source, &ast.errors);
-		for (error, [pos, end, line, column]) in ast.errors.iter().zip(places) {
-			let [first, second] = error.args;
-			ast.error_rows.push(crate::ast::ErrorRow {
-				code: error.code as u32,
-				first,
-				second,
-				pos,
-				end,
-				line,
-				column,
-			});
-		}
 	}
 	ast.units.clear();
 	let (text, starts, _) = ast.strings.buffers();
@@ -465,22 +491,11 @@ fn prepare_tree(ast: &mut Ast, positions: &Positions, options: Options) {
 	if options.has(Options::ERASE) {
 		ast.decorated(&mut rare);
 	}
-	if let Some(scopes) = &ast.scopes
-		&& options.has(Options::SCOPES)
-	{
+	// a stylesheet's tree has the tables of the parse before it, emptied
+	if let Some(scopes) = &ast.scopes {
 		scopes.mark(ast, &mut rare, &mut late);
 	}
 	(ast.rare, ast.late) = (rare, late);
-	positions.map_values(&mut ast.host_vals);
-	if options.has(Options::COMMENTS) || !ast.host_rows.is_empty() {
-		positions.map_comments(&ast.comments, &mut ast.comment_rows);
-	}
-}
-
-/// A parse that failed answers as one that recovered from nothing but its error: no roots,
-/// `end` at the error, the error alone in `errors`, and nothing else listed.
-fn fail(ast: &mut Ast, error: crate::SyntaxError) -> u32 {
-	ast.errors.clear();
-	ast.errors.push(error);
-	error.pos
+	positions.map_slices(&mut ast.slices);
+	positions.map_comments(&ast.comments, &mut ast.comment_rows);
 }

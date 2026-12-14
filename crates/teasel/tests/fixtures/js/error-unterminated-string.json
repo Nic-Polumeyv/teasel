@@ -1,14 +1,11 @@
 {
 	"node": null,
-	"end": 0,
-	"errors": [
-		{
-			"code": 16,
-			"args": [],
-			"pos": 0,
-			"end": 0,
-			"line": 1,
-			"column": 0
-		}
-	]
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"Unterminated string constant"
+		],
+		"pos": 0,
+		"end": 0
+	}
 }

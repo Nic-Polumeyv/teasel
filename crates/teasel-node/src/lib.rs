@@ -7,8 +7,7 @@ use std::cell::Cell;
 use std::ffi::{CString, c_void};
 use std::ptr::null_mut;
 
-use node_api::{CallbackInfo, Env, OK, Ref, Status, Value};
-use teasel::Options;
+use node_api::*;
 use teasel::engine;
 use teasel::handed::{Allocation, Element, Raw};
 
@@ -16,203 +15,99 @@ use teasel::handed::{Allocation, Element, Raw};
 #[cfg(all(target_env = "msvc", not(target_feature = "crt-static")))]
 compile_error!("the addon links the C runtime statically: build with .cargo/config.toml's rustflags");
 
-/// What JavaScript holds: the view of the words, then the views of the JavaScript tree and of
-/// the TypeScript one, each an array.
-const VIEWS: usize = 3;
-
 thread_local! {
-	static VIEW: Cell<(Env, [Ref; VIEWS])> = const { Cell::new((null_mut(), [null_mut(); VIEWS])) };
-}
-
-type Result<T> = std::result::Result<T, String>;
-
-fn check(status: Status, what: &str) -> Result<()> {
-	if status == OK {
-		Ok(())
-	} else {
-		Err(format!("{what}: Node-API status {status}"))
-	}
-}
-
-fn out<T>(mut slot: T, what: &str, f: impl FnOnce(*mut T) -> Status) -> Result<T> {
-	check(f(&mut slot), what)?;
-	Ok(slot)
+	/// The environment the session's buffers live in, the array of the answer's views JavaScript
+	/// holds, and where their buffers sat when it was last set.
+	static VIEW: Cell<(Env, Ref, u64)> = const { Cell::new((null_mut(), null_mut(), 0)) };
 }
 
 fn args<const N: usize>(env: Env, info: CallbackInfo) -> Result<[Value; N]> {
 	let mut argv = [null_mut(); N];
 	let mut argc = N;
-	check(
-		unsafe { node_api::napi_get_cb_info(env, info, &mut argc, argv.as_mut_ptr(), null_mut(), null_mut()) },
-		"arguments",
-	)?;
+	unsafe { napi_get_cb_info(env, info, &mut argc, argv.as_mut_ptr(), null_mut(), null_mut()) }?;
 	if argc < N {
 		return Err(format!("{N} arguments expected"));
 	}
 	Ok(argv)
 }
 
-fn bytes<'a>(env: Env, value: Value) -> Result<&'a [u8]> {
+fn source_text<'a>(env: Env, value: Value) -> Result<&'a str> {
 	let (mut kind, mut length, mut data) = (0, 0, null_mut());
-	check(
-		unsafe {
-			node_api::napi_get_typedarray_info(env, value, &mut kind, &mut length, &mut data, null_mut(), null_mut())
-		},
-		"a Uint8Array",
-	)?;
-	if kind != node_api::UINT8_ARRAY {
+	unsafe { napi_get_typedarray_info(env, value, &mut kind, &mut length, &mut data, null_mut(), null_mut()) }?;
+	if kind != kind_of(Element::U8) {
 		return Err("a Uint8Array expected".into());
 	}
 	if length == 0 || data.is_null() {
-		return Ok(&[]);
+		return Ok("");
 	}
-	Ok(unsafe { std::slice::from_raw_parts(data.cast::<u8>(), length) })
-}
-
-fn string(env: Env, value: Value) -> Result<String> {
-	let mut length = 0;
-	check(
-		unsafe { node_api::napi_get_value_string_utf8(env, value, null_mut(), 0, &mut length) },
-		"a string",
-	)?;
-	if length == 0 {
-		return Ok(String::new());
-	}
-	let mut buffer = vec![0u8; length + 1];
-	check(
-		unsafe {
-			node_api::napi_get_value_string_utf8(env, value, buffer.as_mut_ptr().cast(), length + 1, &mut length)
-		},
-		"a string",
-	)?;
-	buffer.truncate(length);
-	String::from_utf8(buffer).map_err(|_| "a string expected".into())
-}
-
-fn source_text<'a>(env: Env, value: Value) -> Result<&'a str> {
-	std::str::from_utf8(bytes(env, value)?).map_err(|_| "the source is not UTF-8".into())
-}
-
-fn number(env: Env, value: Value) -> Result<f64> {
-	out(0.0, "a number", |r| unsafe {
-		node_api::napi_get_value_double(env, value, r)
-	})
-}
-
-fn text(env: Env, text: &str) -> Result<Value> {
-	out(null_mut(), "a string", |r| unsafe {
-		node_api::napi_create_string_utf8(env, text.as_ptr().cast(), text.len(), r)
-	})
-}
-
-fn undefined(env: Env) -> Result<Value> {
-	out(null_mut(), "undefined", |r| unsafe {
-		node_api::napi_get_undefined(env, r)
-	})
-}
-
-unsafe extern "C" fn grammar(env: Env, info: CallbackInfo) -> Value {
-	guard(env, || {
-		let [definition] = args::<1>(env, info)?;
-		uint32(env, engine::grammar(&string(env, definition)?)?)
-	})
-}
-
-unsafe extern "C" fn about(env: Env, info: CallbackInfo) -> Value {
-	guard(env, || {
-		let [grammar] = args::<1>(env, info)?;
-		let grammar = engine::grammar_at(number(env, grammar)? as u32).ok_or("a grammar expected")?;
-		text(env, &engine::about(grammar))
-	})
+	std::str::from_utf8(unsafe { std::slice::from_raw_parts(data.cast::<u8>(), length) })
+		.map_err(|_| "the source is not UTF-8".into())
 }
 
 unsafe extern "C" fn parse(env: Env, info: CallbackInfo) -> Value {
 	guard(env, || {
-		let [source, flags, entry, offset, stop, grammar] = args::<6>(env, info)?;
-		let (source, options) = (source_text(env, source)?, Options(number(env, flags)? as u32));
-		let (entry, offset) = (engine::entry(number(env, entry)?)?, number(env, offset)?);
-		let (stop, grammar) = (string(env, stop)?, engine::grammar_at(number(env, grammar)? as u32));
-		in_env(env, || {
-			engine::parse(source, options, entry, offset, &stop, grammar)?;
-			view(env)
-		})
+		let [source, word] = args::<2>(env, info)?;
+		let source = source_text(env, source)?;
+		let sits = engine::parse(source, engine::options(unsafe { napi_get_value_double(env, word) }?)?);
+		let (_, kept, sat) = VIEW.get();
+		if sits == sat && !kept.is_null() {
+			Ok(null_mut())
+		} else {
+			views(env, kept, sits)
+		}
 	})
 }
 
-// the views of the last parse's tree, in the layout's order, `undefined` for a table the parse did not
-// fill, its first element whether the tree is the TypeScript one; undefined before any. The array is kept: a call
-// sets the views whose buffers moved since the last, and the answer's words say when one has
-unsafe extern "C" fn tree(env: Env, _: CallbackInfo) -> Value {
-	guard(env, || {
-		in_env(env, || {
-			let mut moved = Vec::new();
-			let mut count = 0;
-			let typescript = teasel::engine::tree(&mut |_, buffer| {
-				count += 1;
-				if let Some(buffer) = buffer {
-					moved.push((count, buffer_view(env, buffer)));
-				}
-			});
-			let Some(typescript) = typescript else {
-				return undefined(env);
-			};
-			let slot = 1 + typescript as usize;
-			let (_, mut refs) = VIEW.get();
-			let mut array = null_mut();
-			if refs[slot].is_null() {
-				check(
-					unsafe { node_api::napi_create_array_with_length(env, 1 + count as usize, &mut array) },
-					"an array",
-				)?;
-				check(
-					unsafe { node_api::napi_set_element(env, array, 0, uint32(env, typescript as u32)?) },
-					"an element",
-				)?;
-				check(
-					unsafe { node_api::napi_create_reference(env, array, 1, &mut refs[slot]) },
-					"keeping the views",
-				)?;
-				VIEW.set((env, refs));
-			} else {
-				check(
-					unsafe { node_api::napi_get_reference_value(env, refs[slot], &mut array) },
-					"the views",
-				)?;
-			}
-			for (i, value) in moved {
-				if let Some(value) = value? {
-					check(
-						unsafe { node_api::napi_set_element(env, array, i, value) },
-						"an element",
-					)?;
-				}
-			}
-			Ok(array)
-		})
-	})
+// the views of the answer, the tree's in the layout's order, then the words, `undefined` for a table
+// no parse has filled. The array is kept: this sets the views whose buffers moved, and a parse
+// answers with it then, with `undefined` while every view JavaScript holds still shows its buffer
+fn views(env: Env, kept: Ref, sits: u64) -> Result<Value> {
+	let mut moved = Vec::new();
+	let mut count = 0;
+	engine::views(&mut |buffer| {
+		if let Some(buffer) = buffer {
+			moved.push((count, buffer_view(env, buffer)));
+		}
+		count += 1;
+	});
+	let array = if kept.is_null() {
+		let array = unsafe { napi_create_array_with_length(env, count as usize) }?;
+		VIEW.set((env, unsafe { napi_create_reference(env, array, 1) }?, sits));
+		array
+	} else {
+		VIEW.set((env, kept, sits));
+		unsafe { napi_get_reference_value(env, kept) }?
+	};
+	for (i, value) in moved {
+		if let Some(value) = value? {
+			unsafe { napi_set_element(env, array, i, value) }?;
+		}
+	}
+	Ok(array)
 }
 
+/// `napi_typedarray_type`
 fn kind_of(element: Element) -> i32 {
 	match element {
-		Element::U8 => node_api::UINT8_ARRAY,
-		Element::U32 => node_api::UINT32_ARRAY,
-		Element::F64 => node_api::FLOAT64_ARRAY,
+		Element::U8 => 1,
+		Element::U32 => 6,
+		Element::F64 => 8,
 	}
 }
 
-fn uint32(env: Env, value: u32) -> Result<Value> {
-	out(null_mut(), "a number", |r| unsafe {
-		node_api::napi_create_uint32(env, value, r)
-	})
-}
-
 unsafe extern "C" fn layout(env: Env, _: CallbackInfo) -> Value {
-	guard(env, || text(env, &teasel::engine::layout_json()))
+	guard(env, || {
+		let text = teasel::engine::layout_json();
+		unsafe { napi_create_string_utf8(env, text.as_ptr().cast(), text.len()) }
+	})
 }
 
 // a panic must not cross into the host; it and any error become a thrown Error
 fn guard(env: Env, f: impl FnOnce() -> Result<Value> + std::panic::UnwindSafe) -> Value {
-	let result = match std::panic::catch_unwind(f) {
+	let result = match std::panic::catch_unwind(|| {
+		fresh(env);
+		unsafe { teasel::handed::allocating(allocate, release, f) }
+	}) {
 		Ok(result) => result,
 		Err(panic) => {
 			let message = panic
@@ -230,41 +125,23 @@ fn guard(env: Env, f: impl FnOnce() -> Result<Value> + std::panic::UnwindSafe) -
 		Ok(value) => value,
 		Err(message) => {
 			let message = CString::new(message.replace('\0', " ")).unwrap();
-			unsafe { node_api::napi_throw_error(env, std::ptr::null(), message.as_ptr()) };
+			let _ = unsafe { napi_throw_error(env, std::ptr::null(), message.as_ptr()) };
 			null_mut()
 		}
 	}
 }
 
 fn allocate(layout: std::alloc::Layout) -> Allocation {
-	let (env, _) = VIEW.get();
+	let (env, ..) = VIEW.get();
 	assert!(!env.is_null(), "buffer allocation needs a live environment");
 	let result = (|| {
-		let (mut data, mut buffer) = (null_mut(), null_mut());
-		check(
-			unsafe { node_api::napi_create_buffer(env, layout.size(), &mut data, &mut buffer) },
-			"allocating a buffer",
-		)?;
+		let mut data = null_mut();
+		let buffer = unsafe { napi_create_buffer(env, layout.size(), &mut data) }?;
 		let ptr = std::ptr::NonNull::new(data.cast::<u8>()).ok_or("null buffer allocation")?;
 		let (mut array, mut offset) = (null_mut(), 0);
-		check(
-			unsafe {
-				node_api::napi_get_typedarray_info(
-					env,
-					buffer,
-					null_mut(),
-					null_mut(),
-					null_mut(),
-					&mut array,
-					&mut offset,
-				)
-			},
-			"the buffer's backing store",
-		)?;
+		unsafe { napi_get_typedarray_info(env, buffer, null_mut(), null_mut(), null_mut(), &mut array, &mut offset) }?;
 		assert_eq!(offset, 0, "a buffer must cover its backing store");
-		let reference = out(null_mut(), "keeping a buffer", |r| unsafe {
-			node_api::napi_create_reference(env, array, 1, r)
-		})?;
+		let reference = unsafe { napi_create_reference(env, array, 1) }?;
 		Ok(Allocation {
 			ptr,
 			token: std::ptr::NonNull::new(reference).ok_or("null buffer reference")?,
@@ -278,90 +155,29 @@ fn allocate(layout: std::alloc::Layout) -> Allocation {
 
 // a session never mixes environments (`fresh` resets it first), so the token's is the current one
 fn release(reference: std::ptr::NonNull<c_void>) {
-	unsafe { node_api::napi_delete_reference(VIEW.get().0, reference.as_ptr()) };
+	let _ = unsafe { napi_delete_reference(VIEW.get().0, reference.as_ptr()) };
 }
 
 fn buffer_view(env: Env, buffer: &mut dyn Raw) -> Result<Option<Value>> {
 	let Some(reference) = buffer.allocation() else {
 		return Ok(None);
 	};
-	let mut array = null_mut();
-	check(
-		unsafe { node_api::napi_get_reference_value(env, reference.as_ptr(), &mut array) },
-		"the view's buffer",
-	)?;
-	let mut value = null_mut();
-	let kind = kind_of(buffer.element());
-	check(
-		unsafe {
-			node_api::napi_create_typedarray(
-				env,
-				kind,
-				buffer.capacity_bytes() / node_api::element_size(kind),
-				array,
-				0,
-				&mut value,
-			)
-		},
-		"the view",
-	)?;
-	Ok(Some(value))
-}
-
-fn view_of(env: Env, slot: usize, buffer: &mut dyn Raw) -> Result<Value> {
-	let (_, mut refs) = VIEW.get();
-	let mut value = null_mut();
-	if let Some(next) = buffer_view(env, buffer)? {
-		if !refs[slot].is_null() {
-			let old = std::mem::replace(&mut refs[slot], null_mut());
-			VIEW.set((env, refs));
-			check(unsafe { node_api::napi_delete_reference(env, old) }, "the old view")?;
-		}
-		value = next;
-		let mut reference = null_mut();
-		check(
-			unsafe { node_api::napi_create_reference(env, value, 1, &mut reference) },
-			"keeping the view",
-		)?;
-		refs[slot] = reference;
-		VIEW.set((env, refs));
-	} else {
-		check(
-			unsafe { node_api::napi_get_reference_value(env, refs[slot], &mut value) },
-			"the view",
-		)?;
-	}
-	Ok(value)
-}
-
-// the answer is written into the words in place; one the words outgrew stays with the view that shows it
-fn view(env: Env) -> Result<Value> {
-	teasel::engine::words(|words| {
-		let value = view_of(env, 0, words)?;
-		// past 256 KB, a buffer four times too big is left to its view
-		if words.capacity() > 1 << 16 && words.capacity() > 4 * words.len() {
-			words.renew(2 * words.len());
-		}
-		Ok(value)
-	})
+	let array = unsafe { napi_get_reference_value(env, reference.as_ptr()) }?;
+	let element = buffer.element();
+	let length = buffer.capacity_bytes() / element.size();
+	let view = unsafe { napi_create_typedarray(env, kind_of(element), length, array, 0) }?;
+	Ok(Some(view))
 }
 
 fn fresh(env: Env) {
-	let (view_env, refs) = VIEW.get();
+	let (view_env, kept, _) = VIEW.get();
 	if view_env != env {
 		teasel::engine::reset_session();
-		for reference in refs {
-			if !reference.is_null() {
-				unsafe { node_api::napi_delete_reference(view_env, reference) };
-			}
+		if !kept.is_null() {
+			let _ = unsafe { napi_delete_reference(view_env, kept) };
 		}
-		VIEW.set((env, [null_mut(); VIEWS]));
+		VIEW.set((env, null_mut(), 0));
 	}
-}
-
-fn in_env<R>(env: Env, f: impl FnOnce() -> R) -> R {
-	fresh(env);
-	unsafe { teasel::handed::allocating(allocate, release, f) }
 }
 
 unsafe extern "C" fn cleanup(data: *mut c_void) {
@@ -381,35 +197,14 @@ pub unsafe extern "C" fn napi_register_module_v1(env: Env, exports: Value) -> Va
 		return null_mut();
 	}
 	guard(env, || {
-		check(
-			unsafe { node_api::napi_add_env_cleanup_hook(env, cleanup, env.cast()) },
-			"environment cleanup",
-		)?;
+		unsafe { napi_add_env_cleanup_hook(env, cleanup, env.cast()) }?;
 		for (name, callback) in [
 			(c"parse", parse as unsafe extern "C" fn(Env, CallbackInfo) -> Value),
-			(c"grammar", grammar),
-			(c"about", about),
-			(c"tree", tree),
 			(c"layout", layout),
 		] {
-			let mut function = null_mut();
-			check(
-				unsafe {
-					node_api::napi_create_function(
-						env,
-						name.as_ptr(),
-						name.count_bytes(),
-						Some(callback),
-						null_mut(),
-						&mut function,
-					)
-				},
-				"a function",
-			)?;
-			check(
-				unsafe { node_api::napi_set_named_property(env, exports, name.as_ptr(), function) },
-				"an export",
-			)?;
+			let function =
+				unsafe { napi_create_function(env, name.as_ptr(), name.count_bytes(), Some(callback), null_mut()) }?;
+			unsafe { napi_set_named_property(env, exports, name.as_ptr(), function) }?;
 		}
 		Ok(exports)
 	})

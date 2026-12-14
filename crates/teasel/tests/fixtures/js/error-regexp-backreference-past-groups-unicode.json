@@ -1,0 +1,11 @@
+{
+	"node": null,
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"Invalid regular expression: Reference to a group that does not exist"
+		],
+		"pos": 5,
+		"end": 5
+	}
+}

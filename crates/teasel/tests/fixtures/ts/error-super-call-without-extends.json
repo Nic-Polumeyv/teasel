@@ -1,14 +1,11 @@
 {
 	"node": null,
-	"end": 26,
-	"errors": [
-		{
-			"code": 85,
-			"args": [],
-			"pos": 26,
-			"end": 26,
-			"line": 1,
-			"column": 26
-		}
-	]
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"super() call outside constructor of a subclass"
+		],
+		"pos": 26,
+		"end": 26
+	}
 }

@@ -3,7 +3,6 @@
 		"type": "StyleSheet",
 		"start": 0,
 		"end": 182,
-		"scope": 0,
 		"children": [
 			{
 				"type": "Rule",
@@ -230,17 +229,5 @@
 				"position": 0
 			}
 		]
-	},
-	"end": 182,
-	"comments": [],
-	"scopes": [
-		{
-			"kind": "fragment",
-			"parent": null,
-			"topLevelAwait": false
-		}
-	],
-	"bindings": [],
-	"references": [],
-	"roots": []
+	}
 }

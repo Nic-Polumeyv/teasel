@@ -1,0 +1,11 @@
+{
+	"node": null,
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"Invalid regular expression: Invalid property name"
+		],
+		"pos": 1,
+		"end": 1
+	}
+}

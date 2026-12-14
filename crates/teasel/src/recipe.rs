@@ -9,9 +9,13 @@ use crate::layout::{Described, Ty};
 use crate::scopes::{Binding, Reference, Root, Scope};
 
 #[derive(Clone, Copy)]
-pub enum Op {
+pub(crate) enum Op {
 	/// The node's `type`, first.
 	Type(&'static str),
+	/// The `type` of a node without a span, first.
+	Bare(&'static str),
+	/// The node's source text under a key, short of its start and of its end by so many characters.
+	Inner(&'static str, u8, u8),
 	/// The `type` is the enum field's name: a keyword type.
 	TypeOf(Slot),
 	Node(&'static str, Slot),
@@ -24,8 +28,6 @@ pub enum Op {
 	List(&'static str, Slot),
 	/// Left out when missing.
 	OptListKey(&'static str, Slot),
-	/// A parameter list: erasing drops a leading `this`.
-	Params(&'static str, Slot),
 	Bool(&'static str, Slot),
 	/// An interned string.
 	Str(&'static str, Slot),
@@ -40,10 +42,24 @@ pub enum Op {
 	Int(&'static str, Slot),
 	/// Two words as a list of two numbers.
 	Pair(&'static str, Slot),
+	/// Two words as the run of interned strings they name.
+	Strs(&'static str, Slot),
+	/// A list's item by its place, null when missing.
+	Item(&'static str, Slot, u8),
+	/// The same, left out when missing.
+	ItemKey(&'static str, Slot, u8),
+	/// A slice of the source.
+	Slice(&'static str, Slot),
+	/// The same, left out when missing.
+	SliceKey(&'static str, Slot),
+	/// Every comment read, as the answer lists them.
+	Comments(&'static str),
+	/// Where a slice of the source starts, or ends when the flag says so.
+	Edge(&'static str, Slot, bool),
+	/// The keys of the node there, after its type and span: a record continued in another node.
+	Splice(Slot),
 	/// A number literal's value: the float, or null when not finite.
 	Float(&'static str, Slot),
-	/// `raw`: the node's source text.
-	Raw,
 	/// `bigint`: the literal's decimal digits.
 	BigInt,
 	/// A regular expression literal's value, null in JSON because JSON cannot hold one.
@@ -51,6 +67,8 @@ pub enum Op {
 	/// A BigInt literal's value, null in JSON because JSON cannot hold one.
 	BigIntValue(&'static str),
 	ConstBool(&'static str, bool),
+	/// A text under a key.
+	Text(&'static str, &'static str),
 	Null(&'static str),
 	EmptyList(&'static str),
 	/// An object of its own under the key.
@@ -69,22 +87,22 @@ pub enum Op {
 
 /// A field's place: its byte offset from the record's start and its type.
 #[derive(Clone, Copy)]
-pub struct Slot {
+pub(crate) struct Slot {
 	pub at: usize,
 	pub ty: &'static Ty,
 }
 
 /// A field's place in the extras record.
 #[derive(Clone, Copy)]
-pub struct ExtraSlot(pub Slot);
+pub(crate) struct ExtraSlot(pub Slot);
 
 use Op::*;
 
 /// A recipe for each kind, by tag.
-pub type ByKind = [&'static [Op]; VARIANTS.len()];
+pub(crate) type ByKind = [&'static [Op]; VARIANTS.len()];
 
 /// What else an operation carries, past its key and field, as the layout tells it.
-pub enum Rest {
+pub(crate) enum Rest {
 	Nothing,
 	/// The binding's field of `othername`, the flags' of `regexp`.
 	Second(Slot),
@@ -93,15 +111,21 @@ pub enum Rest {
 	Names(&'static str, &'static str),
 	/// What `enumor` spells for no name.
 	Other(&'static str),
+	/// How far short of the node's start and of its end `inner` reads.
+	Cut(u8, u8),
+	/// Which item of its list `item` reads.
+	Place(u8),
 	Ops(&'static [Op]),
 }
 
 impl Op {
 	/// The operation as the layout tells it: its name, its key, its field and the rest.
 	#[rustfmt::skip]
-	pub fn told(&self) -> (&'static str, &'static str, Option<Slot>, Rest) {
+	pub(crate) const fn told(&self) -> (&'static str, &'static str, Option<Slot>, Rest) {
 		match *self {
 			Type(t) => ("type", t, None, Rest::Nothing),
+			Bare(t) => ("bare", t, None, Rest::Nothing),
+			Inner(k, front, back) => ("inner", k, None, Rest::Cut(front, back)),
 			TypeOf(f) => ("typeof", "", Some(f), Rest::Nothing),
 			Node(k, f) => ("node", k, Some(f), Rest::Nothing),
 			Opt(k, f) => ("opt", k, Some(f), Rest::Nothing),
@@ -109,7 +133,6 @@ impl Op {
 			Extra(k, ExtraSlot(f)) => ("extra", k, Some(f), Rest::Nothing),
 			List(k, f) => ("list", k, Some(f), Rest::Nothing),
 			OptListKey(k, f) => ("optlistkey", k, Some(f), Rest::Nothing),
-			Params(k, f) => ("params", k, Some(f), Rest::Nothing),
 			Bool(k, f) => ("bool", k, Some(f), Rest::Nothing),
 			Str(k, f) => ("str", k, Some(f), Rest::Nothing),
 			OptStrKey(k, f) => ("optstrkey", k, Some(f), Rest::Nothing),
@@ -118,12 +141,20 @@ impl Op {
 			BoolNames(k, f, &[yes, no]) => ("boolnames", k, Some(f), Rest::Names(yes, no)),
 			Int(k, f) => ("int", k, Some(f), Rest::Nothing),
 			Pair(k, f) => ("pair", k, Some(f), Rest::Nothing),
+			Strs(k, f) => ("strs", k, Some(f), Rest::Nothing),
+			Item(k, f, place) => ("item", k, Some(f), Rest::Place(place)),
+			ItemKey(k, f, place) => ("itemkey", k, Some(f), Rest::Place(place)),
+			Slice(k, f) => ("slice", k, Some(f), Rest::Nothing),
+			SliceKey(k, f) => ("slicekey", k, Some(f), Rest::Nothing),
+			Comments(k) => ("comments", k, None, Rest::Nothing),
+			Edge(k, f, end) => ("edge", k, Some(f), Rest::Bool(end)),
+			Splice(f) => ("splice", "", Some(f), Rest::Nothing),
 			Float(k, f) => ("float", k, Some(f), Rest::Nothing),
-			Raw => ("raw", "", None, Rest::Nothing),
 			BigInt => ("bigint", "", None, Rest::Nothing),
 			BigIntValue(k) => ("bigintvalue", k, None, Rest::Nothing),
 			RegExp(k, pattern, flags) => ("regexp", k, Some(pattern), Rest::Second(flags)),
 			ConstBool(k, value) => ("constbool", k, None, Rest::Bool(value)),
+			Text(k, text) => ("text", k, None, Rest::Other(text)),
 			Null(k) => ("null", k, None, Rest::Nothing),
 			EmptyList(k) => ("emptylist", k, None, Rest::Nothing),
 			Object(k, inner) => ("object", k, None, Rest::Ops(inner)),
@@ -134,14 +165,6 @@ impl Op {
 			EnumOr(k, f, other) => ("enumor", k, Some(f), Rest::Other(other)),
 		}
 	}
-}
-
-/// Whether a JavaScript or TypeScript node has this `type`.
-pub fn names_type(name: &str) -> bool {
-	KINDS
-		.iter()
-		.any(|ops| ops.iter().any(|op| matches!(op, Type(t) if *t == name)))
-		|| crate::ast::Keyword::NAMES.contains(&name)
 }
 
 const fn ty_of<R, T: Described>(_: fn(&R) -> &T) -> &'static Ty {
@@ -178,12 +201,15 @@ const fn fits(ops: &'static [Op]) -> &'static [Op] {
 	let mut i = 0;
 	while i < ops.len() {
 		let fits = match ops[i] {
-			Type(_) | Raw | BigInt | BigIntValue(_) | ConstBool(..) | Null(_) | EmptyList(_) | Keep(_) => true,
-			Node(_, slot) | Through(slot) => matches!(slot.ty, Ty::Node),
+			Type(_) | Bare(_) | Inner(..) | Comments(_) | BigInt | BigIntValue(_) | ConstBool(..) | Text(..)
+			| Null(_) | EmptyList(_) | Keep(_) => true,
+			Node(_, slot) | Through(slot) | Splice(slot) => matches!(slot.ty, Ty::Node),
 			OtherName(_, slot, binding) => matches!((slot.ty, binding.ty), (Ty::Node, Ty::Node)),
-			Opt(_, slot) => matches!(slot.ty, Ty::OptNode | Ty::OptStr | Ty::OptU32),
+			Opt(_, slot) => matches!(slot.ty, Ty::OptNode | Ty::OptStr | Ty::OptU32 | Ty::OptSlice),
 			Maybe(_, slot) | Extra(_, ExtraSlot(slot)) => matches!(slot.ty, Ty::OptNode | Ty::OptList | Ty::OptEnum(_)),
-			List(_, slot) | Params(_, slot) => matches!(slot.ty, Ty::List),
+			List(_, slot) | Item(_, slot, _) | ItemKey(_, slot, _) => matches!(slot.ty, Ty::List),
+			Slice(_, slot) | Edge(_, slot, _) => matches!(slot.ty, Ty::Slice),
+			SliceKey(_, slot) => matches!(slot.ty, Ty::OptSlice),
 			OptListKey(_, slot) => matches!(slot.ty, Ty::OptList),
 			Bool(_, slot) | BoolNames(_, slot, _) => matches!(slot.ty, Ty::Bool),
 			Str(_, slot) => matches!(slot.ty, Ty::Str),
@@ -193,7 +219,7 @@ const fn fits(ops: &'static [Op]) -> &'static [Op] {
 			KeepIf(_, slot) => matches!(slot.ty, Ty::Enum([_, _])),
 			Modifier(_, slot) | EnumOr(_, slot, _) => matches!(slot.ty, Ty::OptEnum(_)),
 			Int(_, slot) | Float(_, slot) => matches!(slot.ty, Ty::U32),
-			Pair(_, slot) => matches!(slot.ty, Ty::Pair),
+			Pair(_, slot) | Strs(_, slot) => matches!(slot.ty, Ty::Pair),
 			Object(_, inner) => {
 				fits(inner);
 				true
@@ -233,18 +259,18 @@ macro_rules! by_kind {
 	};
 }
 
-/// Every kind's recipe; `Host` has none, the writer spells it itself.
-pub static KINDS: ByKind = {
+/// Every kind's recipe.
+pub(crate) static KINDS: ByKind = {
 	let (kinds, named) = by_kind! {
-		Program: &[Type("Program"), List("body", at!(body)), BoolNames("sourceType", at!(module), &["module", "script"])],
+		Program: &[Type("Program"), List("body", at!(body)), Text("sourceType", "module")],
 		Identifier: &[Type("Identifier"), Str("name", at!(name))],
 		PrivateIdentifier: &[Type("PrivateIdentifier"), Str("name", at!(name))],
-		NumberLiteral: &[Type("Literal"), Float("value", at!(value)), Raw],
-		BigIntLiteral: &[Type("Literal"), BigIntValue("value"), Raw, BigInt],
-		StringLiteral: &[Type("Literal"), Str("value", at!(value)), Raw],
-		BooleanLiteral: &[Type("Literal"), Bool("value", at!(value)), Raw],
-		NullLiteral: &[Type("Literal"), Null("value"), Raw],
-		RegExpLiteral: &[Type("Literal"), RegExp("value", at!(pattern), at!(flags)), Raw, Object("regex", &[Str("pattern", at!(pattern)), Str("flags", at!(flags))])],
+		NumberLiteral: &[Type("Literal"), Float("value", at!(value)), Inner("raw", 0, 0)],
+		BigIntLiteral: &[Type("Literal"), BigIntValue("value"), Inner("raw", 0, 0), BigInt],
+		StringLiteral: &[Type("Literal"), Str("value", at!(value)), Inner("raw", 0, 0)],
+		BooleanLiteral: &[Type("Literal"), Bool("value", at!(value)), Inner("raw", 0, 0)],
+		NullLiteral: &[Type("Literal"), Null("value"), Inner("raw", 0, 0)],
+		RegExpLiteral: &[Type("Literal"), RegExp("value", at!(pattern), at!(flags)), Inner("raw", 0, 0), Object("regex", &[Str("pattern", at!(pattern)), Str("flags", at!(flags))])],
 		TemplateLiteral: &[Type("TemplateLiteral"), List("expressions", at!(expressions)), List("quasis", at!(quasis))],
 		TemplateElement: &[Type("TemplateElement"), Object("value", &[Str("raw", at!(raw)), Opt("cooked", at!(cooked))]), Bool("tail", at!(tail))],
 		TaggedTemplateExpression: &[Type("TaggedTemplateExpression"), Node("tag", at!(tag)), Node("quasi", at!(quasi))],
@@ -265,9 +291,9 @@ pub static KINDS: ByKind = {
 		ChainExpression: &[Type("ChainExpression"), Node("expression", at!(expression))],
 		NewExpression: &[Type("NewExpression"), Node("callee", at!(callee)), List("arguments", at!(arguments))],
 		SequenceExpression: &[Type("SequenceExpression"), List("expressions", at!(expressions))],
-		ArrowFunctionExpression: &[Type("ArrowFunctionExpression"), Null("id"), Bool("expression", at!(expression)), ConstBool("generator", false), Bool("async", at!(is_async)), Params("params", at!(params)), Node("body", at!(body))],
-		FunctionExpression: &[Type("FunctionExpression"), Opt("id", at!(function.id)), ConstBool("expression", false), Bool("generator", at!(function.generator)), Bool("async", at!(function.is_async)), Params("params", at!(function.params)), Node("body", at!(function.body))],
-		FunctionDeclaration: &[Type("FunctionDeclaration"), Opt("id", at!(function.id)), ConstBool("expression", false), Bool("generator", at!(function.generator)), Bool("async", at!(function.is_async)), Params("params", at!(function.params)), Node("body", at!(function.body))],
+		ArrowFunctionExpression: &[Type("ArrowFunctionExpression"), Null("id"), Bool("expression", at!(expression)), ConstBool("generator", false), Bool("async", at!(is_async)), List("params", at!(params)), Node("body", at!(body))],
+		FunctionExpression: &[Type("FunctionExpression"), Opt("id", at!(function.id)), ConstBool("expression", false), Bool("generator", at!(function.generator)), Bool("async", at!(function.is_async)), List("params", at!(function.params)), Node("body", at!(function.body))],
+		FunctionDeclaration: &[Type("FunctionDeclaration"), Opt("id", at!(function.id)), ConstBool("expression", false), Bool("generator", at!(function.generator)), Bool("async", at!(function.is_async)), List("params", at!(function.params)), Node("body", at!(function.body))],
 		ClassExpression: &[Type("ClassExpression"), Opt("id", at!(class.id)), Opt("superClass", at!(class.super_class)), Node("body", at!(class.body))],
 		ClassDeclaration: &[Type("ClassDeclaration"), Opt("id", at!(class.id)), Opt("superClass", at!(class.super_class)), Node("body", at!(class.body))],
 		ClassBody: &[Type("ClassBody"), List("body", at!(body))],
@@ -286,7 +312,6 @@ pub static KINDS: ByKind = {
 		BlockStatement: &[Type("BlockStatement"), List("body", at!(body))],
 		EmptyStatement: &[Type("EmptyStatement")],
 		DebuggerStatement: &[Type("DebuggerStatement")],
-		WithStatement: &[Type("WithStatement"), Node("object", at!(object)), Node("body", at!(body))],
 		ReturnStatement: &[Type("ReturnStatement"), Opt("argument", at!(argument))],
 		LabeledStatement: &[Type("LabeledStatement"), Node("body", at!(body)), Node("label", at!(label))],
 		BreakStatement: &[Type("BreakStatement"), Opt("label", at!(label))],
@@ -314,7 +339,6 @@ pub static KINDS: ByKind = {
 		ExportSpecifier: &[Type("ExportSpecifier"), Node("local", at!(local)), OtherName("exported", at!(exported), at!(local))],
 		ExportDefaultDeclaration: &[Type("ExportDefaultDeclaration"), Node("declaration", at!(declaration))],
 		ExportAllDeclaration: &[Type("ExportAllDeclaration"), Opt("exported", at!(exported)), Node("source", at!(source)), List("attributes", at!(attributes))],
-		Host: &[],
 		TypeAnnotation: &[Type("TSTypeAnnotation"), Node("typeAnnotation", at!(type_annotation))],
 		Keyword: &[TypeOf(at!(f0))],
 		ThisType: &[Type("TSThisType")],
@@ -369,13 +393,64 @@ pub static KINDS: ByKind = {
 		InstantiationExpression: &[Through(at!(expression)), Type("TSInstantiationExpression"), Node("expression", at!(expression)), Node("typeArguments", at!(type_arguments))],
 		ParameterProperty: &[Keep("TSParameterProperty"), Through(at!(parameter)), Type("TSParameterProperty"), Node("parameter", at!(parameter))],
 		Decorator: &[Keep("Decorator"), Type("Decorator"), Node("expression", at!(expression))],
+		Fragment: &[Bare("Fragment"), List("nodes", at!(nodes))],
+		Text: &[Type("Text"), Inner("raw", 0, 0), Inner("data", 0, 0)],
+		TextDecoded: &[Type("Text"), Inner("raw", 0, 0), Str("data", at!(data))],
+		MarkupComment: &[Type("Comment"), Inner("data", 4, 3)],
+		ExpressionTag: &[Type("ExpressionTag"), Node("expression", at!(expression))],
+		HtmlTag: &[Type("HtmlTag"), Node("expression", at!(expression))],
+		RenderTag: &[Type("RenderTag"), Node("expression", at!(expression))],
+		AttachTag: &[Type("AttachTag"), Node("expression", at!(expression))],
+		SpreadAttribute: &[Type("SpreadAttribute"), Node("expression", at!(expression))],
+		ConstTag: &[Type("ConstTag"), Node("declaration", at!(declaration))],
+		DeclarationTag: &[Type("DeclarationTag"), Node("declaration", at!(declaration))],
+		DebugTag: &[Type("DebugTag"), List("identifiers", at!(identifiers))],
+		Attribute: &[Type("Attribute"), Str("name", at!(name)), List("value", at!(value))],
+		AttributeTag: &[Type("Attribute"), Str("name", at!(name)), Node("value", at!(value))],
+		AttributeFlag: &[Type("Attribute"), Str("name", at!(name)), ConstBool("value", true)],
+		StyleDirective: &[Type("StyleDirective"), Str("name", at!(name)), List("value", at!(value)), Strs("modifiers", at!(modifiers))],
+		StyleDirectiveTag: &[Type("StyleDirective"), Str("name", at!(name)), Node("value", at!(value)), Strs("modifiers", at!(modifiers))],
+		StyleDirectiveFlag: &[Type("StyleDirective"), Str("name", at!(name)), ConstBool("value", true), Strs("modifiers", at!(modifiers))],
+		Directive: &[TypeOf(at!(ty)), Str("name", at!(name)), Opt("expression", at!(expression)), Strs("modifiers", at!(modifiers))],
+		TransitionDirective: &[Type("TransitionDirective"), Str("name", at!(name)), Opt("expression", at!(expression)), Strs("modifiers", at!(modifiers)), Bool("intro", at!(intro)), Bool("outro", at!(outro))],
+		Element: &[TypeOf(at!(ty)), Str("name", at!(name)), List("attributes", at!(attributes)), Node("fragment", at!(fragment))],
+		SvelteElement: &[Type("SvelteElement"), Str("name", at!(name)), Node("tag", at!(tag)), List("attributes", at!(attributes)), Node("fragment", at!(fragment))],
+		SvelteComponent: &[Type("SvelteComponent"), Str("name", at!(name)), Node("expression", at!(expression)), List("attributes", at!(attributes)), Node("fragment", at!(fragment))],
+		Script: &[Type("Script"), BoolNames("context", at!(module), &["module", "default"]), Node("content", at!(content)), List("attributes", at!(attributes))],
+		IfBlock: &[Type("IfBlock"), Node("test", at!(test)), Node("consequent", at!(consequent)), List("branches", at!(branches)), Opt("alternate", at!(alternate))],
+		ElseIf: &[Type("ElseIf"), Node("test", at!(test)), Node("consequent", at!(consequent))],
+		EachBlock: &[Type("EachBlock"), Node("expression", at!(expression)), Item("context", at!(parts), 0), ItemKey("index", at!(parts), 1), ItemKey("key", at!(parts), 2), Node("body", at!(body)), ItemKey("fallback", at!(parts), 3)],
+		AwaitBlock: &[Type("AwaitBlock"), Node("expression", at!(expression)), Item("value", at!(parts), 0), Item("then", at!(parts), 1), Item("error", at!(parts), 2), Item("catch", at!(parts), 3), Item("pending", at!(parts), 4)],
+		KeyBlock: &[Type("KeyBlock"), Node("expression", at!(expression)), Node("fragment", at!(fragment))],
+		SnippetBlock: &[Type("SnippetBlock"), Node("expression", at!(expression)), SliceKey("typeParams", at!(type_params)), List("parameters", at!(parameters)), Node("fragment", at!(fragment))],
+		Root: &[Type("Root"), Opt("css", at!(css)), EmptyList("js"), Null("options"), Comments("comments"), ItemKey("module", at!(scripts), 0), ItemKey("instance", at!(scripts), 1), Node("fragment", at!(fragment))],
+		StyleElement: &[Type("StyleSheet"), List("attributes", at!(attributes)), Splice(at!(sheet)), Object("content", &[Edge("start", at!(content), false), Edge("end", at!(content), true), Slice("styles", at!(content)), Null("comment")])],
+		StyleSheet: &[Type("StyleSheet"), List("children", at!(children)), List("comments", at!(comments))],
+		CssComment: &[Type("CSSComment"), Inner("value", 2, 2)],
+		CssCommentAt: &[Type("CSSComment"), Inner("value", 2, 2), Int("position", at!(position))],
+		Atrule: &[Type("Atrule"), Str("name", at!(name)), Str("prelude", at!(prelude)), Opt("block", at!(block))],
+		CssRule: &[Type("Rule"), Node("prelude", at!(prelude)), Node("block", at!(block))],
+		SelectorList: &[Type("SelectorList"), List("children", at!(children))],
+		ComplexSelector: &[Type("ComplexSelector"), List("children", at!(children))],
+		RelativeSelector: &[Type("RelativeSelector"), Opt("combinator", at!(combinator)), List("selectors", at!(selectors))],
+		NamedSelector: &[TypeOf(at!(ty)), Str("name", at!(name))],
+		TypeSelector: &[Type("TypeSelector"), Str("name", at!(name))],
+		TypeSelectorIn: &[Type("TypeSelector"), Str("name", at!(name)), Str("namespace", at!(namespace))],
+		PseudoClassSelector: &[Type("PseudoClassSelector"), Str("name", at!(name)), Opt("args", at!(args))],
+		PseudoElementSelector: &[Type("PseudoElementSelector"), Str("name", at!(name))],
+		PseudoElementSelectorOf: &[Type("PseudoElementSelector"), Str("name", at!(name)), Node("args", at!(args))],
+		AttributeSelector: &[Type("AttributeSelector"), Str("name", at!(name)), Opt("matcher", at!(matcher)), Opt("value", at!(value)), Opt("flags", at!(flags))],
+		Nth: &[Type("Nth"), Inner("value", 0, 0)],
+		Percentage: &[Type("Percentage"), Inner("value", 0, 0)],
+		CssBlock: &[Type("Block"), List("children", at!(children))],
+		Declaration: &[Type("Declaration"), Slice("property", at!(property)), Str("value", at!(value))],
 	};
 	assert!(named == VARIANTS.len(), "every kind has one recipe");
 	kinds
 };
 
 /// What TypeScript adds to every node of a kind from its extras record.
-pub static ADDS: ByKind = by_kind! { Extras;
+pub(crate) static ADDS: ByKind = by_kind! { Extras;
 	Identifier: PATTERN,
 	ArrayPattern: PATTERN,
 	ObjectPattern: PATTERN,
@@ -419,12 +494,12 @@ const FUNCTION: &[Op] = of!(Extras; &[Maybe("returnType", at!(return_type)), May
 const CLASS: &[Op] = of!(Extras; &[Maybe("typeParameters", at!(type_parameters)), Maybe("superTypeArguments", at!(super_type_arguments)), Maybe("implements", at!(implements)), Maybe("decorators", at!(decorators)), Bool("declare", at!(declare)), Bool("abstract", at!(is_abstract))]);
 
 /// The same when erasing: decorators, a proposal JavaScript itself has.
-pub const EXTRAS_ERASED: &[Op] = of!(Extras; &[OptListKey("decorators", at!(decorators))]);
+pub(crate) const EXTRAS_ERASED: &[Op] = of!(Extras; &[OptListKey("decorators", at!(decorators))]);
 
 /// Each table of the answer, its `scopes`, `bindings`, `references` and `roots`: its name, its
 /// record's size and how its rows are spelled.
 #[rustfmt::skip]
-pub const ROWS: &[(&str, usize, &[Op])] = &[
+pub(crate) const ROWS: &[(&str, usize, &[Op])] = &[
 	("scopes", size_of::<Scope>(), of!(Scope; &[Enum("kind", at!(kind)), Opt("parent", at!(parent)), Bool("topLevelAwait", at!(top_level_await))])),
 	("bindings", size_of::<Binding>(), of!(Binding; &[Str("name", at!(name)), Enum("kind", at!(kind)), Int("scope", at!(scope)), Bool("write", at!(write))])),
 	("references", size_of::<Reference>(), of!(Reference; &[Int("scope", at!(scope)), Opt("binding", at!(binding)), Bool("write", at!(write)), Bool("read", at!(read)), Bool("mutate", at!(mutate)), Bool("declares", at!(declares))])),

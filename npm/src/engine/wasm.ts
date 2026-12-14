@@ -7,14 +7,10 @@ const utf8 = new TextDecoder();
 interface Exports {
 	readonly memory: WebAssembly.Memory;
 	alloc(len: number): number;
-	parse(ptr: number, len: number, capacity: number, flags: number, entry: number, offset: number, stop_ptr: number, stop_len: number, stop_capacity: number, grammar: number): number;
-	grammar_new(ptr: number, len: number, capacity: number): number;
-	grammar_about(handle: number): void;
-	words_ptr(): number;
-	words_len(): number;
+	parse(ptr: number, len: number, capacity: number, word: number): number;
 	text_ptr(): number;
 	text_len(): number;
-	tree(): number;
+	views(): number;
 	layout(): void;
 }
 
@@ -56,8 +52,6 @@ async function fetched() {
 	}
 }
 
-// a panic traps the instance for good: a fresh one takes over, and grammars are read again in it
-let generation = 0;
 // the instance is spent, and the next call starts the fresh one: where a stack overflow is caught there may be no stack left to start it
 let spent = false;
 
@@ -72,7 +66,8 @@ function guarded<T>(f: () => T): T {
 		// a stack overflow unwinds the module mid-parse and leaves it as unusable as a trap does
 		if (!(error instanceof WebAssembly.RuntimeError || error instanceof RangeError)) throw error;
 		spent = true;
-		generation++;
+		// `read` answers a stack overflow as nesting_depth
+		if (error instanceof RangeError) throw error;
 		throw new Error('the engine panicked and started over', { cause: error });
 	}
 }
@@ -86,83 +81,38 @@ function bytes(text: string): [ptr: number, len: number, capacity: number] {
 }
 
 const text = () => utf8.decode(new Uint8Array(wasm.memory.buffer, wasm.text_ptr(), wasm.text_len()));
-const words = () => new Uint32Array(wasm.memory.buffer, wasm.words_ptr(), wasm.words_len());
-
-const trees: ({ buffer: ArrayBuffer; at: Uint32Array; views: Tree[number][] } | undefined)[] = [undefined, undefined];
-let layout_text: string | undefined;
-// read once, before any view of the tree: writing it can grow the memory and detach them
-function layout() {
-	if (layout_text === undefined) {
-		guarded(() => wasm.layout());
-		layout_text = text();
-	}
-	return layout_text;
-}
-
-class Grammar {
-	readonly definition: string;
-	at = 0;
-	generation = -1;
-	constructor(definition: string) {
-		this.definition = definition;
-		this.handle();
-	}
-	handle() {
-		if (this.generation !== generation) {
-			this.at = guarded(() => opened(wasm.grammar_new(...bytes(this.definition))));
-			this.generation = generation;
-		}
-		return this.at;
-	}
-}
-
-// 0 is the error answer at `text_ptr`: a grammar the engine cannot take
-function opened(handle: number) {
-	if (handle === 0) throw new Error(text());
-	return handle;
-}
+// each view's address, room in bytes and element size, as `views` last told them
+const VIEWS = 93;
+let held: { buffer: ArrayBuffer; at: Uint32Array; views: Tree[number][] } | undefined;
 
 const engine: Engine = {
-	parse(source, flags, entry, offset, stop, grammar) {
+	layout() {
+		guarded(() => wasm.layout());
+		return text();
+	},
+	// the answer sits in the module's memory until the next parse: a view is made anew when its buffer moved or the memory grew
+	parse(source, word) {
 		// a memory never shrinks, so one a huge source grew past 256 MiB goes with its instance, which costs 0.9 ms to replace
 		if (wasm.memory.buffer.byteLength > 1 << 28) {
 			wasm = new WebAssembly.Instance(module, {}).exports as unknown as Exports;
-			generation++;
 		}
-		const handle = grammar === undefined ? 0 : (grammar as Grammar).handle();
-		if (guarded(() => wasm.parse(...bytes(source), flags, entry, offset, ...bytes(stop), handle)) !== 0) throw new Error(text());
-		// the layout comes first: writing it can grow the memory and detach a view taken before
-		layout();
-		return words();
-	},
-	grammar: (definition) => new Grammar(definition),
-	about(grammar) {
-		guarded(() => wasm.grammar_about((grammar as Grammar).handle()));
-		return text();
-	},
-	get generation() {
-		return generation;
-	},
-	layout,
-	// the tree sits in the module's memory until the next parse: a view is made anew when its buffer moved or the memory grew
-	tree(typescript, moved) {
-		const known = trees[+typescript];
-		if (!moved && known !== undefined && known.buffer === wasm.memory.buffer) return known.views;
-		// the count of views, then each one's address, room in bytes and element size; the call allocates nothing, so the words' view stays
-		const address = wasm.tree();
+		const moved = guarded(() => wasm.parse(...bytes(source), word));
+		if (moved === 1) throw new Error(text());
 		const { buffer } = wasm.memory;
-		const at = new Uint32Array(buffer, address, 148);
-		const held = (trees[+typescript] ??= { buffer, at: new Uint32Array(148), views: [+typescript] });
-		const same = held.buffer === buffer;
+		const same = held?.buffer === buffer;
+		if (same && moved === 0) return held!.views;
+		// the call allocates nothing, so the memory stays
+		const at = new Uint32Array(buffer, wasm.views(), VIEWS);
+		held ??= { buffer, at: new Uint32Array(VIEWS), views: [] };
 		held.buffer = buffer;
 		// a new array: whoever kept the last one sees that a view in it changed
 		held.views = held.views.slice();
-		for (let i = 1; i < 1 + 3 * at[0]; i += 3) {
+		for (let i = 0; i < VIEWS; i += 3) {
 			const ptr = at[i], bytes = at[i + 1], size = at[i + 2];
 			if (same && held.at[i] === ptr && held.at[i + 1] === bytes) continue;
 			held.at[i] = ptr;
 			held.at[i + 1] = bytes;
-			held.views[1 + (i - 1) / 3] = ptr === 0 ? undefined : size === 8 ? new Float64Array(buffer, ptr, bytes >> 3) : size === 1 ? new Uint8Array(buffer, ptr, bytes) : new Uint32Array(buffer, ptr, bytes >> 2);
+			held.views[i / 3] = ptr === 0 ? undefined : size === 8 ? new Float64Array(buffer, ptr, bytes >> 3) : size === 1 ? new Uint8Array(buffer, ptr, bytes) : new Uint32Array(buffer, ptr, bytes >> 2);
 		}
 		return held.views;
 	},

@@ -1,0 +1,11 @@
+{
+	"node": null,
+	"error": {
+		"code": "js_parse_error",
+		"args": [
+			"Octal literal in strict mode"
+		],
+		"pos": 26,
+		"end": 26
+	}
+}
