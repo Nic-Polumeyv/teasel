@@ -8,6 +8,8 @@ export interface Addon {
 	readonly layout: () => string;
 	/** The answer's views when a buffer of one moved since the last call, in the one array the addon keeps. */
 	readonly parse: (source: Uint8Array, word: number) => Tree | undefined;
+	/** A `parse` whose last call is its own: every evaluation of a module keeping the views needs one. */
+	readonly open: () => Addon['parse'];
 }
 
 export const platforms: Record<string, { target: string; os: NodeJS.Platform; cpu: NodeJS.Architecture; libc?: string }> = {

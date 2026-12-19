@@ -17,18 +17,23 @@ compile_error!("the addon links the C runtime statically: build with .cargo/conf
 
 thread_local! {
 	/// The environment the session's buffers live in, the array of the answer's views JavaScript
-	/// holds, and where their buffers sat when it was last set.
-	static VIEW: Cell<(Env, Ref, u64)> = const { Cell::new((null_mut(), null_mut(), 0)) };
+	/// holds, where their buffers sat when it was last set, and which `parse` was answered last.
+	static VIEW: Cell<(Env, Ref, u64, usize)> = const { Cell::new((null_mut(), null_mut(), 0, 0)) };
+	/// How many `parse` functions were made: each module of JavaScript keeping the views asks
+	/// for its own, as one evaluated twice in a process does.
+	static MADE: Cell<usize> = const { Cell::new(0) };
 }
 
-fn args<const N: usize>(env: Env, info: CallbackInfo) -> Result<[Value; N]> {
+/// The call's arguments, and the data of the function called.
+fn args<const N: usize>(env: Env, info: CallbackInfo) -> Result<([Value; N], usize)> {
 	let mut argv = [null_mut(); N];
 	let mut argc = N;
-	unsafe { napi_get_cb_info(env, info, &mut argc, argv.as_mut_ptr(), null_mut(), null_mut()) }?;
+	let mut data = null_mut();
+	unsafe { napi_get_cb_info(env, info, &mut argc, argv.as_mut_ptr(), null_mut(), &mut data) }?;
 	if argc < N {
 		return Err(format!("{N} arguments expected"));
 	}
-	Ok(argv)
+	Ok((argv, data as usize))
 }
 
 fn source_text<'a>(env: Env, value: Value) -> Result<&'a str> {
@@ -46,14 +51,14 @@ fn source_text<'a>(env: Env, value: Value) -> Result<&'a str> {
 
 unsafe extern "C" fn parse(env: Env, info: CallbackInfo) -> Value {
 	guard(env, || {
-		let [source, word] = args::<2>(env, info)?;
+		let ([source, word], caller) = args::<2>(env, info)?;
 		let source = source_text(env, source)?;
 		let sits = engine::parse(source, engine::options(unsafe { napi_get_value_double(env, word) }?)?);
-		let (_, kept, sat) = VIEW.get();
-		if sits == sat && !kept.is_null() {
+		let (_, kept, sat, answered) = VIEW.get();
+		if sits == sat && !kept.is_null() && caller == answered {
 			Ok(null_mut())
 		} else {
-			views(env, kept, sits)
+			views(env, kept, sits, caller)
 		}
 	})
 }
@@ -61,7 +66,7 @@ unsafe extern "C" fn parse(env: Env, info: CallbackInfo) -> Value {
 // the views of the answer, the tree's in the layout's order, then the words, `undefined` for a table
 // no parse has filled. The array is kept: this sets the views whose buffers moved, and a parse
 // answers with it then, with `undefined` while every view JavaScript holds still shows its buffer
-fn views(env: Env, kept: Ref, sits: u64) -> Result<Value> {
+fn views(env: Env, kept: Ref, sits: u64, caller: usize) -> Result<Value> {
 	let mut moved = Vec::new();
 	let mut count = 0;
 	engine::views(&mut |buffer| {
@@ -72,10 +77,10 @@ fn views(env: Env, kept: Ref, sits: u64) -> Result<Value> {
 	});
 	let array = if kept.is_null() {
 		let array = unsafe { napi_create_array_with_length(env, count as usize) }?;
-		VIEW.set((env, unsafe { napi_create_reference(env, array, 1) }?, sits));
+		VIEW.set((env, unsafe { napi_create_reference(env, array, 1) }?, sits, caller));
 		array
 	} else {
-		VIEW.set((env, kept, sits));
+		VIEW.set((env, kept, sits, caller));
 		unsafe { napi_get_reference_value(env, kept) }?
 	};
 	for (i, value) in moved {
@@ -93,6 +98,14 @@ fn kind_of(element: Element) -> i32 {
 		Element::U32 => 6,
 		Element::F64 => 8,
 	}
+}
+
+/// A `parse` of its own, which answers with the views whenever the last answer was another's.
+unsafe extern "C" fn open(env: Env, _: CallbackInfo) -> Value {
+	guard(env, || {
+		MADE.set(MADE.get() + 1);
+		unsafe { napi_create_function(env, c"parse".as_ptr(), 5, Some(parse), MADE.get() as *mut c_void) }
+	})
 }
 
 unsafe extern "C" fn layout(env: Env, _: CallbackInfo) -> Value {
@@ -170,13 +183,13 @@ fn buffer_view(env: Env, buffer: &mut dyn Raw) -> Result<Option<Value>> {
 }
 
 fn fresh(env: Env) {
-	let (view_env, kept, _) = VIEW.get();
+	let (view_env, kept, ..) = VIEW.get();
 	if view_env != env {
 		teasel::engine::reset_session();
 		if !kept.is_null() {
 			let _ = unsafe { napi_delete_reference(view_env, kept) };
 		}
-		VIEW.set((env, null_mut(), 0));
+		VIEW.set((env, null_mut(), 0, 0));
 	}
 }
 
@@ -200,6 +213,7 @@ pub unsafe extern "C" fn napi_register_module_v1(env: Env, exports: Value) -> Va
 		unsafe { napi_add_env_cleanup_hook(env, cleanup, env.cast()) }?;
 		for (name, callback) in [
 			(c"parse", parse as unsafe extern "C" fn(Env, CallbackInfo) -> Value),
+			(c"open", open),
 			(c"layout", layout),
 		] {
 			let function =

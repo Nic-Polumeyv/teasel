@@ -289,6 +289,15 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 		assert.throws(() => engine.parse('a;', word), / is no option word/);
 	}
 	if (name === 'native') assert.throws(() => (load() as Addon).parse(new Uint8Array([0xff]), 0), /the source is not UTF-8/);
+	// the engine's module evaluated again, as a test runner resetting its modules does, beside this one: one addon for both
+	if (name === 'native') {
+		const again = reader((await import(`${new URL('../dist/engine/node.js', import.meta.url).href}?again`)).engine);
+		const read = (text: string) => JSON.stringify(raw(text, 0).node);
+		for (const text of ['a;', 'b;', 'x;'.repeat(5000), 'c;']) {
+			assert.equal(JSON.stringify(again(text, 0).node), read(text), text.slice(0, 9));
+			assert.equal(read(text), JSON.stringify(again(text, 0).node), text.slice(0, 9));
+		}
+	}
 	const wide = 'x;'.repeat(200000);
 	assert.equal(program(wide).body.length, 200000);
 	assert.equal(program('y;').body.length, 1);
