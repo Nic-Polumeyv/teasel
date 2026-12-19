@@ -595,7 +595,7 @@ impl<'a> Walker<'a> {
 		let init_at = self.at;
 		let init = self.unmarked("")?;
 		let init_node = *self.tree().node(init);
-		let declarator_end = self.before_trivia(init_node.end);
+		let declarator_end = self.reader.last_end().max(init_node.end);
 		if matches!(init_node.kind, NodeKind::SequenceExpression { .. })
 			&& !self.src[init_at as usize..init_node.start as usize].contains('(')
 		{
@@ -618,26 +618,6 @@ impl<'a> Walker<'a> {
 			keyword,
 			end,
 		))
-	}
-
-	/// The cursor moved back over the whitespace and comments behind it, to `floor` at most.
-	fn before_trivia(&mut self, floor: u32) -> u32 {
-		let mut end = self.at;
-		let comments = self.reader.comments();
-		let mut i = comments.len();
-		while end > floor {
-			while i > 0 && comments[i - 1].end > end {
-				i -= 1;
-			}
-			if i > 0 && comments[i - 1].end == end && comments[i - 1].start >= floor {
-				end = comments[i - 1].start;
-			} else if let Some(c) = self.src[..end as usize].chars().next_back().filter(|&c| is_space(c)) {
-				end -= c.len_utf8() as u32;
-			} else {
-				break;
-			}
-		}
-		end
 	}
 
 	/// Under recovery, a head whose expression took the word after it for a property, `{#each a. as

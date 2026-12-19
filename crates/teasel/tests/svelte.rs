@@ -785,6 +785,7 @@ fn a_const_declarator_ends_with_its_value() {
 		("{@const b = 1 /* c */}", 13),
 		("{@const b = 1 // c\n}", 13),
 		("{@const b = (1) /* c */ }", 15),
+		("{@const b = (1) /* c */ // d\n\n}", 15),
 	] {
 		let answer = svelte(source, 0);
 		assert!(
@@ -795,6 +796,9 @@ fn a_const_declarator_ends_with_its_value() {
 			"{source}: {answer}"
 		);
 	}
+	// a value that fails ends where recovery stopped reading it
+	let answer = svelte("{@const b = 1 + }", Options::ERROR_RECOVERY);
+	assert!(answer.contains(r#""type":"VariableDeclarator","start":8,"end":16,"#), "{answer}");
 }
 
 // Svelte reads a snippet's type parameters only in TypeScript, and JavaScript that runs into the

@@ -62,6 +62,11 @@ impl<'a> Reader<'a> {
 		each!(self, parser => parser.ast)
 	}
 
+	/// Where the last token read ends.
+	pub(crate) fn last_end(&self) -> u32 {
+		each!(self, parser => parser.prev_end)
+	}
+
 	/// The comments read so far.
 	pub(crate) fn comments(&mut self) -> &mut Vec<Comment> {
 		each!(self, parser => &mut parser.lexer.comments)
