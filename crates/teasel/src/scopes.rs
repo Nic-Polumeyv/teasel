@@ -3,7 +3,6 @@
 //! belongs to, and every reference is resolved after, so hoisting and merging need nothing special.
 
 use crate::ast::{Ast, Kind, List, NodeId, NodeKind, VariableKind};
-use crate::error::{Code, SyntaxError};
 use crate::handed::{Handed, Raw};
 use crate::interner::{FastMap, StrId};
 
@@ -257,9 +256,6 @@ pub struct Scopes {
 	/// assigned by: `Binding::declaration` and `Reference::write_expr` from the node's side.
 	pub declared_by: ByNode,
 	pub writes_of: ByNode,
-	/// The first name declared twice in one of the scopes a component's markup opens, which are
-	/// lexical like a block's.
-	pub error: Option<SyntaxError>,
 	scratch: Scratch,
 }
 
@@ -356,7 +352,6 @@ impl Scopes {
 		self.of_identifier.reset(nodes);
 		self.declared_by.clear();
 		self.writes_of.clear();
-		self.error = None;
 		self.scratch.owned.clear();
 	}
 
@@ -910,25 +905,6 @@ impl<'a> Binder<'a> {
 				.flatten()
 		});
 		if let Some(existing) = existing {
-			let scope = here.scope;
-			let opened_by_markup = match self.out.scopes[scope as usize] {
-				Scope {
-					kind: ScopeKind::Fragment,
-					..
-				} => true,
-				Scope {
-					kind: ScopeKind::Block,
-					node: Some(n),
-					..
-				} => self.kind(n).is_svelte(),
-				_ => false,
-			};
-			if opened_by_markup && !kind.is_var() && !self.out.bindings[existing as usize].kind.is_var() {
-				let n = *self.ast.node(node);
-				self.out
-					.error
-					.get_or_insert_with(|| SyntaxError::new(n.start, Code::Redeclaration).arg(name).to(n.end));
-			}
 			self.declared(node, existing, kind, false);
 			return;
 		}

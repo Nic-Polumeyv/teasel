@@ -781,7 +781,7 @@ parser-modern/samples/css-nth-syntax/input.svelte 7ddc12f874870af9
 parser-modern/samples/css-pseudo-classes/input.svelte c22dc0bb35d7b2ba
 parser-modern/samples/each-block-object-pattern/input.svelte af9ff7d2adc402dc
 parser-modern/samples/each-block-object-pattern-special-characters/input.svelte 0cecea8a9f754d90
-parser-modern/samples/generic-snippet-arrow-function/input.svelte b2a3352cf1715032
+parser-modern/samples/generic-snippet-arrow-function/input.svelte dbc1034ab5e5ae0e
 parser-modern/samples/generic-snippets/input.svelte f37c8a2d7e99531a
 parser-modern/samples/if-block/input.svelte 4515c21d78db3155
 parser-modern/samples/if-block-else/input.svelte 66136045f3998687
@@ -4870,8 +4870,8 @@ validator/samples/component-slotted-custom-element/input.svelte ac6409d41edcbe4a
 validator/samples/component-slotted-custom-element-2/input.svelte 34a267acb28a7869
 validator/samples/component-slotted-each-block/input.svelte 41a2bbb78bf5539e
 validator/samples/component-slotted-if-block/input.svelte e11926a9b499bf5f
-validator/samples/const-tag-conflict-1/input.svelte e69962a21ecd2ef6
-validator/samples/const-tag-conflict-2/input.svelte 03be5e4f173169ec
+validator/samples/const-tag-conflict-1/input.svelte ea46ee2f83f49288
+validator/samples/const-tag-conflict-2/input.svelte dca4a1a7aafbaace
 validator/samples/const-tag-inside-key-block/input.svelte b8e58ae76e4e06cf
 validator/samples/const-tag-invalid-rune-usage/input.svelte f7a21c58575dc1f5
 validator/samples/const-tag-placement-1/input.svelte c0a788cd1c7bd464
@@ -4910,7 +4910,7 @@ validator/samples/declaration-tag-invalid-type/input.svelte 053a3977eae05add
 validator/samples/declaration-tag-invalid-type-2/input.svelte a0c8fc7f769e1a10
 validator/samples/declaration-tag-legacy-mode/input.svelte da534e3c4623b478
 validator/samples/declaration-tag-maybe-runes/input.svelte ba955aa87e03cd3e
-validator/samples/declaration-tag-snippet-parameter/input.svelte 20248a504b9f0c01
+validator/samples/declaration-tag-snippet-parameter/input.svelte 7474ca2b77cbd46d
 validator/samples/declaration-tag-state-referenced-locally/input.svelte 41786fef293283a0
 validator/samples/default-export/input.svelte e5f68674de4cc3b2
 validator/samples/default-export-anonymous-class/input.svelte ed0e8e222e534f06

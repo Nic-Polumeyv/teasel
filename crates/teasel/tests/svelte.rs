@@ -707,6 +707,29 @@ fn a_sheet_reads_as_sveltes() {
 	assert!(answer.contains(r#""type":"TypeSelector","start":19,"end":23,"name":"EVEN""#), "{answer}");
 }
 
+// a name the markup declares twice is the compiler's to refuse, in its analysis: the parse answers
+// with the tree, the second declaration a reference to the first binding
+#[test]
+fn a_name_declared_twice_in_the_markup_parses() {
+	for (source, name) in [
+		("{#each a as x, x}{/each}", "x"),
+		("{#each a as [x, x]}{/each}", "x"),
+		("{@const a = 1}{@const a = 2}", "a"),
+		("{#if c}{@const [a, a] = b}{/if}", "a"),
+		("{#await p then [x, x]}{/await}", "x"),
+		("<A let:x let:x></A>", "x"),
+		("{#each a as x}{@const x = 1}{/each}", "x"),
+		("{#snippet f()}{/snippet}{#snippet f()}{/snippet}", "f"),
+	] {
+		let answer = svelte(source, 0);
+		assert_eq!(answer.matches(&format!(r#"{{"name":"{name}","kind":"#)).count(), 1, "{source}: {answer}");
+	}
+	// what JavaScript itself refuses still is
+	for source in ["{#snippet f(a, a)}{/snippet}", "<script>let a; let a;</script>"] {
+		assert!(svelte(source, 0).starts_with("{\"node\":null,"), "{source}");
+	}
+}
+
 // ── speed
 
 // cargo test --release --test svelte component_phases -- --ignored --nocapture; TEASEL_SVELTE_BENCH=file adds a component of its own

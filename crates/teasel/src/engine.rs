@@ -431,17 +431,12 @@ pub(crate) fn read<R>(
 	SESSION.with(|session| {
 		let session = &mut *session.borrow_mut();
 		let (mut ast, parsed) = crate::parser::parse(source, options, session.tree.take());
-		let mut parsed = parsed.map_err(|error| *error);
+		let parsed = parsed.map_err(|error| *error);
 		if let Ok(root) = parsed
 			&& !options.has(Options::CSS)
 		{
 			attach(&mut ast, source, root);
 			scopes::analyze(&mut ast, root);
-			if let Some(error) = ast.scopes.as_mut().unwrap().error.take()
-				&& !options.has(Options::ERROR_RECOVERY)
-			{
-				parsed = Err(error);
-			}
 		}
 		if options.has(Options::ERASE) && parsed.is_ok() {
 			ast.mark_erased();
