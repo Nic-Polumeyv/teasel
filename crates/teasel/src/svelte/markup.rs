@@ -91,6 +91,14 @@ pub(crate) fn closing_tag(rest: &str, name: &str) -> Option<usize> {
 	tail.find('>').map(|i| head + i + 1)
 }
 
+/// The length of a root script's closer at the start of `rest`, as Svelte reads it: `</script`
+/// in lowercase, whitespace, `>`.
+fn script_closer(rest: &str, name: &str) -> Option<usize> {
+	let after = rest.strip_prefix("</")?.strip_prefix(name)?;
+	let spaces = after.len() - after.trim_start_matches(is_space).len();
+	after[spaces..].starts_with('>').then_some(2 + name.len() + spaces + 1)
+}
+
 /// What reading an attribute gives: its node, and the kind and name it must not repeat on the
 /// element, when it has such a name.
 pub(crate) type Attribute = (NodeId, Option<(Once, StrId)>);
@@ -264,7 +272,8 @@ fn component_name(name: &str) -> bool {
 	if first.is_uppercase() {
 		return chars.all(|c| is_id_continue(c) || c == '.');
 	}
-	if !is_id_start(first) || !name.contains('.') {
+	// Unicode's start of a name, which JavaScript's `$` and `_` are not
+	if !is_id_start(first) || first == '$' || first == '_' || !name.contains('.') {
 		return false;
 	}
 	let mut parts = name.split('.');
@@ -354,15 +363,9 @@ impl<'a> Walker<'a> {
 		self.text_data(self.attribute_chunk(id)?)
 	}
 
-	/// Whether a `<` at `i` starts a tag: a name, a closing tag or a comment follows.
-	pub(super) fn tag_start(&self, i: usize) -> bool {
-		let bytes = self.src.as_bytes();
-		bytes[i] == b'<' && !matches!(bytes.get(i + 1), Some(b) if !b.is_ascii_alphabetic() && *b != b'/' && *b != b'!')
-	}
-
-	/// Where the first closing tag of `name` starts and where it ends, from the cursor; the length
-	/// twice when there is none.
-	pub(super) fn closing(&self, name: &str) -> (u32, u32) {
+	/// Where the first closing tag of `name` that `closer` reads starts and where it ends, from the
+	/// cursor; the length twice when there is none.
+	pub(super) fn closing(&self, name: &str, closer: fn(&str, &str) -> Option<usize>) -> (u32, u32) {
 		let bytes = self.src.as_bytes();
 		let mut at = self.at as usize;
 		// found by `str::find`, a pass over Svelte's tests took 1% longer
@@ -371,7 +374,7 @@ impl<'a> Walker<'a> {
 			if at >= bytes.len() {
 				return (self.len(), self.len());
 			}
-			if let Some(len) = closing_tag(&self.src[at..], name) {
+			if let Some(len) = closer(&self.src[at..], name) {
 				return (at as u32, (at + len) as u32);
 			}
 			at += 1;
@@ -702,7 +705,7 @@ impl<'a> Walker<'a> {
 		}
 		if rule.raw {
 			let content_start = self.at;
-			let (close, end) = self.closing(name);
+			let (close, end) = self.closing(name, closing_tag);
 			self.at = end;
 			let node = self.ast().add(NodeKind::Text, content_start, close);
 			if close == self.len() {
@@ -733,7 +736,7 @@ impl<'a> Walker<'a> {
 	fn script(&mut self, start: u32, name: &str, attributes: Vec<NodeId>) -> Result<()> {
 		self.expect(">")?;
 		let content_start = self.at;
-		let (close, end) = self.closing(name);
+		let (close, end) = self.closing(name, script_closer);
 		if close == self.len() {
 			let len = self.len();
 			if content_start == len {

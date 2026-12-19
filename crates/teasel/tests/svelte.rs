@@ -182,8 +182,8 @@ fn unfinished_input() {
 	}
 }
 
-/// A script, a style sheet and raw text end at the first closing tag, read by one rule, wherever
-/// the scan's eight bytes fall.
+/// A script, a style sheet and raw text end at the first closing tag, wherever the scan's eight
+/// bytes fall: a root script at `</script`, whitespace and `>`, as Svelte reads it.
 #[test]
 fn raw_text_ends_at_its_closing_tag() {
 	let parse = |source: &str| svelte(source, 0);
@@ -200,7 +200,7 @@ fn raw_text_ends_at_its_closing_tag() {
 			"\"</script\"",
 			"a</1/",
 		] {
-			for closer in ["</script>", "</script \t\n>", "</SCRIPT>", "</script x>"] {
+			for closer in ["</script>", "</script \t\n>"] {
 				let answer = parse(&format!("<script>{pad}{body}{closer}"));
 				let end = 8 + pad.len() + body.encode_utf16().count();
 				assert!(
@@ -217,6 +217,8 @@ fn raw_text_ends_at_its_closing_tag() {
 			"a</script",
 			"a</script x",
 			"a</scripts>",
+			"a</SCRIPT>",
+			"a</script x>",
 		] {
 			let answer = parse(&format!("<script>{pad}{body}"));
 			assert!(answer.contains(&unclosed), "{pad}{body}: {answer}");
@@ -926,6 +928,40 @@ fn a_half_typed_attribute_keeps_its_element() {
 	}
 	let many = format!("<div {}", "{ ".repeat(100_000));
 	assert!(svelte(&many, Options::ERROR_RECOVERY).contains(r#""attributes":[],"#));
+}
+
+// every `<` in the markup opens a tag, which needs a name Svelte takes: an element's, or a
+// component's, which starts with a capital or is a path of names in any script
+#[test]
+fn every_angle_bracket_opens_a_tag() {
+	for (source, pos, end) in [
+		("a < b", 3, 3),
+		("<>x", 1, 1),
+		("<1>", 1, 2),
+		("< Foo />", 1, 1),
+		("<\tdiv>", 1, 1),
+		("<_a />", 1, 3),
+		("<$x />", 1, 3),
+		("<$a.b />", 1, 5),
+		("<é />", 1, 2),
+		("<?php ?>", 1, 5),
+		("<p>1 <2</p>", 6, 8),
+		("{a}<{b}", 4, 7),
+		("<<", 1, 2),
+	] {
+		let answer = svelte(source, 0);
+		assert!(
+			answer.contains(&format!(
+				r#""code":"{}","args":[],"pos":{pos},"end":{end}}}"#,
+				Code::TagInvalidName.name()
+			)),
+			"{source}: {answer}"
+		);
+	}
+	for (source, name) in [("<É />", "É"), ("<Ωmega />", "Ωmega"), ("<é.b />", "é.b"), ("<É>x</É>", "É")] {
+		let answer = svelte(source, 0);
+		assert!(answer.contains(&format!(r#""type":"Component","start":0,"#)) && answer.contains(&format!(r#""name":"{name}""#)), "{source}: {answer}");
+	}
 }
 
 // ── speed

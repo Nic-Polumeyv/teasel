@@ -293,7 +293,7 @@ impl<'a> Walker<'a> {
 		while self.at < len {
 			let before = self.at;
 			let byte = self.src.as_bytes()[self.at as usize];
-			let result = if byte == b'<' && self.tag_start(self.at as usize) {
+			let result = if byte == b'<' {
 				self.element()
 			} else if byte == b'{' {
 				self.construct()
@@ -328,20 +328,10 @@ impl<'a> Walker<'a> {
 		Ok(self.ast().add(NodeKind::Root { css, scripts, fragment }, 0, full))
 	}
 
-	/// Text in content, up to the tag or the `{` that ends it.
+	/// Text in content, up to the `<` or the `{` that ends it.
 	fn text(&mut self) {
 		let start = self.at;
-		let bytes = self.src.as_bytes();
-		// the first character is text whatever it is
-		let mut i = self.at as usize + self.char().map_or(1, char::len_utf8);
-		loop {
-			i = find(bytes, i, *b"<{", false);
-			if i >= bytes.len() || bytes[i] == b'{' || self.tag_start(i) {
-				break;
-			}
-			i += 1;
-		}
-		self.at = i as u32;
+		self.at = find(self.src.as_bytes(), self.at as usize, *b"<{", false) as u32;
 		let node = self.text_chunk(start, self.at, false);
 		self.append(node);
 	}
