@@ -183,7 +183,8 @@ fn unfinished_input() {
 }
 
 /// A script, a style sheet and raw text end at the first closing tag, wherever the scan's eight
-/// bytes fall: a root script at `</script`, whitespace and `>`, as Svelte reads it.
+/// bytes fall: a root script or style at `</script` or `</style`, whitespace and `>`, as Svelte
+/// reads it.
 #[test]
 fn raw_text_ends_at_its_closing_tag() {
 	let parse = |source: &str| svelte(source, 0);
@@ -223,14 +224,14 @@ fn raw_text_ends_at_its_closing_tag() {
 			let answer = parse(&format!("<script>{pad}{body}"));
 			assert!(answer.contains(&unclosed), "{pad}{body}: {answer}");
 		}
-		for closer in ["</style>", "</style \t\n>", "</STYLE>", "</style x>"] {
+		for closer in ["</style>", "</style \t\n>"] {
 			let answer = parse(&format!("<style>{pad}a{{}}{closer}"));
 			assert!(
 				answer.contains(&format!(r#""styles":"{pad}a{{}}","#)),
 				"{pad}{closer}: {answer}"
 			);
 		}
-		for closer in ["", "</style", "</style x", "</styles>"] {
+		for closer in ["", "</style", "</style x", "</styles>", "</STYLE>", "</style x>", "</style/>"] {
 			let answer = parse(&format!("<style>{pad}a{{}}{closer}"));
 			assert!(answer.contains("\"node\":null"), "{pad}{closer}: {answer}");
 		}
@@ -961,6 +962,23 @@ fn every_angle_bracket_opens_a_tag() {
 	for (source, name) in [("<É />", "É"), ("<Ωmega />", "Ωmega"), ("<é.b />", "é.b"), ("<É>x</É>", "É")] {
 		let answer = svelte(source, 0);
 		assert!(answer.contains(&format!(r#""type":"Component","start":0,"#)) && answer.contains(&format!(r#""name":"{name}""#)), "{source}: {answer}");
+	}
+}
+
+// a root style that `</style` does not close with `>` leaves it to the markup, which reads a
+// closing tag that closes nothing, as Svelte 5.47 did
+#[test]
+fn a_root_style_closes_at_its_closing_tag() {
+	for (source, code, args, pos) in [
+		("<style>a{}</style x>", Code::ExpectedToken, r#"">""#, 18),
+		("<style>a{}</style/>", Code::ExpectedToken, r#"">""#, 17),
+		("<style>a{}</styles>", Code::ElementInvalidClosingTag, r#""styles""#, 10),
+	] {
+		let answer = svelte(source, 0);
+		assert!(
+			answer.contains(&format!(r#""code":"{}","args":[{args}],"pos":{pos},"#, code.name())),
+			"{source}: {answer}"
+		);
 	}
 }
 

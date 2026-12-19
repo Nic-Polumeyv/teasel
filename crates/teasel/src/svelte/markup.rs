@@ -91,9 +91,9 @@ pub(crate) fn closing_tag(rest: &str, name: &str) -> Option<usize> {
 	tail.find('>').map(|i| head + i + 1)
 }
 
-/// The length of a root script's closer at the start of `rest`, as Svelte reads it: `</script`
-/// in lowercase, whitespace, `>`.
-fn script_closer(rest: &str, name: &str) -> Option<usize> {
+/// The length of a root script's or style's closer at the start of `rest`, as Svelte reads it:
+/// `</name` in lowercase, whitespace, `>`.
+pub(super) fn root_closer(rest: &str, name: &str) -> Option<usize> {
 	let after = rest.strip_prefix("</")?.strip_prefix(name)?;
 	let spaces = after.len() - after.trim_start_matches(is_space).len();
 	after[spaces..].starts_with('>').then_some(2 + name.len() + spaces + 1)
@@ -671,7 +671,7 @@ impl<'a> Walker<'a> {
 		}
 		if style {
 			self.expect(">")?;
-			let node = self.style_sheet(start, name, attributes)?;
+			let node = self.style_sheet(start, attributes)?;
 			let Some(Frame::Root { css, .. }) = self.frames.first_mut() else {
 				unreachable!()
 			};
@@ -736,7 +736,7 @@ impl<'a> Walker<'a> {
 	fn script(&mut self, start: u32, name: &str, attributes: Vec<NodeId>) -> Result<()> {
 		self.expect(">")?;
 		let content_start = self.at;
-		let (close, end) = self.closing(name, script_closer);
+		let (close, end) = self.closing(name, root_closer);
 		if close == self.len() {
 			let len = self.len();
 			if content_start == len {

@@ -2,7 +2,7 @@
 //! full, values as text with their comments listed.
 
 use super::Walker;
-use super::markup::closing_tag;
+use super::markup::root_closer;
 use crate::ast::{List, NodeId, NodeKind, SelectorType};
 use crate::error::Code;
 use crate::parser::scan::is_space;
@@ -114,17 +114,16 @@ fn combinator(rest: &str) -> Option<&'static str> {
 
 impl Walker<'_> {
 	/// A style element's sheet, from the content at the cursor through the closing tag.
-	pub(super) fn style_sheet(&mut self, start: u32, name: &str, attributes: Vec<NodeId>) -> Result<NodeId> {
+	pub(super) fn style_sheet(&mut self, start: u32, attributes: Vec<NodeId>) -> Result<NodeId> {
 		let content_start = self.at;
-		let (children, comments, read) = self.sheet(Some(name));
+		let (children, comments, read) = self.sheet(true);
 		read?;
 		let content_end = self.at;
-		match closing_tag(self.rest(), name) {
+		match root_closer(self.rest(), "style") {
 			Some(len) => self.at += len as u32,
-			None => {
-				self.expect(&format!("</{name}"))?;
-				self.expect(">")?;
-			}
+			// what follows is read as a closing tag of its own, which closes nothing, as Svelte reads it
+			None if self.matches("</style") => {}
+			None => self.expect("</style")?,
 		}
 		let end = self.at;
 		let attributes = self.list(&attributes);
@@ -145,19 +144,19 @@ impl Walker<'_> {
 
 	/// The whole source as a stylesheet.
 	pub(super) fn stylesheet(&mut self) -> Result<NodeId> {
-		let (children, comments, read) = self.sheet(None);
+		let (children, comments, read) = self.sheet(false);
 		read?;
 		let end = self.len();
 		Ok(self.ast().add(NodeKind::StyleSheet { children, comments }, 0, end))
 	}
 
-	/// The rules up to the closing tag of `name` or the end, and the comments among them, as lists,
-	/// with the error that ended the read early.
-	fn sheet(&mut self, name: Option<&str>) -> (List, List, Result<()>) {
+	/// The rules up to the end, or in a style element up to `</style`, and the comments among them,
+	/// as lists, with the error that ended the read early.
+	fn sheet(&mut self, element: bool) -> (List, List, Result<()>) {
 		self.nesting = 0;
 		let mut comments = Vec::new();
 		let mut children = Vec::new();
-		let read = self.rules(name, &mut children, &mut comments);
+		let read = self.rules(element, &mut children, &mut comments);
 		let comments: Vec<NodeId> = comments
 			.into_iter()
 			.map(|comment| {
@@ -171,10 +170,10 @@ impl Walker<'_> {
 		(self.list(&children), self.list(&comments), read)
 	}
 
-	fn rules(&mut self, name: Option<&str>, children: &mut Vec<NodeId>, comments: &mut Vec<CssComment>) -> Result<()> {
+	fn rules(&mut self, element: bool, children: &mut Vec<NodeId>, comments: &mut Vec<CssComment>) -> Result<()> {
 		loop {
 			self.css_space(comments, true, true)?;
-			if self.at >= self.len() || name.is_some_and(|name| closing_tag(self.rest(), name).is_some()) {
+			if self.at >= self.len() || element && self.matches("</style") {
 				return Ok(());
 			}
 			children.push(if self.matches("@") {
