@@ -641,13 +641,14 @@ impl<'a> Walker<'a> {
 	}
 
 	/// Under recovery, a head whose expression took the word after it for a property, `{#each a. as
-	/// b}`: Svelte reads the pattern after the word, an empty identifier standing for the expression.
-	fn read_as_property(&mut self, expression: NodeId, word: &str) -> Result<Option<(NodeId, NodeId)>> {
+	/// b}`: Svelte reads the pattern after the word, up to `stop`, an empty identifier standing for
+	/// the expression.
+	fn read_as_property(&mut self, expression: NodeId, word: &str, stop: &'static str) -> Result<Option<(NodeId, NodeId)>> {
 		if !self.recovering() || self.matches("}") || !self.src[..self.at as usize].ends_with(word) {
 			return Ok(None);
 		}
 		let (start, end) = (self.tree().node(expression).start, self.at - word.len() as u32);
-		let pattern = self.pattern("}")?;
+		let pattern = self.pattern(stop)?;
 		Ok(Some((self.placeholder(start, end), pattern)))
 	}
 
@@ -778,7 +779,10 @@ impl<'a> Walker<'a> {
 				};
 				open.set(EXPRESSION, Slot::Node(expression));
 				self.space();
-				if self.matches("as") {
+				if let Some((expression, context)) = self.read_as_property(expression, " as ", ", ( }")? {
+					open.slots[EXPRESSION] = Some(Slot::Node(expression));
+					open.set(CONTEXT, Slot::Node(context));
+				} else if self.matches("as") {
 					self.at += 2;
 					let word = self.at;
 					self.space();
@@ -808,10 +812,6 @@ impl<'a> Walker<'a> {
 					self.at += 1;
 				}
 				self.space();
-				if let Some((expression, context)) = self.read_as_property(expression, " as ")? {
-					open.slots[EXPRESSION] = Some(Slot::Node(expression));
-					open.set(CONTEXT, Slot::Node(context));
-				}
 				self.expect("}")?;
 				BODY
 			}
@@ -841,7 +841,7 @@ impl<'a> Walker<'a> {
 				self.space();
 				if slot == NONE {
 					for (word, slot, body) in [(" then ", VALUE, THEN), (" catch ", ERROR, CATCH)] {
-						if let Some((expression, pattern)) = self.read_as_property(expression, word)? {
+						if let Some((expression, pattern)) = self.read_as_property(expression, word, "}")? {
 							open.slots[EXPRESSION] = Some(Slot::Node(expression));
 							open.set(slot, Slot::Node(pattern));
 							first = body;

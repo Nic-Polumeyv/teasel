@@ -764,6 +764,20 @@ fn a_word_read_as_a_property_still_heads_its_block() {
 	}
 }
 
+// and an each head goes on after that pattern as any does, to its index and key
+#[test]
+fn a_recovered_each_head_keeps_its_index_and_key() {
+	let answer = svelte("{#each a. as item, i (item.id)}{/each}", Options::ERROR_RECOVERY);
+	for part in [
+		r#""context":{"type":"Identifier","start":13,"end":17,"#,
+		r#""index":{"type":"Identifier","start":19,"end":20,"#,
+		r#""key":{"type":"MemberExpression","start":22,"end":29,"#,
+		r#""body":{"type":"Fragment","scope":3,"nodes":[]}"#,
+	] {
+		assert!(answer.contains(part), "{part}: {answer}");
+	}
+}
+
 // a `{@const}`'s declarator ends where its value does, and the comments after the value trail it
 #[test]
 fn a_const_declarator_ends_with_its_value() {
