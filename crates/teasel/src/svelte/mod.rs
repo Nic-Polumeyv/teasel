@@ -110,6 +110,9 @@ struct Walker<'a> {
 	nodes: Pool<NodeId>,
 	/// The kinds and names the attributes of the element being read must not repeat.
 	seen: Vec<(Once, StrId)>,
+	/// Under recovery, where a `}`, `>` or `<` was last looked for among the attributes and where
+	/// the first stood: from anywhere between, it is the same one.
+	ahead: (u32, u32),
 }
 
 impl<'a> Walker<'a> {
@@ -133,6 +136,7 @@ impl<'a> Walker<'a> {
 			autoclosed: None,
 			nodes: Pool::default(),
 			seen: Vec::new(),
+			ahead: (u32::MAX, 0),
 		}
 	}
 

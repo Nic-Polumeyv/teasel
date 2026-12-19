@@ -1201,18 +1201,21 @@ impl<'a> Walker<'a> {
 	/// follows before the tag ends, as a printer cannot place one; says whether it stepped.
 	#[cold]
 	fn skip_unclosed(&mut self) -> bool {
-		let rest = self.rest();
-		let stop = rest.find(['}', '>', '<']).unwrap_or(rest.len());
-		if rest.as_bytes().get(stop) == Some(&b'}') {
-			return false;
-		}
 		let from = self.at;
 		while self.byte() == Some(b'{') {
 			let after = self.trivia(self.at as usize + 1);
-			match self.src[after..].chars().next() {
-				Some(c) if is_id_start(c) || matches!(c, '#' | ':' | '/' | '@' | '.') => break,
-				_ => self.at = after as u32,
+			if self.src[after..].chars().next().is_some_and(|c| is_id_start(c) || matches!(c, '#' | ':' | '/' | '@' | '.')) {
+				break;
 			}
+			let (looked, stop) = self.ahead;
+			if !(looked..=stop).contains(&self.at) {
+				let rest = self.rest();
+				self.ahead = (self.at, self.at + rest.find(['}', '>', '<']).unwrap_or(rest.len()) as u32);
+			}
+			if self.src.as_bytes().get(self.ahead.1 as usize) == Some(&b'}') {
+				break;
+			}
+			self.at = after as u32;
 		}
 		self.at != from
 	}

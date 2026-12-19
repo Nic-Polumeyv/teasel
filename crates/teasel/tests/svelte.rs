@@ -929,6 +929,13 @@ fn a_half_typed_attribute_keeps_its_element() {
 	}
 	let many = format!("<div {}", "{ ".repeat(100_000));
 	assert!(svelte(&many, Options::ERROR_RECOVERY).contains(r#""attributes":[],"#));
+	// each `{` looking to the end of the source for its `}` took 0.3 s at 20,000
+	for each in ["{a ", "{1 "] {
+		let many = format!("<div {}", each.repeat(100_000));
+		let started = std::time::Instant::now();
+		svelte(&many, Options::ERROR_RECOVERY);
+		assert!(started.elapsed().as_secs_f64() < 1.0, "{each}: {:?}", started.elapsed());
+	}
 }
 
 // every `<` in the markup opens a tag, which needs a name Svelte takes: an element's, or a
