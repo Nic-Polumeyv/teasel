@@ -1302,25 +1302,10 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		self.ast.add(NodeKind::Super, start, t.end)
 	}
 
-	/// A word that may be one the grammar reads its own way: by its first letter.
+	/// A word the grammar reads its own way somewhere, or one written with an escape.
 	#[inline(always)]
 	pub(super) fn special(&self, t: Token) -> bool {
-		// yield, await, arguments, enum, the strict-mode reserved words, a keyword spelled with an escape
-		// the words with facts, by first letter: the lengths they have
-		const LENGTHS: [u16; 26] = {
-			let mut l = [0u16; 26];
-			l[0] = 1 << 5 | 1 << 9; // await, arguments
-			l[(b'e' - b'a') as usize] = 1 << 4; // eval, enum
-			l[(b'i' - b'a') as usize] = 1 << 9 | 1 << 10; // interface, implements
-			l[(b'l' - b'a') as usize] = 1 << 3; // let
-			l[(b'p' - b'a') as usize] = 1 << 6 | 1 << 7 | 1 << 9; // public, package private, protected
-			l[(b's' - b'a') as usize] = 1 << 6; // static
-			l[(b'y' - b'a') as usize] = 1 << 5; // yield
-			l
-		};
-		let first = self.src.as_bytes()[t.start as usize].wrapping_sub(b'a');
-		let len = t.end - t.start;
-		t.flags & ESCAPED != 0 || (first < 26 && len < 16 && LENGTHS[first as usize] >> len & 1 != 0)
+		t.flags & (ESCAPED | super::SPECIAL) != 0
 	}
 
 	/// A name where an identifier is needed: a keyword is read as one, and is an error after.

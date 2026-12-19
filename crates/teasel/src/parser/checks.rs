@@ -455,22 +455,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		self.scratch.checks.names[0].has(name, VAR | LEXICAL | TYPE | EXPORT_ONLY)
 	}
 
-	/// Whether the name written at `start` may be one of the words the checks know: by its
-	/// first byte.
-	pub(super) fn special_at(&self, start: u32) -> bool {
-		const STARTS: u32 = 1 << (b'a' - b'a')
-			| 1 << (b'e' - b'a')
-			| 1 << (b'i' - b'a')
-			| 1 << (b'l' - b'a')
-			| 1 << (b'p' - b'a')
-			| 1 << (b's' - b'a')
-			| 1 << (b'y' - b'a');
-		// a name of no width, standing for one under recovery, may stand where the text ends
-		let b = self.src.as_bytes().get(start as usize).copied().unwrap_or(0);
-		let first = b.wrapping_sub(b'a');
-		b == b'\\' || (first < 26 && STARTS >> first & 1 != 0)
-	}
-
 	pub(super) fn word_flags(&self, name: StrId) -> u8 {
 		word::flags(self.ast.strings.get(name))
 	}
@@ -659,15 +643,12 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		let start = node.start;
 		match node.kind {
 			NodeKind::Identifier { name } => {
-				// the words that matter here start with one of a few letters, or with an escape
-				if self.special_at(start) {
-					let flags = self.word_flags(name);
-					if self.is_reserved_word(flags)
-						|| (flags & (word::EVAL | word::ARGUMENTS) != 0 && !(TS && self.in_ambient()))
-					{
-						self.raise_name(start, Code::StrictBinding, name);
-						return;
-					}
+				let flags = self.word_flags(name);
+				if self.is_reserved_word(flags)
+					|| (flags & (word::EVAL | word::ARGUMENTS) != 0 && !(TS && self.in_ambient()))
+				{
+					self.raise_name(start, Code::StrictBinding, name);
+					return;
 				}
 				if is_bind {
 					if clashes {

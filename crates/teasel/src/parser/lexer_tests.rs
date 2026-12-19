@@ -555,6 +555,23 @@ fn every_keyword_reads_back() {
 	assert_eq!(super::keyword_spelled(b"breaks"), Ident);
 }
 
+#[test]
+fn a_name_with_facts_is_marked() {
+	let names = [
+		"let", "enum", "eval", "await", "yield", "public", "static", "package", "private", "arguments", "interface",
+		"protected", "implements",
+	];
+	for name in names {
+		assert_eq!(tokens(name)[0].flags & super::SPECIAL, super::SPECIAL, "{name}");
+		assert_ne!(super::word::flags(name), 0, "{name}");
+		assert_eq!(super::word::flags(name) & super::word::KEYWORD, 0, "{name}");
+	}
+	for word in ["le", "lets", "evil", "awaits", "if", "this", "x"] {
+		assert_eq!(tokens(word)[0].flags & super::SPECIAL, 0, "{word}");
+	}
+	assert_eq!(super::word::flags("evil"), 0);
+}
+
 /// A list in parentheses read as an arrow's parameters or as an expression, as its tokens say.
 #[test]
 fn a_list_is_read_as_its_tokens_decide() {
