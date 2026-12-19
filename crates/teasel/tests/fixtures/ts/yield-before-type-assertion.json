@@ -1,0 +1,450 @@
+{
+	"node": {
+		"type": "Program",
+		"start": 0,
+		"end": 152,
+		"scope": 0,
+		"body": [
+			{
+				"type": "FunctionDeclaration",
+				"start": 0,
+				"end": 151,
+				"scope": 1,
+				"defines": [
+					0,
+					1,
+					2
+				],
+				"declare": false,
+				"id": {
+					"type": "Identifier",
+					"start": 10,
+					"end": 11,
+					"declares": 0,
+					"decorators": [],
+					"optional": false,
+					"name": "g"
+				},
+				"expression": false,
+				"generator": true,
+				"async": false,
+				"params": [
+					{
+						"type": "Identifier",
+						"start": 12,
+						"end": 22,
+						"declares": 1,
+						"typeAnnotation": {
+							"type": "TSTypeAnnotation",
+							"start": 13,
+							"end": 22,
+							"typeAnnotation": {
+								"type": "TSUnknownKeyword",
+								"start": 15,
+								"end": 22
+							}
+						},
+						"decorators": [],
+						"optional": false,
+						"name": "x"
+					},
+					{
+						"type": "Identifier",
+						"start": 24,
+						"end": 30,
+						"declares": 2,
+						"typeAnnotation": {
+							"type": "TSTypeAnnotation",
+							"start": 25,
+							"end": 30,
+							"typeAnnotation": {
+								"type": "TSAnyKeyword",
+								"start": 27,
+								"end": 30
+							}
+						},
+						"decorators": [],
+						"optional": false,
+						"name": "d"
+					}
+				],
+				"body": {
+					"type": "BlockStatement",
+					"start": 32,
+					"end": 151,
+					"body": [
+						{
+							"type": "ExpressionStatement",
+							"start": 35,
+							"end": 51,
+							"expression": {
+								"type": "YieldExpression",
+								"start": 35,
+								"end": 50,
+								"delegate": false,
+								"argument": {
+									"type": "TSTypeAssertion",
+									"start": 41,
+									"end": 50,
+									"typeAnnotation": {
+										"type": "TSNumberKeyword",
+										"start": 42,
+										"end": 48
+									},
+									"expression": {
+										"type": "Identifier",
+										"start": 49,
+										"end": 50,
+										"reference": 0,
+										"decorators": [],
+										"optional": false,
+										"name": "x"
+									}
+								}
+							}
+						},
+						{
+							"type": "ExpressionStatement",
+							"start": 53,
+							"end": 75,
+							"expression": {
+								"type": "YieldExpression",
+								"start": 53,
+								"end": 74,
+								"delegate": false,
+								"argument": {
+									"type": "ArrowFunctionExpression",
+									"start": 59,
+									"end": 74,
+									"scope": 2,
+									"defines": [
+										3
+									],
+									"typeParameters": {
+										"type": "TSTypeParameterDeclaration",
+										"start": 59,
+										"end": 63,
+										"params": [
+											{
+												"type": "TSTypeParameter",
+												"start": 60,
+												"end": 61,
+												"in": false,
+												"out": false,
+												"const": false,
+												"name": "T"
+											}
+										]
+									},
+									"id": null,
+									"expression": true,
+									"generator": false,
+									"async": false,
+									"params": [
+										{
+											"type": "Identifier",
+											"start": 64,
+											"end": 68,
+											"declares": 3,
+											"typeAnnotation": {
+												"type": "TSTypeAnnotation",
+												"start": 65,
+												"end": 68,
+												"typeAnnotation": {
+													"type": "TSTypeReference",
+													"start": 67,
+													"end": 68,
+													"typeName": {
+														"type": "Identifier",
+														"start": 67,
+														"end": 68,
+														"decorators": [],
+														"optional": false,
+														"name": "T"
+													}
+												}
+											},
+											"decorators": [],
+											"optional": false,
+											"name": "a"
+										}
+									],
+									"body": {
+										"type": "Identifier",
+										"start": 73,
+										"end": 74,
+										"reference": 1,
+										"decorators": [],
+										"optional": false,
+										"name": "a"
+									}
+								}
+							}
+						},
+						{
+							"type": "VariableDeclaration",
+							"start": 77,
+							"end": 110,
+							"declare": false,
+							"declarations": [
+								{
+									"type": "VariableDeclarator",
+									"start": 83,
+									"end": 102,
+									"defines": [
+										4
+									],
+									"definite": false,
+									"id": {
+										"type": "Identifier",
+										"start": 83,
+										"end": 84,
+										"declares": 4,
+										"decorators": [],
+										"optional": false,
+										"name": "a"
+									},
+									"init": {
+										"type": "YieldExpression",
+										"start": 87,
+										"end": 102,
+										"delegate": false,
+										"argument": {
+											"type": "TSTypeAssertion",
+											"start": 93,
+											"end": 102,
+											"typeAnnotation": {
+												"type": "TSStringKeyword",
+												"start": 94,
+												"end": 100
+											},
+											"expression": {
+												"type": "Identifier",
+												"start": 101,
+												"end": 102,
+												"reference": 2,
+												"decorators": [],
+												"optional": false,
+												"name": "x"
+											}
+										}
+									}
+								},
+								{
+									"type": "VariableDeclarator",
+									"start": 104,
+									"end": 109,
+									"defines": [
+										5
+									],
+									"definite": false,
+									"id": {
+										"type": "Identifier",
+										"start": 104,
+										"end": 105,
+										"declares": 5,
+										"decorators": [],
+										"optional": false,
+										"name": "b"
+									},
+									"init": {
+										"type": "Literal",
+										"start": 108,
+										"end": 109,
+										"value": 1,
+										"raw": "1"
+									}
+								}
+							],
+							"kind": "const"
+						},
+						{
+							"type": "ExpressionStatement",
+							"start": 112,
+							"end": 130,
+							"expression": {
+								"type": "YieldExpression",
+								"start": 112,
+								"end": 129,
+								"delegate": false,
+								"argument": {
+									"type": "ClassExpression",
+									"start": 118,
+									"end": 129,
+									"scope": 3,
+									"implements": [],
+									"decorators": [
+										{
+											"type": "Decorator",
+											"start": 118,
+											"end": 120,
+											"expression": {
+												"type": "Identifier",
+												"start": 119,
+												"end": 120,
+												"reference": 3,
+												"decorators": [],
+												"optional": false,
+												"name": "d"
+											}
+										}
+									],
+									"declare": false,
+									"abstract": false,
+									"id": null,
+									"superClass": null,
+									"body": {
+										"type": "ClassBody",
+										"start": 127,
+										"end": 129,
+										"body": []
+									}
+								}
+							}
+						},
+						{
+							"type": "ExpressionStatement",
+							"start": 132,
+							"end": 137,
+							"expression": {
+								"type": "YieldExpression",
+								"start": 132,
+								"end": 137,
+								"delegate": false,
+								"argument": null
+							}
+						},
+						{
+							"type": "ExpressionStatement",
+							"start": 139,
+							"end": 149,
+							"expression": {
+								"type": "TSTypeAssertion",
+								"start": 139,
+								"end": 148,
+								"typeAnnotation": {
+									"type": "TSNumberKeyword",
+									"start": 140,
+									"end": 146
+								},
+								"expression": {
+									"type": "Identifier",
+									"start": 147,
+									"end": 148,
+									"reference": 4,
+									"decorators": [],
+									"optional": false,
+									"name": "x"
+								}
+							}
+						}
+					]
+				}
+			}
+		],
+		"sourceType": "module"
+	},
+	"comments": [],
+	"scopes": [
+		{
+			"kind": "module",
+			"parent": null,
+			"topLevelAwait": false
+		},
+		{
+			"kind": "function",
+			"parent": 0,
+			"topLevelAwait": false
+		},
+		{
+			"kind": "function",
+			"parent": 1,
+			"topLevelAwait": false
+		},
+		{
+			"kind": "class",
+			"parent": 1,
+			"topLevelAwait": false
+		}
+	],
+	"bindings": [
+		{
+			"name": "g",
+			"kind": "function",
+			"scope": 0,
+			"write": true
+		},
+		{
+			"name": "x",
+			"kind": "param",
+			"scope": 1,
+			"write": true
+		},
+		{
+			"name": "d",
+			"kind": "param",
+			"scope": 1,
+			"write": true
+		},
+		{
+			"name": "a",
+			"kind": "param",
+			"scope": 2,
+			"write": true
+		},
+		{
+			"name": "a",
+			"kind": "const",
+			"scope": 1,
+			"write": true
+		},
+		{
+			"name": "b",
+			"kind": "const",
+			"scope": 1,
+			"write": true
+		}
+	],
+	"references": [
+		{
+			"scope": 1,
+			"binding": 1,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 2,
+			"binding": 3,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 1,
+			"binding": 1,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 1,
+			"binding": 2,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 1,
+			"binding": 1,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		}
+	]
+}

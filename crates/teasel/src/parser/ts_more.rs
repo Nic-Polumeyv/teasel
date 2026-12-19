@@ -484,32 +484,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		))
 	}
 
-	/// The token at the cursor can start an expression.
-	fn starts_expression(&self) -> bool {
-		matches!(
-			self.tok.kind,
-			Kind::Ident
-				| Kind::PrivateName
-				| Kind::Number | Kind::BigInt
-				| Kind::String | Kind::RegExp
-				| Kind::ParenL | Kind::BracketL
-				| Kind::BraceL | Kind::Template
-				| Kind::TemplateHead
-				| Kind::Slash | Kind::SlashEq
-				| Kind::Bang | Kind::Tilde
-				| Kind::Plus | Kind::Minus
-				| Kind::PlusPlus
-				| Kind::MinusMinus
-				| Kind::This | Kind::Super
-				| Kind::Function
-				| Kind::Class | Kind::New
-				| Kind::Typeof | Kind::Void
-				| Kind::Delete | Kind::Import
-				| Kind::Null | Kind::True
-				| Kind::False
-		)
-	}
-
 	// ── statements and modules
 
 	/// First look at a statement; an answer replaces it entirely.
