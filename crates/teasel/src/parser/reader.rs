@@ -228,6 +228,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			tree_limit: 16 * src.len() + 256,
 			liberal_at: u32::MAX,
 			pattern_host: false,
+			reads_program: false,
 		}
 	}
 
@@ -279,6 +280,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		self.forced_stop = None;
 		self.liberal_at = u32::MAX;
 		self.pattern_host = false;
+		self.reads_program = false;
 		self.scratch.items.clear();
 		self.scratch.checks.clear();
 		if TS {
@@ -328,6 +330,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		let whole = self.src;
 		self.narrow(&whole[..end as usize]);
 		self.begin(start, "", self.options.has(Options::ERROR_RECOVERY));
+		self.reads_program = true;
 		let program = match self.program_from(start, script) {
 			Some(program) => Ok(program),
 			None => self.failure(),

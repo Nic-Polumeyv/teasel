@@ -995,6 +995,20 @@ fn a_stray_angle_bracket_leaves_the_next_tag() {
 	}
 }
 
+// `**` after a unary expression: a script's recovery reads on to what follows, a tag's stands in
+// for the whole of its expression, as Svelte's does
+#[test]
+fn exponent_after_a_unary_expression_recovers() {
+	let answer = svelte("<script>let a = 1, b = 2; x = -a ** b; c</script>", Options::ERROR_RECOVERY);
+	for name in [r#""start":36,"end":37,"#, r#""start":39,"end":40,"#] {
+		assert!(answer.contains(&format!(r#"{{"type":"Identifier",{name}"#)), "{name}: {answer}");
+	}
+	let answer = svelte("{-a**b}", Options::ERROR_RECOVERY);
+	assert!(answer.contains(r#""expression":{"type":"Identifier","start":1,"end":6,"#), "{answer}");
+	let answer = svelte("<script>let x = -a ** b;</script>", 0);
+	assert!(answer.contains(r#""pos":19,"#), "{answer}");
+}
+
 // a root style that `</style` does not close with `>` leaves it to the markup, which reads a
 // closing tag that closes nothing, as Svelte 5.47 did
 #[test]
