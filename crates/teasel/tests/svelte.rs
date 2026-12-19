@@ -901,6 +901,33 @@ fn markup_patterns_fail_as_sveltes() {
 	assert!(answer.contains(r#""args":["Unexpected token"],"pos":24,"#), "{answer}");
 }
 
+// under recovery an attribute whose value is still to be typed keeps its element, the value an
+// empty list and the attribute ending at its name, and a `{` among the attributes that nothing
+// closes is skipped
+#[test]
+fn a_half_typed_attribute_keeps_its_element() {
+	for (source, attribute) in [
+		("<div class=", r#"{"type":"Attribute","start":5,"end":10,"name":"class","value":[]}"#),
+		("<p><div class=</p>", r#"{"type":"Attribute","start":8,"end":13,"name":"class","value":[]}"#),
+		("<div class= >x</div>", r#"{"type":"Attribute","start":5,"end":10,"name":"class","value":[]}"#),
+		("<Comp prop=", r#"{"type":"Attribute","start":6,"end":10,"name":"prop","value":[]}"#),
+		("<div style:color=", r#"{"type":"StyleDirective","start":5,"end":16,"name":"color","value":[],"#),
+		("<div bind:value=", r#"{"type":"BindDirective","start":5,"end":15,"name":"value","expression":{"type":"Identifier","start":10,"end":15,"#),
+		("<div {", r#""attributes":[],"#),
+		("<div { >x</div>", r#""attributes":[],"#),
+		("<div {\n<p>x</p>", r#""attributes":[],"#),
+		("<div {}>x</div>", r#""attributes":[{"type":"Attribute","start":5,"end":7,"name":"","#),
+	] {
+		let answer = svelte(source, Options::ERROR_RECOVERY);
+		assert!(answer.contains(attribute), "{source}: {answer}");
+	}
+	for source in ["<div class=", "<div {", "<div {}>x</div>"] {
+		assert!(svelte(source, 0).contains(r#""error":{"#), "{source}");
+	}
+	let many = format!("<div {}", "{ ".repeat(100_000));
+	assert!(svelte(&many, Options::ERROR_RECOVERY).contains(r#""attributes":[],"#));
+}
+
 // ── speed
 
 // cargo test --release --test svelte component_phases -- --ignored --nocapture; TEASEL_SVELTE_BENCH=file adds a component of its own

@@ -231,7 +231,7 @@ impl<'a> Walker<'a> {
 	}
 
 	/// Whitespace and comments from `i` on: what may stand between a marker's parts.
-	fn trivia(&self, mut i: usize) -> usize {
+	pub(super) fn trivia(&self, mut i: usize) -> usize {
 		let len = self.src.len();
 		loop {
 			let rest = &self.src[i..];

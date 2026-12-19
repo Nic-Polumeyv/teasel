@@ -968,7 +968,7 @@ impl<'a> Walker<'a> {
 			} else {
 				Held::Flag
 			};
-			if has_value {
+			if has_value && !self.untyped(value) {
 				end = self.at;
 			}
 			let name_id = self.intern(name);
@@ -980,7 +980,7 @@ impl<'a> Walker<'a> {
 		} else {
 			Held::Flag
 		};
-		if has_value {
+		if has_value && !self.untyped(value) {
 			end = self.at;
 		}
 		if arg.is_empty() {
@@ -1048,6 +1048,12 @@ impl<'a> Walker<'a> {
 		Ok(Some((node, key)))
 	}
 
+	/// Under recovery, whether an attribute's value is still to be typed: such an attribute ends at
+	/// its name, a printer reading a directive as its shorthand.
+	fn untyped(&self, value: Held) -> bool {
+		self.recovering() && matches!(value, Held::Chunks(list) if self.tree().list(list).is_empty())
+	}
+
 	/// An attribute value: text with expressions, or one expression on its own; a slash right
 	/// before `>` is the value, `<a href=/>`.
 	fn plain_value(&mut self, pattern: bool) -> Result<Held> {
@@ -1076,12 +1082,13 @@ impl<'a> Walker<'a> {
 		let chunks = self.sequence(done, "in attribute value", pattern)?;
 		if chunks.is_empty() && quote.is_none() {
 			let at = self.at;
-			return self.fail(at, at, Code::ExpectedAttributeValue, &[]);
+			// under recovery a value still to be typed is an empty list, which a printer reads as `""`
+			self.report_at(at, at, Code::ExpectedAttributeValue, &[])?;
 		}
 		if quote.is_some() && self.char() == quote {
 			self.at += 1;
 		}
-		let value = if quote.is_some() || chunks.len() > 1 || self.text_data(chunks[0]).is_some() {
+		let value = if quote.is_some() || chunks.len() != 1 || self.text_data(chunks[0]).is_some() {
 			Held::Chunks(self.list(&chunks))
 		} else {
 			Held::Tag(chunks[0])
@@ -1183,9 +1190,32 @@ impl<'a> Walker<'a> {
 		}
 	}
 
+	/// Under recovery, steps over each `{` among the attributes that no name, block, tag or `}`
+	/// follows before the tag ends, as a printer cannot place one; says whether it stepped.
+	#[cold]
+	fn skip_unclosed(&mut self) -> bool {
+		let rest = self.rest();
+		let stop = rest.find(['}', '>', '<']).unwrap_or(rest.len());
+		if rest.as_bytes().get(stop) == Some(&b'}') {
+			return false;
+		}
+		let from = self.at;
+		while self.byte() == Some(b'{') {
+			let after = self.trivia(self.at as usize + 1);
+			match self.src[after..].chars().next() {
+				Some(c) if is_id_start(c) || matches!(c, '#' | ':' | '/' | '@' | '.') => break,
+				_ => self.at = after as u32,
+			}
+		}
+		self.at != from
+	}
+
 	/// What a `{` among the attributes starts: a tag that stands there, the shorthand `{name}`,
 	/// or under recovery the end of the attributes.
 	fn among_attributes(&mut self, start: u32) -> Result<Option<Attribute>> {
+		if self.recovering() && self.skip_unclosed() {
+			return self.attribute();
+		}
 		let mut marks = Vec::new();
 		let (whole, reached) = self.scan(start, &mut marks);
 		let shorthand_end = start + 1;
