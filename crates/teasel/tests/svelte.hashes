@@ -10,7 +10,7 @@ compiler-errors/samples/catch-before-closing/main.svelte cf35b087971feea6
 compiler-errors/samples/catch-without-await/main.svelte c7d811c2378aa9fc
 compiler-errors/samples/class-state-field-static/main.svelte d3dc8131fc7717e8
 compiler-errors/samples/comment-unclosed/main.svelte 2c39f0b771168301
-compiler-errors/samples/component-invalid-name/main.svelte 8b307908f967aa03
+compiler-errors/samples/component-invalid-name/main.svelte 5f080e96677f0bad
 compiler-errors/samples/component-slot-duplicate-error/main.svelte 6936e6b69529225d
 compiler-errors/samples/component-slot-duplicate-error-2/main.svelte 8439e445e8baca7a
 compiler-errors/samples/component-slot-duplicate-error-3/main.svelte 67157051ea508f9e
@@ -45,7 +45,7 @@ compiler-errors/samples/dollar-binding-import/main.svelte d9e68e6287ed4e25
 compiler-errors/samples/dynamic-element-binding-invalid/main.svelte a52401b320b70411
 compiler-errors/samples/each-block-duplicate-else/main.svelte b78fe9b000f068d3
 compiler-errors/samples/each-key-without-as/main.svelte b25ac7ecb97351a6
-compiler-errors/samples/element-invalid-name/main.svelte d77aa2fd203f16e6
+compiler-errors/samples/element-invalid-name/main.svelte 2c2ca2d016c026ab
 compiler-errors/samples/else-before-closing/main.svelte 2d88a7f0eea2558a
 compiler-errors/samples/else-before-closing-2/main.svelte 318b02754da50ebd
 compiler-errors/samples/else-before-closing-3/main.svelte 55422a82c859f4e2

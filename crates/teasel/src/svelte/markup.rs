@@ -542,7 +542,11 @@ impl<'a> Walker<'a> {
 			None if component_name(name) => rule(ElementType::Component),
 			None if valid_name(name) => rule(ElementType::RegularElement),
 			None if typing => rule(ElementType::Component),
-			None => return self.fail(name_span.0, name_span.1, Code::TagInvalidName, &[]),
+			None => {
+				// under recovery the read goes on after the `<`, which a tag that follows may close on
+				self.at = start;
+				return self.fail(name_span.0, name_span.1, Code::TagInvalidName, &[]);
+			}
 		};
 		if rule.root {
 			if self.once.contains(&rule.ty) {

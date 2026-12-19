@@ -965,6 +965,29 @@ fn every_angle_bracket_opens_a_tag() {
 	}
 }
 
+// under recovery a `<` no name follows is passed over, and a tag right behind it is read
+#[test]
+fn a_stray_angle_bracket_leaves_the_next_tag() {
+	for (source, element, sibling) in [
+		("<div><</div><p>x</p>", (0, 12), Some((12, 20))),
+		("<div>a<</div><p>x</p>", (0, 13), Some((13, 21))),
+		("<div><1</div><p>x</p>", (0, 13), Some((13, 21))),
+	] {
+		let answer = svelte(source, Options::ERROR_RECOVERY);
+		let (start, end) = element;
+		assert!(
+			answer.contains(&format!(r#""nodes":[{{"type":"RegularElement","start":{start},"end":{end},"name":"div""#)),
+			"{source}: {answer}"
+		);
+		if let Some((start, end)) = sibling {
+			assert!(
+				answer.contains(&format!(r#"]}}}},{{"type":"RegularElement","start":{start},"end":{end},"name":"p""#)),
+				"{source}: {answer}"
+			);
+		}
+	}
+}
+
 // a root style that `</style` does not close with `>` leaves it to the markup, which reads a
 // closing tag that closes nothing, as Svelte 5.47 did
 #[test]
