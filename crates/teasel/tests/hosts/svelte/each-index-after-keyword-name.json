@@ -1,0 +1,1337 @@
+{
+	"node": {
+		"type": "Root",
+		"start": 0,
+		"end": 279,
+		"scope": 0,
+		"css": null,
+		"js": [],
+		"options": null,
+		"comments": [],
+		"fragment": {
+			"type": "Fragment",
+			"scope": 2,
+			"nodes": [
+				{
+					"type": "EachBlock",
+					"start": 0,
+					"end": 30,
+					"expression": {
+						"type": "MemberExpression",
+						"start": 7,
+						"end": 16,
+						"root": 0,
+						"object": {
+							"type": "Identifier",
+							"start": 7,
+							"end": 8,
+							"reference": 0,
+							"name": "x"
+						},
+						"property": {
+							"type": "Identifier",
+							"start": 9,
+							"end": 16,
+							"name": "default"
+						},
+						"computed": false,
+						"optional": false
+					},
+					"context": null,
+					"index": {
+						"type": "Identifier",
+						"start": 18,
+						"end": 19,
+						"declares": 0,
+						"root": 1,
+						"name": "i"
+					},
+					"body": {
+						"type": "Fragment",
+						"scope": 3,
+						"nodes": [
+							{
+								"type": "ExpressionTag",
+								"start": 20,
+								"end": 23,
+								"expression": {
+									"type": "Identifier",
+									"start": 21,
+									"end": 22,
+									"reference": 1,
+									"root": 2,
+									"name": "i"
+								}
+							}
+						]
+					}
+				},
+				{
+					"type": "Text",
+					"start": 30,
+					"end": 31,
+					"raw": "\n",
+					"data": "\n"
+				},
+				{
+					"type": "EachBlock",
+					"start": 31,
+					"end": 60,
+					"expression": {
+						"type": "ChainExpression",
+						"start": 38,
+						"end": 46,
+						"root": 3,
+						"expression": {
+							"type": "MemberExpression",
+							"start": 38,
+							"end": 46,
+							"object": {
+								"type": "Identifier",
+								"start": 38,
+								"end": 39,
+								"reference": 2,
+								"name": "x"
+							},
+							"property": {
+								"type": "Identifier",
+								"start": 41,
+								"end": 46,
+								"name": "class"
+							},
+							"computed": false,
+							"optional": true
+						}
+					},
+					"context": null,
+					"index": {
+						"type": "Identifier",
+						"start": 48,
+						"end": 49,
+						"declares": 1,
+						"root": 4,
+						"name": "i"
+					},
+					"body": {
+						"type": "Fragment",
+						"scope": 4,
+						"nodes": [
+							{
+								"type": "ExpressionTag",
+								"start": 50,
+								"end": 53,
+								"expression": {
+									"type": "Identifier",
+									"start": 51,
+									"end": 52,
+									"reference": 3,
+									"root": 5,
+									"name": "i"
+								}
+							}
+						]
+					}
+				},
+				{
+					"type": "Text",
+					"start": 60,
+					"end": 61,
+					"raw": "\n",
+					"data": "\n"
+				},
+				{
+					"type": "EachBlock",
+					"start": 61,
+					"end": 91,
+					"expression": {
+						"type": "MemberExpression",
+						"start": 68,
+						"end": 77,
+						"root": 6,
+						"object": {
+							"type": "Identifier",
+							"start": 68,
+							"end": 69,
+							"reference": 4,
+							"name": "x"
+						},
+						"property": {
+							"type": "Identifier",
+							"start": 70,
+							"end": 77,
+							"name": "if"
+						},
+						"computed": false,
+						"optional": false
+					},
+					"context": null,
+					"index": {
+						"type": "Identifier",
+						"start": 79,
+						"end": 80,
+						"declares": 2,
+						"root": 7,
+						"name": "i"
+					},
+					"body": {
+						"type": "Fragment",
+						"scope": 5,
+						"nodes": [
+							{
+								"type": "ExpressionTag",
+								"start": 81,
+								"end": 84,
+								"expression": {
+									"type": "Identifier",
+									"start": 82,
+									"end": 83,
+									"reference": 5,
+									"root": 8,
+									"name": "i"
+								}
+							}
+						]
+					}
+				},
+				{
+					"type": "Text",
+					"start": 91,
+					"end": 92,
+					"raw": "\n",
+					"data": "\n"
+				},
+				{
+					"type": "EachBlock",
+					"start": 92,
+					"end": 117,
+					"expression": {
+						"type": "TemplateLiteral",
+						"start": 99,
+						"end": 103,
+						"root": 9,
+						"expressions": [],
+						"quasis": [
+							{
+								"type": "TemplateElement",
+								"start": 100,
+								"end": 102,
+								"value": {
+									"raw": "ab",
+									"cooked": "ab"
+								},
+								"tail": true
+							}
+						]
+					},
+					"context": null,
+					"index": {
+						"type": "Identifier",
+						"start": 105,
+						"end": 106,
+						"declares": 3,
+						"root": 10,
+						"name": "i"
+					},
+					"body": {
+						"type": "Fragment",
+						"scope": 6,
+						"nodes": [
+							{
+								"type": "ExpressionTag",
+								"start": 107,
+								"end": 110,
+								"expression": {
+									"type": "Identifier",
+									"start": 108,
+									"end": 109,
+									"reference": 6,
+									"root": 11,
+									"name": "i"
+								}
+							}
+						]
+					}
+				},
+				{
+					"type": "Text",
+					"start": 117,
+					"end": 118,
+					"raw": "\n",
+					"data": "\n"
+				},
+				{
+					"type": "EachBlock",
+					"start": 118,
+					"end": 146,
+					"expression": {
+						"type": "TemplateLiteral",
+						"start": 125,
+						"end": 132,
+						"root": 12,
+						"expressions": [
+							{
+								"type": "Identifier",
+								"start": 129,
+								"end": 130,
+								"reference": 7,
+								"name": "b"
+							}
+						],
+						"quasis": [
+							{
+								"type": "TemplateElement",
+								"start": 126,
+								"end": 127,
+								"value": {
+									"raw": "a",
+									"cooked": "a"
+								},
+								"tail": false
+							},
+							{
+								"type": "TemplateElement",
+								"start": 131,
+								"end": 131,
+								"value": {
+									"raw": "",
+									"cooked": ""
+								},
+								"tail": true
+							}
+						]
+					},
+					"context": null,
+					"index": {
+						"type": "Identifier",
+						"start": 134,
+						"end": 135,
+						"declares": 4,
+						"root": 13,
+						"name": "i"
+					},
+					"body": {
+						"type": "Fragment",
+						"scope": 7,
+						"nodes": [
+							{
+								"type": "ExpressionTag",
+								"start": 136,
+								"end": 139,
+								"expression": {
+									"type": "Identifier",
+									"start": 137,
+									"end": 138,
+									"reference": 8,
+									"root": 14,
+									"name": "i"
+								}
+							}
+						]
+					}
+				},
+				{
+					"type": "Text",
+					"start": 146,
+					"end": 147,
+					"raw": "\n",
+					"data": "\n"
+				},
+				{
+					"type": "EachBlock",
+					"start": 147,
+					"end": 175,
+					"expression": {
+						"type": "TaggedTemplateExpression",
+						"start": 154,
+						"end": 161,
+						"root": 15,
+						"tag": {
+							"type": "Identifier",
+							"start": 154,
+							"end": 157,
+							"reference": 9,
+							"name": "tag"
+						},
+						"quasi": {
+							"type": "TemplateLiteral",
+							"start": 157,
+							"end": 161,
+							"expressions": [],
+							"quasis": [
+								{
+									"type": "TemplateElement",
+									"start": 158,
+									"end": 160,
+									"value": {
+										"raw": "ab",
+										"cooked": "ab"
+									},
+									"tail": true
+								}
+							]
+						}
+					},
+					"context": null,
+					"index": {
+						"type": "Identifier",
+						"start": 163,
+						"end": 164,
+						"declares": 5,
+						"root": 16,
+						"name": "i"
+					},
+					"body": {
+						"type": "Fragment",
+						"scope": 8,
+						"nodes": [
+							{
+								"type": "ExpressionTag",
+								"start": 165,
+								"end": 168,
+								"expression": {
+									"type": "Identifier",
+									"start": 166,
+									"end": 167,
+									"reference": 10,
+									"root": 17,
+									"name": "i"
+								}
+							}
+						]
+					}
+				},
+				{
+					"type": "Text",
+					"start": 175,
+					"end": 176,
+					"raw": "\n",
+					"data": "\n"
+				},
+				{
+					"type": "EachBlock",
+					"start": 176,
+					"end": 214,
+					"expression": {
+						"type": "MemberExpression",
+						"start": 183,
+						"end": 192,
+						"root": 18,
+						"object": {
+							"type": "Identifier",
+							"start": 183,
+							"end": 184,
+							"reference": 11,
+							"name": "x"
+						},
+						"property": {
+							"type": "Identifier",
+							"start": 185,
+							"end": 192,
+							"name": "default"
+						},
+						"computed": false,
+						"optional": false
+					},
+					"context": {
+						"type": "Identifier",
+						"start": 196,
+						"end": 197,
+						"declares": 6,
+						"root": 19,
+						"name": "y"
+					},
+					"index": {
+						"type": "Identifier",
+						"start": 199,
+						"end": 200,
+						"declares": 7,
+						"root": 20,
+						"name": "i"
+					},
+					"body": {
+						"type": "Fragment",
+						"scope": 9,
+						"nodes": [
+							{
+								"type": "ExpressionTag",
+								"start": 201,
+								"end": 204,
+								"expression": {
+									"type": "Identifier",
+									"start": 202,
+									"end": 203,
+									"reference": 12,
+									"root": 21,
+									"name": "y"
+								}
+							},
+							{
+								"type": "ExpressionTag",
+								"start": 204,
+								"end": 207,
+								"expression": {
+									"type": "Identifier",
+									"start": 205,
+									"end": 206,
+									"reference": 13,
+									"root": 22,
+									"name": "i"
+								}
+							}
+						]
+					}
+				},
+				{
+					"type": "Text",
+					"start": 214,
+					"end": 215,
+					"raw": "\n",
+					"data": "\n"
+				},
+				{
+					"type": "EachBlock",
+					"start": 215,
+					"end": 242,
+					"expression": {
+						"type": "MemberExpression",
+						"start": 222,
+						"end": 226,
+						"root": 23,
+						"object": {
+							"type": "Identifier",
+							"start": 222,
+							"end": 223,
+							"reference": 14,
+							"name": "x"
+						},
+						"property": {
+							"type": "Identifier",
+							"start": 224,
+							"end": 226,
+							"name": "as"
+						},
+						"computed": false,
+						"optional": false
+					},
+					"context": {
+						"type": "Identifier",
+						"start": 230,
+						"end": 231,
+						"declares": 8,
+						"root": 24,
+						"name": "y"
+					},
+					"body": {
+						"type": "Fragment",
+						"scope": 10,
+						"nodes": [
+							{
+								"type": "ExpressionTag",
+								"start": 232,
+								"end": 235,
+								"expression": {
+									"type": "Identifier",
+									"start": 233,
+									"end": 234,
+									"reference": 15,
+									"root": 25,
+									"name": "y"
+								}
+							}
+						]
+					}
+				},
+				{
+					"type": "Text",
+					"start": 242,
+					"end": 243,
+					"raw": "\n",
+					"data": "\n"
+				},
+				{
+					"type": "EachBlock",
+					"start": 243,
+					"end": 278,
+					"expression": {
+						"type": "SequenceExpression",
+						"start": 250,
+						"end": 262,
+						"root": 26,
+						"expressions": [
+							{
+								"type": "MemberExpression",
+								"start": 250,
+								"end": 259,
+								"object": {
+									"type": "Identifier",
+									"start": 250,
+									"end": 251,
+									"reference": 16,
+									"name": "x"
+								},
+								"property": {
+									"type": "Identifier",
+									"start": 252,
+									"end": 259,
+									"name": "default"
+								},
+								"computed": false,
+								"optional": false
+							},
+							{
+								"type": "Identifier",
+								"start": 261,
+								"end": 262,
+								"reference": 17,
+								"name": "y"
+							}
+						]
+					},
+					"context": {
+						"type": "Identifier",
+						"start": 266,
+						"end": 267,
+						"declares": 9,
+						"root": 27,
+						"name": "z"
+					},
+					"body": {
+						"type": "Fragment",
+						"scope": 11,
+						"nodes": [
+							{
+								"type": "ExpressionTag",
+								"start": 268,
+								"end": 271,
+								"expression": {
+									"type": "Identifier",
+									"start": 269,
+									"end": 270,
+									"reference": 18,
+									"root": 28,
+									"name": "z"
+								}
+							}
+						]
+					}
+				}
+			]
+		}
+	},
+	"comments": [],
+	"scopes": [
+		{
+			"kind": "module",
+			"parent": null,
+			"topLevelAwait": false
+		},
+		{
+			"kind": "fragment",
+			"parent": 0,
+			"topLevelAwait": false
+		},
+		{
+			"kind": "fragment",
+			"parent": 1,
+			"topLevelAwait": false
+		},
+		{
+			"kind": "fragment",
+			"parent": 2,
+			"topLevelAwait": false
+		},
+		{
+			"kind": "fragment",
+			"parent": 2,
+			"topLevelAwait": false
+		},
+		{
+			"kind": "fragment",
+			"parent": 2,
+			"topLevelAwait": false
+		},
+		{
+			"kind": "fragment",
+			"parent": 2,
+			"topLevelAwait": false
+		},
+		{
+			"kind": "fragment",
+			"parent": 2,
+			"topLevelAwait": false
+		},
+		{
+			"kind": "fragment",
+			"parent": 2,
+			"topLevelAwait": false
+		},
+		{
+			"kind": "fragment",
+			"parent": 2,
+			"topLevelAwait": false
+		},
+		{
+			"kind": "fragment",
+			"parent": 2,
+			"topLevelAwait": false
+		},
+		{
+			"kind": "fragment",
+			"parent": 2,
+			"topLevelAwait": false
+		}
+	],
+	"bindings": [
+		{
+			"name": "i",
+			"kind": "pattern",
+			"scope": 3,
+			"write": true
+		},
+		{
+			"name": "i",
+			"kind": "pattern",
+			"scope": 4,
+			"write": true
+		},
+		{
+			"name": "i",
+			"kind": "pattern",
+			"scope": 5,
+			"write": true
+		},
+		{
+			"name": "i",
+			"kind": "pattern",
+			"scope": 6,
+			"write": true
+		},
+		{
+			"name": "i",
+			"kind": "pattern",
+			"scope": 7,
+			"write": true
+		},
+		{
+			"name": "i",
+			"kind": "pattern",
+			"scope": 8,
+			"write": true
+		},
+		{
+			"name": "y",
+			"kind": "pattern",
+			"scope": 9,
+			"write": true
+		},
+		{
+			"name": "i",
+			"kind": "pattern",
+			"scope": 9,
+			"write": true
+		},
+		{
+			"name": "y",
+			"kind": "pattern",
+			"scope": 10,
+			"write": true
+		},
+		{
+			"name": "z",
+			"kind": "pattern",
+			"scope": 11,
+			"write": true
+		}
+	],
+	"references": [
+		{
+			"scope": 2,
+			"binding": null,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 3,
+			"binding": 0,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 2,
+			"binding": null,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 4,
+			"binding": 1,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 2,
+			"binding": null,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 5,
+			"binding": 2,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 6,
+			"binding": 3,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 2,
+			"binding": null,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 7,
+			"binding": 4,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 2,
+			"binding": null,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 8,
+			"binding": 5,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 2,
+			"binding": null,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 9,
+			"binding": 6,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 9,
+			"binding": 7,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 2,
+			"binding": null,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 10,
+			"binding": 8,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 2,
+			"binding": null,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 2,
+			"binding": null,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 11,
+			"binding": 9,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		}
+	],
+	"roots": [
+		{
+			"scope": 2,
+			"scopes": [
+				3,
+				3
+			],
+			"bindings": [
+				0,
+				0
+			],
+			"references": [
+				0,
+				1
+			]
+		},
+		{
+			"scope": 3,
+			"scopes": [
+				4,
+				4
+			],
+			"bindings": [
+				0,
+				1
+			],
+			"references": [
+				1,
+				1
+			]
+		},
+		{
+			"scope": 3,
+			"scopes": [
+				4,
+				4
+			],
+			"bindings": [
+				1,
+				1
+			],
+			"references": [
+				1,
+				2
+			]
+		},
+		{
+			"scope": 2,
+			"scopes": [
+				4,
+				4
+			],
+			"bindings": [
+				1,
+				1
+			],
+			"references": [
+				2,
+				3
+			]
+		},
+		{
+			"scope": 4,
+			"scopes": [
+				5,
+				5
+			],
+			"bindings": [
+				1,
+				2
+			],
+			"references": [
+				3,
+				3
+			]
+		},
+		{
+			"scope": 4,
+			"scopes": [
+				5,
+				5
+			],
+			"bindings": [
+				2,
+				2
+			],
+			"references": [
+				3,
+				4
+			]
+		},
+		{
+			"scope": 2,
+			"scopes": [
+				5,
+				5
+			],
+			"bindings": [
+				2,
+				2
+			],
+			"references": [
+				4,
+				5
+			]
+		},
+		{
+			"scope": 5,
+			"scopes": [
+				6,
+				6
+			],
+			"bindings": [
+				2,
+				3
+			],
+			"references": [
+				5,
+				5
+			]
+		},
+		{
+			"scope": 5,
+			"scopes": [
+				6,
+				6
+			],
+			"bindings": [
+				3,
+				3
+			],
+			"references": [
+				5,
+				6
+			]
+		},
+		{
+			"scope": 2,
+			"scopes": [
+				6,
+				6
+			],
+			"bindings": [
+				3,
+				3
+			],
+			"references": [
+				6,
+				6
+			]
+		},
+		{
+			"scope": 6,
+			"scopes": [
+				7,
+				7
+			],
+			"bindings": [
+				3,
+				4
+			],
+			"references": [
+				6,
+				6
+			]
+		},
+		{
+			"scope": 6,
+			"scopes": [
+				7,
+				7
+			],
+			"bindings": [
+				4,
+				4
+			],
+			"references": [
+				6,
+				7
+			]
+		},
+		{
+			"scope": 2,
+			"scopes": [
+				7,
+				7
+			],
+			"bindings": [
+				4,
+				4
+			],
+			"references": [
+				7,
+				8
+			]
+		},
+		{
+			"scope": 7,
+			"scopes": [
+				8,
+				8
+			],
+			"bindings": [
+				4,
+				5
+			],
+			"references": [
+				8,
+				8
+			]
+		},
+		{
+			"scope": 7,
+			"scopes": [
+				8,
+				8
+			],
+			"bindings": [
+				5,
+				5
+			],
+			"references": [
+				8,
+				9
+			]
+		},
+		{
+			"scope": 2,
+			"scopes": [
+				8,
+				8
+			],
+			"bindings": [
+				5,
+				5
+			],
+			"references": [
+				9,
+				10
+			]
+		},
+		{
+			"scope": 8,
+			"scopes": [
+				9,
+				9
+			],
+			"bindings": [
+				5,
+				6
+			],
+			"references": [
+				10,
+				10
+			]
+		},
+		{
+			"scope": 8,
+			"scopes": [
+				9,
+				9
+			],
+			"bindings": [
+				6,
+				6
+			],
+			"references": [
+				10,
+				11
+			]
+		},
+		{
+			"scope": 2,
+			"scopes": [
+				9,
+				9
+			],
+			"bindings": [
+				6,
+				6
+			],
+			"references": [
+				11,
+				12
+			]
+		},
+		{
+			"scope": 9,
+			"scopes": [
+				10,
+				10
+			],
+			"bindings": [
+				6,
+				7
+			],
+			"references": [
+				12,
+				12
+			]
+		},
+		{
+			"scope": 9,
+			"scopes": [
+				10,
+				10
+			],
+			"bindings": [
+				7,
+				8
+			],
+			"references": [
+				12,
+				12
+			]
+		},
+		{
+			"scope": 9,
+			"scopes": [
+				10,
+				10
+			],
+			"bindings": [
+				8,
+				8
+			],
+			"references": [
+				12,
+				13
+			]
+		},
+		{
+			"scope": 9,
+			"scopes": [
+				10,
+				10
+			],
+			"bindings": [
+				8,
+				8
+			],
+			"references": [
+				13,
+				14
+			]
+		},
+		{
+			"scope": 2,
+			"scopes": [
+				10,
+				10
+			],
+			"bindings": [
+				8,
+				8
+			],
+			"references": [
+				14,
+				15
+			]
+		},
+		{
+			"scope": 10,
+			"scopes": [
+				11,
+				11
+			],
+			"bindings": [
+				8,
+				9
+			],
+			"references": [
+				15,
+				15
+			]
+		},
+		{
+			"scope": 10,
+			"scopes": [
+				11,
+				11
+			],
+			"bindings": [
+				9,
+				9
+			],
+			"references": [
+				15,
+				16
+			]
+		},
+		{
+			"scope": 2,
+			"scopes": [
+				11,
+				11
+			],
+			"bindings": [
+				9,
+				9
+			],
+			"references": [
+				16,
+				18
+			]
+		},
+		{
+			"scope": 11,
+			"scopes": [
+				12,
+				12
+			],
+			"bindings": [
+				9,
+				10
+			],
+			"references": [
+				18,
+				18
+			]
+		},
+		{
+			"scope": 11,
+			"scopes": [
+				12,
+				12
+			],
+			"bindings": [
+				10,
+				10
+			],
+			"references": [
+				18,
+				19
+			]
+		}
+	]
+}

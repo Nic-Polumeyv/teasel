@@ -1130,10 +1130,25 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	/// A member's name after `.`: any word, or a private name unless it is `super`'s.
 	#[inline(always)]
 	fn member_name(&mut self, base: NodeId) -> NodeId {
-		if self.tok.kind == Kind::PrivateName && !matches!(self.ast.node(base).kind, NodeKind::Super) {
+		let t = self.tok;
+		if t.kind == Kind::Ident && t.flags & ESCAPED == 0 {
+			return self.name();
+		}
+		self.odd_member_name(base)
+	}
+
+	/// The reader takes a keyword for no operand, so the host's stop after one read as a name is tested here.
+	#[inline(never)]
+	fn odd_member_name(&mut self, base: NodeId) -> NodeId {
+		let t = self.tok;
+		if t.kind == Kind::PrivateName && !matches!(self.ast.node(base).kind, NodeKind::Super) {
 			return self.private_name();
 		}
-		self.name()
+		let name = self.name();
+		if self.track && (t.kind == Kind::Ident || t.kind.is_keyword()) {
+			self.stop_after_operand();
+		}
+		name
 	}
 
 	/// A property's name: any word, a keyword too.
