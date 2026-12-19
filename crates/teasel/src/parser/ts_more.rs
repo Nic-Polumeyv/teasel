@@ -65,13 +65,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		}
 	}
 
-	pub(super) fn unwrap_simple(&self, id: NodeId) -> Option<NodeId> {
-		match self.kind_of(id) {
-			NodeKind::NonNullExpression { expression } | NodeKind::AsExpression { expression, .. } => Some(expression),
-			_ => None,
-		}
-	}
-
 	pub(super) fn unwrap_inner_pattern(&self, id: NodeId) -> Option<NodeId> {
 		match self.kind_of(id) {
 			NodeKind::ParameterProperty { parameter } => Some(parameter),
@@ -79,7 +72,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		}
 	}
 
-	/// The expression a TypeScript wrapper holds, where a pattern is made of it.
+	/// The expression a TypeScript wrapper holds, where a pattern is made of it or it is assigned to.
 	pub(super) fn ts_wrapped(&self, id: NodeId) -> Option<NodeId> {
 		match self.kind_of(id) {
 			NodeKind::AsExpression { expression, .. }

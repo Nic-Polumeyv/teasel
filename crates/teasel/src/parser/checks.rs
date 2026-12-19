@@ -691,7 +691,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				}
 			}
 			_ => {
-				if TS && let Some(inner) = self.unwrap_simple(id) {
+				if TS && let Some(inner) = self.ts_wrapped(id) {
 					return self.check_lval_simple(inner, binding, clashes);
 				}
 				self.raise(
