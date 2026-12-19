@@ -229,19 +229,29 @@ impl<'a> Writer<'a> {
 	/// one of JavaScript's as `js_parse_error` at `pos` with its sentence, the arguments in it.
 	fn error(&mut self, error: &SyntaxError) {
 		let span = self.positions.span(&mut Cursor::default(), error.pos, error.end);
+		let forgot = self.options.has(engine::FORGOT_LANG);
+		let sentence = match error.code.sentence() {
+			None if forgot => Code::UnexpectedToken.sentence(),
+			sentence => sentence,
+		};
 		self.key("error");
 		self.json.object();
 		self.key("code");
-		match error.code.sentence() {
+		match sentence {
 			Some(_) => self.json.text("js_parse_error"),
 			None => self.json.text(&error.code.name()),
 		}
 		self.key("args");
 		self.json.list();
-		match error.code.sentence() {
+		match sentence {
 			Some(sentence) => {
 				let mut args = error.args.iter().flatten();
+				let (before, after) = match forgot {
+					true => Code::ForgotLang.sentence().and_then(|hint| hint.split_once("{}")).unwrap_or_default(),
+					false => ("", ""),
+				};
 				self.json.begin_text();
+				self.json.part(before, &[]);
 				for (i, part) in sentence.split("{}").enumerate() {
 					if i > 0
 						&& let Some(&arg) = args.next()
@@ -250,6 +260,7 @@ impl<'a> Writer<'a> {
 					}
 					self.json.part(part, &[]);
 				}
+				self.json.part(after, &[]);
 				self.json.end_text();
 			}
 			None => error.args.iter().flatten().for_each(|&arg| self.str_of(arg)),
@@ -258,7 +269,7 @@ impl<'a> Writer<'a> {
 		self.key("pos");
 		self.json.int(span.start);
 		self.key("end");
-		self.json.int(if error.code.sentence().is_some() { span.start } else { span.end });
+		self.json.int(if sentence.is_some() { span.start } else { span.end });
 		self.json.end();
 	}
 

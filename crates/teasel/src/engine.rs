@@ -414,6 +414,10 @@ pub fn options(word: f64) -> Result<Options, String> {
 /// whether it is TypeScript: the parse failed.
 const FAILED: u32 = 1 << 31;
 
+/// On the options `finish` gets, and so on the answer's word: the parse failed in a component
+/// that read as TypeScript parses and holds TypeScript, which Svelte's error says.
+pub(crate) const FORGOT_LANG: u32 = 1 << 30;
+
 /// Parses with the session's tree, in TypeScript when a component's script tag
 /// says so, erasing only TypeScript; `finish` gets the tree, its root or the error the parse
 /// failed with, the options as they ended up and the words.
@@ -431,7 +435,11 @@ pub(crate) fn read<R>(
 	SESSION.with(|session| {
 		let session = &mut *session.borrow_mut();
 		let (mut ast, parsed) = crate::parser::parse(source, options, session.tree.take());
-		let parsed = parsed.map_err(|error| forgot_lang(&mut ast, source, options, *error));
+		let parsed = parsed.map_err(|error| *error);
+		let told = match &parsed {
+			Err(error) if forgot_lang(source, options, error) => options.with(FORGOT_LANG),
+			_ => options.without(FORGOT_LANG),
+		};
 		if let Ok(root) = parsed
 			&& !options.has(Options::CSS)
 		{
@@ -443,7 +451,7 @@ pub(crate) fn read<R>(
 		} else {
 			ast.erased.clear();
 		}
-		let answer = finish(&mut ast, parsed, options, &mut session.words);
+		let answer = finish(&mut ast, parsed, told, &mut session.words);
 		session.tree = Some(ast);
 		answer
 	})
@@ -468,53 +476,31 @@ const TYPESCRIPT: [bool; KINDS.len()] = {
 	out
 };
 
-/// A component's error, which Svelte says as `lang="ts"` forgotten when the component read as
+/// Whether Svelte says a component's error as `lang="ts"` forgotten: the component read as
 /// TypeScript parses and holds TypeScript.
-fn forgot_lang(ast: &mut Ast, source: &str, options: Options, error: SyntaxError) -> SyntaxError {
+fn forgot_lang(source: &str, options: Options, error: &SyntaxError) -> bool {
 	if !options.has(Options::SVELTE)
 		|| options.has(Options::TYPESCRIPT)
 		|| options.has(Options::ERROR_RECOVERY)
 		|| error.code.is_limit()
 		|| error.code.sentence().is_none() && error.code != Code::ExpectedToken
 	{
-		return error;
+		return false;
 	}
 	let (retry, parsed) = crate::parser::parse(source, options.with(Options::TYPESCRIPT), None);
-	let Ok(root) = parsed else { return error };
+	let Ok(root) = parsed else { return false };
 	let mut stack = vec![root];
-	let mut found = false;
 	while let Some(id) = stack.pop() {
 		let kind = &retry.node(id).kind;
 		// a keyword type and a heritage clause name their type by a field, as a class field does
 		if matches!(kind, NodeKind::Keyword(_) | NodeKind::Heritage { .. })
 			|| TYPESCRIPT[crate::layout::tag(kind as *const _ as *const u8)]
 		{
-			found = true;
-			break;
+			return true;
 		}
 		retry.children(id, &mut stack);
 	}
-	if !found {
-		return error;
-	}
-	let said = match error.code.sentence() {
-		Some(sentence) => {
-			let mut args = error.args.iter().flatten();
-			let mut said = String::new();
-			for (i, part) in sentence.split("{}").enumerate() {
-				if i > 0
-					&& let Some(&arg) = args.next()
-				{
-					said.push_str(ast.str(arg));
-				}
-				said.push_str(part);
-			}
-			said
-		}
-		None => Code::UnexpectedToken.sentence().unwrap_or_default().to_string(),
-	};
-	let said = ast.strings.intern(&said);
-	SyntaxError::new(error.pos, Code::ForgotLang).arg(said)
+	false
 }
 
 /// What the decoder reading the tree in place needs beside it: every node's span as JavaScript

@@ -125,6 +125,9 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 	}
 	assert.equal('parenthesized' in last('{@debug (a)}').identifiers[0], false);
 	refused(read('{#if a}{@const x = a, b}{/if}'), (e: Any) => e.code === 'const_tag_invalid_expression');
+	// TypeScript without `lang="ts"`: the error's sentence, said with what Svelte adds
+	refused(read('<script>enum E { A }</script>'), { code: 'js_parse_error', args: ["The keyword 'enum' is reserved (did you forget to add `lang=\"ts\"`?)"], pos: 8, end: 8 });
+	refused(read('{x as r}'), { code: 'js_parse_error', args: ['Unexpected token (did you forget to add `lang="ts"`?)'], pos: 3, end: 3 });
 	assert.equal(read('{#if a}{@const x = (a, b)}{/if}').node.fragment.nodes[0].consequent.nodes[0].declaration.declarations[0].init.type, 'SequenceExpression');
 
 	refused(parse('x = ;'), (e: Any) => e.code === 'js_parse_error' && e.pos === 4 && e.end === 4 && e.args.length === 1);
