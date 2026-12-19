@@ -821,6 +821,27 @@ fn erasing_keeps_what_a_decorator_runs_on() {
 	);
 }
 
+// a word a block stops at names what the block reads first, as Svelte reads it
+#[test]
+fn a_stop_word_first_is_an_identifier() {
+	for (source, expression) in [
+		("{#each as}{/each}", 7),
+		("{#each as as x}{/each}", 7),
+		("{#each as, i}{/each}", 7),
+		("{#await then}{/await}", 8),
+		("{#await then then x}{/await}", 8),
+	] {
+		let answer = svelte(source, 0);
+		let end = expression + if source.contains("then") { 4 } else { 2 };
+		assert!(
+			answer.contains(&format!(r#""expression":{{"type":"Identifier","start":{expression},"end":{end},"#)),
+			"{source}: {answer}"
+		);
+	}
+	let answer = svelte("{#await catch}{/await}", 0);
+	assert!(answer.contains(r#""pos":8,"#), "{answer}");
+}
+
 // ── speed
 
 // cargo test --release --test svelte component_phases -- --ignored --nocapture; TEASEL_SVELTE_BENCH=file adds a component of its own

@@ -567,7 +567,8 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				self.nest -= 1;
 			}
 		}
-		if (first || self.ends_operand(prev)) && self.stop_hit && !(TS && self.reads_stop()) {
+		// a word the host stops at is an identifier where the read starts, as it is to Svelte
+		if ((first && t.kind != Kind::Ident) || self.ends_operand(prev)) && self.stop_hit && !(TS && self.reads_stop()) {
 			self.stop_here();
 		}
 	}
