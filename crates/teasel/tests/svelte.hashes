@@ -522,7 +522,7 @@ hydration/samples/standalone-component/Child.svelte 0108dce4352e4ff8
 hydration/samples/standalone-component/main.svelte 5e5b44fc5958e0e3
 hydration/samples/standalone-snippet/main.svelte c78a5c9b1a7fb179
 hydration/samples/surrounding-whitespace/main.svelte 3acb5dbce4e2d4b8
-hydration/samples/svelte-head-dynamic-style/main.svelte 7e2b0d0f7f652fe7
+hydration/samples/svelte-head-dynamic-style/main.svelte a56446d20692d021
 hydration/samples/text-empty/main.svelte f5910876a623e8c9
 hydration/samples/text-empty-2/main.svelte f1ae579803488159
 hydration/samples/text-fallback/Nested.svelte e79a3404308ceb08
@@ -673,8 +673,8 @@ migrate/samples/state-ts/input.svelte b99480edd1c68d6c
 migrate/samples/state-ts/output.svelte 49a543f4eeda5736
 migrate/samples/svelte-component/input.svelte 6bfbdd7131318a07
 migrate/samples/svelte-component/output.svelte 49de157c6abf1023
-migrate/samples/svelte-element/input.svelte 42526dc1e228418a
-migrate/samples/svelte-element/output.svelte 8ac1d8e591d5e78a
+migrate/samples/svelte-element/input.svelte 0409f21a253babd6
+migrate/samples/svelte-element/output.svelte 9570eb8f6854702a
 migrate/samples/svelte-ignore/input.svelte aaa37ed35e37b847
 migrate/samples/svelte-ignore/output.svelte 6b8ac59627b451d8
 migrate/samples/svelte-self/input.svelte c1663373738b45df
@@ -722,7 +722,7 @@ parser-legacy/samples/convert-entities/input.svelte 20db22e0b70f0ba4
 parser-legacy/samples/convert-entities-in-element/input.svelte aa9ec5a49001d91a
 parser-legacy/samples/convert-entities-line-feed/input.svelte fd4878e9b4fb85e7
 parser-legacy/samples/css/input.svelte f83be20c611a4c7a
-parser-legacy/samples/dynamic-element-string/input.svelte 4882c2a7d6cd17f5
+parser-legacy/samples/dynamic-element-string/input.svelte 33b25be93e2b490d
 parser-legacy/samples/dynamic-element-variable/input.svelte 602e47e362b72094
 parser-legacy/samples/dynamic-import/input.svelte 4b4b200945125858
 parser-legacy/samples/each-block/input.svelte 8a112b1510369eab
@@ -4435,7 +4435,7 @@ runtime-runes/samples/svelte-meta-parent/passthrough.svelte 32f1e6058d5d9e19
 runtime-runes/samples/svelte-meta-raw-snippet/main.svelte e24c513eb1149d9f
 runtime-runes/samples/svelte-meta-raw-snippet-boundary/main.svelte fcc1abb57e1d8a42
 runtime-runes/samples/svelte-set-generators/main.svelte 602930011ea96931
-runtime-runes/samples/svg-attribute-case/main.svelte 6e6c263c8909f3de
+runtime-runes/samples/svg-attribute-case/main.svelte 9ebe3eb4272a0ee6
 runtime-runes/samples/svg-element-attribute-serialize/main.svelte f0fce56be2fa477e
 runtime-runes/samples/svg-namespace-if-block/Child.svelte 179d0b6a148e1a61
 runtime-runes/samples/svg-namespace-if-block/main.svelte b82d2aa97855c5bb

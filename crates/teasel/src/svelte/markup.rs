@@ -641,14 +641,13 @@ impl<'a> Walker<'a> {
 					match chunk.map(|node| (node.kind, node)) {
 						Some((NodeKind::ExpressionTag { expression }, _)) => expression,
 						Some((NodeKind::Text | NodeKind::TextDecoded { .. }, node)) if text => {
+							let text = &self.src[node.start as usize..node.end as usize];
 							let value = match node.kind {
 								NodeKind::TextDecoded { data } => data,
-								_ => {
-									let src = self.src;
-									self.intern(&src[node.start as usize..node.end as usize])
-								}
+								_ => self.intern(text),
 							};
-							self.ast().add(NodeKind::StringLiteral { value }, node.start, node.end)
+							let raw = self.intern(&format!("'{text}'"));
+							self.ast().add(NodeKind::TagLiteral { value, raw }, node.start, node.end)
 						}
 						_ => {
 							let node = *self.tree().node(id);

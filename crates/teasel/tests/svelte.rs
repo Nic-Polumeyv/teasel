@@ -436,11 +436,11 @@ fn the_first_chunk_of_this_names_a_dynamic_element() {
 	};
 	assert_eq!(
 		tag("<svelte:element this=\"h{n}\" />"),
-		r#"{"type":"Literal","start":22,"end":23,"root":0,"value":"h","raw":"h"}"#
+		r#"{"type":"Literal","start":22,"end":23,"root":0,"value":"h","raw":"'h'"}"#
 	);
 	assert_eq!(
 		tag("<svelte:element this=\"&amp;{n}\" />"),
-		r#"{"type":"Literal","start":22,"end":27,"root":0,"value":"&","raw":"&amp;"}"#
+		r#"{"type":"Literal","start":22,"end":27,"root":0,"value":"&","raw":"'&amp;'"}"#
 	);
 	assert_eq!(
 		tag("<svelte:element this=\"{a}{b}\" />"),
@@ -460,7 +460,7 @@ fn the_first_chunk_of_this_names_a_dynamic_element() {
 	assert!(svelte(broken, 0).starts_with("{\"node\":null,"));
 	let recovered = svelte(broken, Options::ERROR_RECOVERY);
 	assert!(
-		recovered.contains(r#""tag":{"type":"Literal","start":22,"end":23,"root":0,"value":"h","raw":"h"}"#),
+		recovered.contains(r#""tag":{"type":"Literal","start":22,"end":23,"root":0,"value":"h","raw":"'h'"}"#),
 		"{recovered}"
 	);
 	for source in [

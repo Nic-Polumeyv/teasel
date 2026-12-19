@@ -1454,6 +1454,7 @@ impl<'a> Binder<'a> {
 			| NumberLiteral { .. }
 			| BigIntLiteral
 			| StringLiteral { .. }
+			| TagLiteral { .. }
 			| BooleanLiteral { .. }
 			| NullLiteral
 			| RegExpLiteral { .. }

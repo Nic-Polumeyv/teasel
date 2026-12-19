@@ -583,6 +583,12 @@ crate::layout::kinds! {
 		StringLiteral {
 			value: StrId,
 		},
+		/// The tag a `svelte:element`'s `this` names in text, as a string Svelte spells in single
+		/// quotes around the text.
+		TagLiteral {
+			value: StrId,
+			raw: StrId,
+		},
 		BooleanLiteral {
 			value: bool,
 		},
