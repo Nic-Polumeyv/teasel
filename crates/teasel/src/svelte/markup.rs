@@ -265,6 +265,28 @@ fn own_rule(name: &str) -> Option<Rule> {
 	})
 }
 
+/// `text` as a single-quoted JavaScript string: Svelte main quotes the source text, which for
+/// `this="a'b"` prints a syntax error and for `this="a&amp;b"` a string other than the value.
+fn quoted(text: &str) -> String {
+	let mut out = String::with_capacity(text.len() + 2);
+	out.push('\'');
+	for c in text.chars() {
+		match c {
+			'\'' | '\\' => {
+				out.push('\\');
+				out.push(c);
+			}
+			'\n' => out.push_str("\\n"),
+			'\r' => out.push_str("\\r"),
+			'\u{2028}' => out.push_str("\\u2028"),
+			'\u{2029}' => out.push_str("\\u2029"),
+			_ => out.push(c),
+		}
+	}
+	out.push('\'');
+	out
+}
+
 /// A capital letter, Unicode's `Lu`, which Svelte takes a component's name to start with: Rust's
 /// uppercase is those and Other_Uppercase, these ranges in PropList-18.0.0, the Unicode of the
 /// pinned Rust 1.100.
@@ -661,7 +683,8 @@ impl<'a> Walker<'a> {
 								NodeKind::TextDecoded { data } => data,
 								_ => self.intern(text),
 							};
-							let raw = self.intern(&format!("'{text}'"));
+							let raw = quoted(self.tree().strings.get(value));
+							let raw = self.intern(&raw);
 							self.ast().add(NodeKind::TagLiteral { value, raw }, node.start, node.end)
 						}
 						_ => {

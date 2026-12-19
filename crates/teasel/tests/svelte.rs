@@ -443,8 +443,19 @@ fn the_first_chunk_of_this_names_a_dynamic_element() {
 	);
 	assert_eq!(
 		tag("<svelte:element this=\"&amp;{n}\" />"),
-		r#"{"type":"Literal","start":22,"end":27,"root":0,"value":"&","raw":"'&amp;'"}"#
+		r#"{"type":"Literal","start":22,"end":27,"root":0,"value":"&","raw":"'&'"}"#
 	);
+	// the raw is the value as a JavaScript string, where Svelte main quotes the source text
+	for (this, value, raw) in [
+		("div", "div", "'div'"),
+		("a'b", "a'b", r"'a\\'b'"),
+		("a\\b", r"a\\b", r"'a\\\\b'"),
+		("a&#10;b", r"a\nb", r"'a\\nb'"),
+		("a&#x2028;b", "a\u{2028}b", r"'a\\u2028b'"),
+	] {
+		let answer = tag(&format!("<svelte:element this=\"{this}\" />"));
+		assert!(answer.contains(&format!(r#""value":"{value}","raw":"{raw}""#)), "{this}: {answer}");
+	}
 	assert_eq!(
 		tag("<svelte:element this=\"{a}{b}\" />"),
 		r#"{"type":"Identifier","start":23,"end":24,"reference":0,"root":0,"name":"a"}"#
