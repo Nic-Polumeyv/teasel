@@ -796,6 +796,31 @@ fn a_head_fails_as_sveltes() {
 	}
 }
 
+// erasing keeps a member a decorator runs on, declared or abstract, and lists the decorator
+#[test]
+fn erasing_keeps_what_a_decorator_runs_on() {
+	for (source, decorator) in [
+		("<script lang=\"ts\">class M { @log declare name: string; }</script>", (28, 32)),
+		("<script lang=\"ts\">abstract class M { @log abstract name: string; }</script>", (37, 41)),
+	] {
+		let answer = svelte(source, Options::ERASE);
+		let (start, end) = decorator;
+		assert!(
+			answer.contains(r#""type":"PropertyDefinition","#)
+				&& answer.contains(&format!(r#""typescript":[{{"type":"Decorator","start":{start},"end":{end}}}]"#)),
+			"{source}: {answer}"
+		);
+	}
+	let answer = svelte(
+		"<script lang=\"ts\">abstract class M { abstract name: string; declare x: number; [k: string]: any; m(): void; m() {} }</script>",
+		Options::ERASE,
+	);
+	assert!(
+		answer.matches(r#""type":"MethodDefinition""#).count() == 1 && !answer.contains("PropertyDefinition"),
+		"{answer}"
+	);
+}
+
 // ── speed
 
 // cargo test --release --test svelte component_phases -- --ignored --nocapture; TEASEL_SVELTE_BENCH=file adds a component of its own
