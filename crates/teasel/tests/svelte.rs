@@ -764,6 +764,55 @@ fn a_word_read_as_a_property_still_heads_its_block() {
 	}
 }
 
+// a head that parses reads the same under recovery, and only a word the expression took for its
+// own is read again as the head's; no node of a recovered head ends before it starts
+#[test]
+fn a_recovered_head_reads_as_a_parsed_one() {
+	for (source, parts) in [
+		(
+			"{#each as as o}{/each}",
+			[r#""expression":{"type":"Identifier","start":7,"end":9,"#, r#""context":{"type":"Identifier","start":13,"end":14,"#],
+		),
+		(
+			"{#each x + as as o}{/each}",
+			[r#""expression":{"type":"BinaryExpression","start":7,"end":13,"#, r#""context":{"type":"Identifier","start":17,"end":18,"#],
+		),
+		(
+			"{#await then o}{/await}",
+			[r#""expression":{"type":"Identifier","start":8,"end":8,"#, r#""value":{"type":"Identifier","start":13,"end":14,"#],
+		),
+	] {
+		let answer = svelte(source, Options::ERROR_RECOVERY);
+		for part in parts {
+			assert!(answer.contains(part), "{source}: {part}: {answer}");
+		}
+	}
+	for source in [
+		"{#each as as o}{/each}",
+		"{#each a. as item, i (item.id)}{/each}",
+		"{#each a. as}{/each}",
+		"{#each as}{/each}",
+		"{#each x as}{/each}",
+		"{#await then o}{/await}",
+		"{#await  then o}{/await}",
+		"{#await catch e}{/await}",
+		"{#await a. then v}{/await}",
+		"{#await a. catch}{/await}",
+	] {
+		let answer = svelte(source, Options::ERROR_RECOVERY);
+		let mut rest = answer.as_str();
+		while let Some(at) = rest.find(r#""start":"#) {
+			rest = &rest[at + 8..];
+			let start: u32 = rest[..rest.find(',').unwrap()].parse().unwrap();
+			if let Some(end) = rest.find(r#","end":"#).filter(|&end| !rest[..end].contains('{')) {
+				let after = &rest[end + 7..];
+				let end: u32 = after[..after.find([',', '}']).unwrap()].parse().unwrap();
+				assert!(start <= end, "{source}: a node at {start} ends at {end}: {answer}");
+			}
+		}
+	}
+}
+
 // and an each head goes on after that pattern as any does, to its index and key
 #[test]
 fn a_recovered_each_head_keeps_its_index_and_key() {

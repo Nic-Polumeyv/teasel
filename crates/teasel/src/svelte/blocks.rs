@@ -624,12 +624,18 @@ impl<'a> Walker<'a> {
 	/// b}`: Svelte reads the pattern after the word, up to `stop`, an empty identifier standing for
 	/// the expression.
 	fn read_as_property(&mut self, expression: NodeId, word: &str, stop: &'static str) -> Result<Option<(NodeId, NodeId)>> {
-		if !self.recovering() || self.matches("}") || !self.src[..self.at as usize].ends_with(word) {
+		let before = self.at - word.len() as u32;
+		let read = *self.tree().node(expression);
+		if !self.recovering()
+			|| self.matches("}")
+			|| !self.src[..self.at as usize].ends_with(word)
+			|| read.end <= before + 1
+		{
 			return Ok(None);
 		}
-		let (start, end) = (self.tree().node(expression).start, self.at - word.len() as u32);
 		let pattern = self.pattern(stop)?;
-		Ok(Some((self.placeholder(start, end), pattern)))
+		// the word may be all the expression read, `{#await then x}`
+		Ok(Some((self.placeholder(read.start, before.max(read.start)), pattern)))
 	}
 
 	/// The pattern at the cursor, after a word of a block's that ended at `word`: whitespace
@@ -759,14 +765,14 @@ impl<'a> Walker<'a> {
 				};
 				open.set(EXPRESSION, Slot::Node(expression));
 				self.space();
-				if let Some((expression, context)) = self.read_as_property(expression, " as ", ", ( }")? {
-					open.slots[EXPRESSION] = Some(Slot::Node(expression));
-					open.set(CONTEXT, Slot::Node(context));
-				} else if self.matches("as") {
+				if self.matches("as") {
 					self.at += 2;
 					let word = self.at;
 					self.space();
 					let context = self.pattern_after(word, ", ( }")?;
+					open.set(CONTEXT, Slot::Node(context));
+				} else if let Some((expression, context)) = self.read_as_property(expression, " as ", ", ( }")? {
+					open.slots[EXPRESSION] = Some(Slot::Node(expression));
 					open.set(CONTEXT, Slot::Node(context));
 				}
 				self.space();
