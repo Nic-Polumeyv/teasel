@@ -155,7 +155,7 @@ css/samples/clsx-cannot-prune-1/input.svelte 6e3f1cc042bcffc4
 css/samples/clsx-cannot-prune-2/input.svelte de7535ae1195caec
 css/samples/clsx-cannot-prune-3/input.svelte 54f3674d5fd2f835
 css/samples/combinator-child/input.svelte 637529d1f1562705
-css/samples/comment-html/input.svelte 4eaaccf347481e88
+css/samples/comment-html/input.svelte 264799f631049caf
 css/samples/comment-repeated/input.svelte 9c631a8511c0b8c4
 css/samples/comment-with-apostrophe/input.svelte a66eeb8f2fc02fa7
 css/samples/comments-after-last-selector/input.svelte 10fb6047ea2bc718
@@ -805,8 +805,8 @@ preprocess/samples/attributes-with-closing-tag/input.svelte e82a2a00fda4ef2d
 preprocess/samples/attributes-with-closing-tag/output.svelte 8293e385db865da8
 preprocess/samples/attributes-with-equals/input.svelte 2b94fbee9160cb2f
 preprocess/samples/attributes-with-equals/output.svelte cf3d3c247ea91254
-preprocess/samples/comments/input.svelte a28cef94464ca19f
-preprocess/samples/comments/output.svelte 2d78a179898e18a0
+preprocess/samples/comments/input.svelte 0f0f2b0c3b51be35
+preprocess/samples/comments/output.svelte 9f6ae031a882fb12
 preprocess/samples/dependencies/input.svelte d413a3bbd9434a7e
 preprocess/samples/dependencies/output.svelte 319ba31b5853a5c4
 preprocess/samples/empty-sourcemap/input.svelte ca9df133b04b17f3

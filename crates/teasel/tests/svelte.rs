@@ -672,6 +672,41 @@ fn a_numeric_reference_decodes_as_sveltes() {
 	}
 }
 
+// `<!--` and `-->` are tokens a sheet skips at its top and nowhere else; an `<an+b>` takes either
+// sign and either case of `n`; `url(` opens a function whatever its case
+#[test]
+fn a_sheet_reads_as_sveltes() {
+	for (source, wanted) in [
+		(
+			"<style><!--a{color:red}-->b{color:blue}</style>",
+			&[r#""type":"Rule","start":11,"end":23,"#, r#""type":"Rule","start":26,"end":39,"#][..],
+		),
+		(
+			"<style>a{color:red}-->b{color:blue}</style>",
+			&[r#""type":"Rule","start":7,"end":19,"#, r#""type":"Rule","start":22,"end":35,"#],
+		),
+		("<style><!--a{color:red}</style>", &[r#""type":"Rule","start":11,"end":23,"#]),
+		("<style>a{<!--color:red}</style>", &[r#""property":"<!--color","value":"red""#]),
+		("<style>p{background:URL(a;b)}</style>", &[r#""value":"URL(a;b)""#]),
+		("<style>p{background:Url(a}b)}</style>", &[r#""value":"Url(a}b)""#]),
+	] {
+		let answer = svelte(source, 0);
+		for wanted in wanted {
+			assert!(answer.contains(wanted), "{source}: {answer}");
+		}
+	}
+	for nth in ["-1", "2N", "-2N+3", "N", "-n", "+N", "-n-1", "-N + 2"] {
+		let answer = svelte(&format!("<style>p:nth-child({nth}){{}}</style>"), 0);
+		let end = 19 + nth.len();
+		assert!(
+			answer.contains(&format!(r#""type":"Nth","start":19,"end":{end},"value":"{nth}"}}"#)),
+			"{nth}: {answer}"
+		);
+	}
+	let answer = svelte("<style>p:nth-child(EVEN){}</style>", 0);
+	assert!(answer.contains(r#""type":"TypeSelector","start":19,"end":23,"name":"EVEN""#), "{answer}");
+}
+
 // ── speed
 
 // cargo test --release --test svelte component_phases -- --ignored --nocapture; TEASEL_SVELTE_BENCH=file adds a component of its own

@@ -44,9 +44,9 @@ fn nth_of(rest: &str) -> Option<usize> {
 		s.len() - s.trim_start_matches(is_space).len()
 	}
 	// `\s*[+-]\s*\d+`
-	fn offset(s: &str, signs: &[u8]) -> Option<usize> {
+	fn offset(s: &str) -> Option<usize> {
 		let mut i = spaces(s);
-		if !signs.contains(s.as_bytes().get(i)?) {
+		if !matches!(s.as_bytes().get(i)?, b'+' | b'-') {
 			return None;
 		}
 		i += 1;
@@ -70,38 +70,25 @@ fn nth_of(rest: &str) -> Option<usize> {
 		}
 		matches!(after.as_bytes().first(), Some(b'.' | b'#' | b'[' | b'*' | b':' | b'&')).then_some(n + 2)
 	}
-	let mut heads: Vec<usize> = Vec::new();
+	// `even`, `odd`, or `[+-]?` then `\d+` or `\d*[nN]` and an offset or none
+	let mut heads = [None; 3];
 	if rest.starts_with("even") {
-		heads.push(4);
+		heads[0] = Some(4);
 	} else if rest.starts_with("odd") {
-		heads.push(3);
-	} else if let Some(after) = rest.strip_prefix('-') {
-		let n = digits(after);
-		if after[n..].starts_with('n')
-			&& let Some(o) = offset(&after[n + 1..], b"+")
-		{
-			heads.push(1 + n + 1 + o);
-		}
+		heads[0] = Some(3);
 	} else {
-		let plus = usize::from(rest.starts_with('+'));
-		let s = &rest[plus..];
-		let n = digits(s);
-		if n > 0 {
-			heads.push(plus + n);
-		}
-		if s[n..].starts_with('n') {
-			let base = plus + n + 1;
-			match offset(&s[n + 1..], b"+-") {
-				Some(o) => {
-					heads.push(base + o);
-					heads.push(base);
-				}
-				None => heads.push(base),
-			}
+		let sign = usize::from(rest.starts_with(['+', '-']));
+		let n = digits(&rest[sign..]);
+		heads[0] = (n > 0).then_some(sign + n);
+		if rest[sign + n..].starts_with(['n', 'N']) {
+			let base = sign + n + 1;
+			heads[1] = offset(&rest[base..]).map(|o| base + o);
+			heads[2] = Some(base);
 		}
 	}
 	heads
 		.into_iter()
+		.flatten()
 		.find_map(|head| suffix(&rest[head..]).map(|tail| head + tail))
 }
 
@@ -186,7 +173,7 @@ impl Walker<'_> {
 
 	fn rules(&mut self, name: Option<&str>, children: &mut Vec<NodeId>, comments: &mut Vec<CssComment>) -> Result<()> {
 		loop {
-			self.css_space(comments, true)?;
+			self.css_space(comments, true, true)?;
 			if self.at >= self.len() || name.is_some_and(|name| closing_tag(self.rest(), name).is_some()) {
 				return Ok(());
 			}
@@ -198,25 +185,21 @@ impl Walker<'_> {
 		}
 	}
 
-	/// Whitespace, comments and HTML comment markers; `capture` keeps the comments.
-	fn css_space(&mut self, comments: &mut Vec<CssComment>, capture: bool) -> Result<()> {
+	/// Whitespace and comments; `capture` keeps the comments. At the `top` of a sheet `<!--` and
+	/// `-->` go too, each a token of its own that CSS skips there.
+	fn css_space(&mut self, comments: &mut Vec<CssComment>, capture: bool, top: bool) -> Result<()> {
 		self.space();
-		while self.matches("/*") || self.matches("<!--") {
+		loop {
 			if self.matches("/*") {
 				let comment = self.css_comment()?;
 				if capture {
 					comments.push(comment);
 				}
-			}
-			if self.eat("<!--") {
-				match self.rest().find("-->") {
-					Some(i) => self.at += i as u32 + 3,
-					None => return self.fail(self.len(), self.len(), Code::ExpectedToken, &["-->"]),
-				}
+			} else if !(top && (self.eat("<!--") || self.eat("-->"))) {
+				return Ok(());
 			}
 			self.space();
 		}
-		Ok(())
 	}
 
 	fn css_comment(&mut self) -> Result<CssComment> {
@@ -269,18 +252,18 @@ impl Walker<'_> {
 
 	fn selector_list(&mut self, comments: &mut Vec<CssComment>, inside_pseudo: bool) -> Result<NodeId> {
 		let mut children = Vec::new();
-		self.css_space(comments, true)?;
+		self.css_space(comments, true, false)?;
 		let start = self.at;
 		while self.at < self.len() {
 			children.push(self.selector(comments, inside_pseudo)?);
 			let end = self.at;
-			self.css_space(comments, true)?;
+			self.css_space(comments, true, false)?;
 			if self.matches(if inside_pseudo { ")" } else { "{" }) {
 				let children = self.list(&children);
 				return Ok(self.ast().add(NodeKind::SelectorList { children }, start, end));
 			}
 			self.expect(",")?;
-			self.css_space(comments, true)?;
+			self.css_space(comments, true, false)?;
 		}
 		self.fail(self.len(), self.len(), Code::UnexpectedEof, &[])
 	}
@@ -408,7 +391,7 @@ impl Walker<'_> {
 				selectors.push(self.type_selector(name, namespace, start));
 			}
 			let index = self.at;
-			self.css_space(comments, false)?;
+			self.css_space(comments, false, false)?;
 			if self.matches(",") || self.matches(closer) {
 				self.at = index;
 				let relative = self.relative_selector(combinator_node, &selectors, relative_start, index);
@@ -502,7 +485,7 @@ impl Walker<'_> {
 		self.expect("{")?;
 		let mut children = Vec::new();
 		while self.at < self.len() {
-			self.css_space(comments, true)?;
+			self.css_space(comments, true, false)?;
 			if self.matches("}") {
 				break;
 			}
@@ -583,7 +566,7 @@ impl Walker<'_> {
 				in_url = false;
 			} else if quote.is_none() && (c == '"' || c == '\'') {
 				quote = Some(c);
-			} else if c == '(' && value.ends_with("url") {
+			} else if c == '(' && value.len() >= 3 && value.as_bytes()[value.len() - 3..].eq_ignore_ascii_case(b"url") {
 				in_url = true;
 			} else if (c == ';' || c == '{' || c == '}') && !in_url && quote.is_none() {
 				let leading = value.trim_start_matches(is_space);
