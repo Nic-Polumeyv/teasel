@@ -1,14 +1,14 @@
 //! What the Node addon and the WebAssembly module call.
 
 use crate::Options;
-use crate::ast::{Ast, NodeId};
-use crate::error::SyntaxError;
+use crate::ast::{Ast, NodeId, NodeKind};
+use crate::error::{Code, SyntaxError};
 use crate::interner::StrId;
 use crate::comments::attach;
 use crate::handed::Raw;
 use crate::layout::{Field, Ty};
 use crate::positions::{Cursor, Positions};
-use crate::recipe::{Op, Rest, Slot};
+use crate::recipe::{KINDS, Op, Rest, Slot};
 use crate::scopes;
 use crate::svelte;
 
@@ -431,7 +431,7 @@ pub(crate) fn read<R>(
 	SESSION.with(|session| {
 		let session = &mut *session.borrow_mut();
 		let (mut ast, parsed) = crate::parser::parse(source, options, session.tree.take());
-		let parsed = parsed.map_err(|error| *error);
+		let parsed = parsed.map_err(|error| forgot_lang(&mut ast, source, options, *error));
 		if let Ok(root) = parsed
 			&& !options.has(Options::CSS)
 		{
@@ -447,6 +447,57 @@ pub(crate) fn read<R>(
 		session.tree = Some(ast);
 		answer
 	})
+}
+
+/// A component's error, which Svelte says as `lang="ts"` forgotten when the component read as
+/// TypeScript parses and holds TypeScript.
+fn forgot_lang(ast: &mut Ast, source: &str, options: Options, error: SyntaxError) -> SyntaxError {
+	if !options.has(Options::SVELTE)
+		|| options.has(Options::TYPESCRIPT)
+		|| options.has(Options::ERROR_RECOVERY)
+		|| error.code.is_limit()
+		|| error.code.sentence().is_none() && error.code != Code::ExpectedToken
+	{
+		return error;
+	}
+	let (retry, parsed) = crate::parser::parse(source, options.with(Options::TYPESCRIPT), None);
+	let Ok(root) = parsed else { return error };
+	let mut stack = vec![root];
+	let mut found = false;
+	while let Some(id) = stack.pop() {
+		let kind = &retry.node(id).kind;
+		// a keyword type and a heritage clause name their type by a field, as a class field does
+		if matches!(kind, NodeKind::Keyword(_) | NodeKind::Heritage { .. })
+			|| KINDS[crate::layout::tag(kind as *const _ as *const u8)]
+				.iter()
+				.any(|op| matches!(op, Op::Type(t) | Op::Bare(t) if t.starts_with("TS")))
+		{
+			found = true;
+			break;
+		}
+		retry.children(id, &mut stack);
+	}
+	if !found {
+		return error;
+	}
+	let said = match error.code.sentence() {
+		Some(sentence) => {
+			let mut args = error.args.iter().flatten();
+			let mut said = String::new();
+			for (i, part) in sentence.split("{}").enumerate() {
+				if i > 0
+					&& let Some(&arg) = args.next()
+				{
+					said.push_str(ast.str(arg));
+				}
+				said.push_str(part);
+			}
+			said
+		}
+		None => Code::UnexpectedToken.sentence().unwrap_or_default().to_string(),
+	};
+	let said = ast.strings.intern(&said);
+	SyntaxError::new(error.pos, Code::ForgotLang).arg(said)
 }
 
 /// What the decoder reading the tree in place needs beside it: every node's span as JavaScript

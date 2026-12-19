@@ -842,6 +842,38 @@ fn a_stop_word_first_is_an_identifier() {
 	assert!(answer.contains(r#""pos":8,"#), "{answer}");
 }
 
+// TypeScript in a component without `lang="ts"`: the error says so, as Svelte's does, when the
+// component read as TypeScript parses and holds TypeScript
+#[test]
+fn typescript_without_lang_says_so() {
+	let hint = |said: &str| Code::ForgotLang.sentence().unwrap().replace("{}", said).replace('"', "\\\"");
+	for (source, said, pos) in [
+		("{x as r}", "Unexpected token", 3),
+		("{a!}", "Unexpected token", 2),
+		("{#each a as b:g}{/each}", "Unexpected token", 13),
+		("{@const a:u=1}", "Unexpected token", 9),
+		("<div e={a as t}></div>", "Unexpected token", 10),
+		("<script>let x: number;</script>", "Unexpected token", 13),
+		("<script>enum E { A }</script>", "The keyword 'enum' is reserved", 8),
+	] {
+		let answer = svelte(source, 0);
+		assert!(
+			answer.contains(&format!(r#""code":"js_parse_error","args":["{}"],"pos":{pos},"#, hint(said))),
+			"{source}: {answer}"
+		);
+	}
+	// no hint where TypeScript reads it without a TypeScript node, or not at all, or under recovery
+	for (source, flags) in [
+		("{#snippet f(x?)}{/snippet}", 0),
+		("<script>class A { private x = 1 }</script>", 0),
+		("{a +}", 0),
+		("{x as r}", Options::ERROR_RECOVERY),
+	] {
+		let answer = svelte(source, flags);
+		assert!(!answer.contains("lang="), "{source}: {answer}");
+	}
+}
+
 // ── speed
 
 // cargo test --release --test svelte component_phases -- --ignored --nocapture; TEASEL_SVELTE_BENCH=file adds a component of its own

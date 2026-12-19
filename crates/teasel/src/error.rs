@@ -73,6 +73,9 @@ codes! {
 	TreeSize = "Maximum tree size exceeded",
 	/// TypeScript syntax in a parse without `typescript`.
 	NotTypescript = "TypeScript syntax in JavaScript",
+	/// An error in a component without `lang="ts"` that reads as TypeScript; `args` holds what the
+	/// error says.
+	ForgotLang = "{} (did you forget to add `lang=\"ts\"`?)",
 	/// A comment the text ends inside.
 	UnterminatedComment = "Unterminated comment",
 	/// A string the line or text ends inside.

@@ -20,6 +20,7 @@ export const CODES = [
 	['nesting_depth', 'Maximum nesting depth exceeded'],
 	['tree_size', 'Maximum tree size exceeded'],
 	['not_typescript', 'TypeScript syntax in JavaScript'],
+	['forgot_lang', '{} (did you forget to add `lang="ts"`?)'],
 	['unterminated_comment', 'Unterminated comment'],
 	['unterminated_string', 'Unterminated string constant'],
 	['unterminated_template', 'Unterminated template'],
