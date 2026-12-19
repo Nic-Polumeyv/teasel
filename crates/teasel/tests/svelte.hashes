@@ -67,7 +67,7 @@ compiler-errors/samples/legacy-no-const-update/main.svelte 4784077de6db95dd
 compiler-errors/samples/let-directive-children-snippet/main.svelte ded1cb795b7d7a2a
 compiler-errors/samples/let-directive-children-snippet-expression/main.svelte 5ba91304a9fd8732
 compiler-errors/samples/malformed-snippet/main.svelte 14d961525f8b8d8b
-compiler-errors/samples/malformed-snippet-2/main.svelte 05d9534bbfa7ca89
+compiler-errors/samples/malformed-snippet-2/main.svelte e071a06d6fea3771
 compiler-errors/samples/multiple-styles/main.svelte 7f935382694c0d5d
 compiler-errors/samples/options-children/main.svelte d7189ba72fcf61da
 compiler-errors/samples/raw-mustaches-whitespace/main.svelte d299ac735e673618
@@ -744,7 +744,7 @@ parser-legacy/samples/implicitly-closed-li/input.svelte 438caa50baa92395
 parser-legacy/samples/implicitly-closed-li-block/input.svelte c77efa3e8e6fe1e0
 parser-legacy/samples/javascript-comments/input.svelte 75456e217446a6f2
 parser-legacy/samples/loose-invalid-block/input.svelte eb1103bc0e13b4a3
-parser-legacy/samples/loose-invalid-expression/input.svelte edfe44db42748aad
+parser-legacy/samples/loose-invalid-expression/input.svelte 3a9807481ba8e6f5
 parser-legacy/samples/loose-unclosed-block/input.svelte 01c83d1d2300711e
 parser-legacy/samples/loose-unclosed-open-tag/input.svelte 835fc2464427512a
 parser-legacy/samples/loose-unclosed-tag/input.svelte a2d86b1a3441adba
@@ -788,7 +788,7 @@ parser-modern/samples/if-block-else/input.svelte 66136045f3998687
 parser-modern/samples/if-block-elseif/input.svelte 9b87c5300dc65435
 parser-modern/samples/loose-declaration-tag/input.svelte 3d990178fa835acd
 parser-modern/samples/loose-invalid-block/input.svelte eb1103bc0e13b4a3
-parser-modern/samples/loose-invalid-expression/input.svelte edfe44db42748aad
+parser-modern/samples/loose-invalid-expression/input.svelte 3a9807481ba8e6f5
 parser-modern/samples/loose-unclosed-open-tag/input.svelte 835fc2464427512a
 parser-modern/samples/loose-unclosed-tag/input.svelte a2d86b1a3441adba
 parser-modern/samples/loose-valid-each-as/input.svelte b940939f12be9a4d

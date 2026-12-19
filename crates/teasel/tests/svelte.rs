@@ -730,6 +730,72 @@ fn a_name_declared_twice_in_the_markup_parses() {
 	}
 }
 
+// under recovery a head whose expression took `as`, `then` or `catch` for a property reads the
+// pattern after the word, an empty identifier standing for the expression
+#[test]
+fn a_word_read_as_a_property_still_heads_its_block() {
+	for (source, expression, pattern) in [
+		("{#each obj. as item}{item}{/each}", (7, 11), r#""context":{"type":"Identifier","start":15,"end":19,"declares":0,"#),
+		("{#await obj. then v}{v}{/await}", (8, 12), r#""value":{"type":"Identifier","start":18,"end":19,"declares":0,"#),
+		("{#await obj. catch e}{e}{/await}", (8, 12), r#""error":{"type":"Identifier","start":19,"end":20,"declares":0,"#),
+	] {
+		let answer = svelte(source, Options::ERROR_RECOVERY);
+		let (start, end) = expression;
+		assert!(
+			answer.contains(&format!(r#""expression":{{"type":"Identifier","start":{start},"end":{end},"root":0,"name":""}}"#))
+				&& answer.contains(pattern)
+				&& answer.contains(r#""reference":0,"#),
+			"{source}: {answer}"
+		);
+	}
+}
+
+// a `{@const}`'s declarator ends where its value does, and the comments after the value trail it
+#[test]
+fn a_const_declarator_ends_with_its_value() {
+	for (source, end) in [
+		("{@const b = 1 /* c */}", 13),
+		("{@const b = 1 // c\n}", 13),
+		("{@const b = (1) /* c */ }", 15),
+	] {
+		let answer = svelte(source, 0);
+		assert!(
+			answer.contains(&format!(r#""type":"VariableDeclarator","start":8,"end":{end},"defines":[0],"id":"#))
+				&& answer.contains(r#""type":"Literal","start":"#)
+				&& answer.contains(r#","trailingComments":[{"type":""#)
+				&& !answer.contains(r#""defines":[0],"trailingComments""#),
+			"{source}: {answer}"
+		);
+	}
+}
+
+// Svelte reads a snippet's type parameters only in TypeScript, and JavaScript that runs into the
+// end of the input is an unexpected end to it
+#[test]
+fn a_head_fails_as_sveltes() {
+	for (source, code, args, pos) in [
+		("{#snippet foo<T>(x)}{/snippet}", Code::ExpectedToken, r#""(""#, 13),
+		("{#snippet f a}{/snippet}", Code::ExpectedToken, r#""(""#, 12),
+		("{#snippet f(a}{/snippet}", Code::UnexpectedToken, "", 13),
+		("{#snippet f(a", Code::UnexpectedEof, "", 13),
+		("{#each a as {b", Code::UnexpectedEof, "", 14),
+		("{#if a +", Code::UnexpectedEof, "", 8),
+		("{@const a =", Code::UnexpectedEof, "", 11),
+		("{@html a +", Code::UnexpectedEof, "", 10),
+		("{a /* c", Code::UnterminatedComment, "", 3),
+	] {
+		let answer = svelte(source, 0);
+		let (name, args) = match code.sentence() {
+			Some(sentence) => ("js_parse_error".to_string(), format!("\"{sentence}\"")),
+			None => (code.name(), args.to_string()),
+		};
+		assert!(
+			answer.contains(&format!(r#""code":"{name}","args":[{args}],"pos":{pos},"end":{pos}}}"#)),
+			"{source}: {answer}"
+		);
+	}
+}
+
 // ── speed
 
 // cargo test --release --test svelte component_phases -- --ignored --nocapture; TEASEL_SVELTE_BENCH=file adds a component of its own

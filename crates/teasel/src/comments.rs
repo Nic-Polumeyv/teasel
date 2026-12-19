@@ -5,7 +5,7 @@
 //! The last node of a block, program, array or object takes everything up to the closing
 //! bracket, and an empty one keeps what is inside it as `innerComments`; what is left trails the
 //! root. Children are visited in source order. Svelte's own nodes take no comments: those stay
-//! in the list alone.
+//! in the list alone, and so do a `{@const}`'s declaration and declarator, which Svelte makes.
 
 use crate::ast::{Ast, Attached, List, NodeId, NodeKind, Slots};
 use crate::parser::scan::{is_new_line, is_space};
@@ -131,7 +131,7 @@ impl Attacher<'_> {
 			// a comment past the node reaches a descendant only over commas, parens and blanks
 			if self.start(next) < end || self.only_separators(end, self.start(next)) {
 				let base = self.scratch.len();
-				self.ast.children(node, &mut self.scratch);
+				self.children(node);
 				let count = self.scratch.len() - base;
 				if count == 0 && self.body_of(node).is_some() {
 					while self.peek().is_some_and(|c| self.start(c) < end) {
@@ -161,6 +161,21 @@ impl Attacher<'_> {
 		}
 		steps.clear();
 		self.steps = steps;
+	}
+
+	/// The children a walk visits, onto `scratch`. A `{@const}`'s declaration and declarator are
+	/// Svelte's, and its pattern and its value each JavaScript of its own.
+	fn children(&mut self, node: NodeId) {
+		if let NodeKind::ConstTag { declaration } = self.ast.node(node).kind
+			&& let NodeKind::VariableDeclaration { declarations, .. } = self.ast.node(declaration).kind
+			&& let Some(&Some(declarator)) = self.ast.list(declarations).first()
+			&& let NodeKind::VariableDeclarator { id, init } = self.ast.node(declarator).kind
+		{
+			self.scratch.push(id);
+			self.scratch.extend(init);
+			return;
+		}
+		self.ast.children(node, &mut self.scratch);
 	}
 
 	/// The comments after `node` that trail it; `limit` is where the parent's own syntax resumes

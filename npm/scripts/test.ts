@@ -105,7 +105,7 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 	const snippet = (source: string): Any => last(source);
 	assert.equal(snippet(`${TS}{#snippet foo<T extends () => void>(x: T)}{/snippet}`).typeParams, 'T extends () => void');
 	assert.equal(snippet(`${TS}{#snippet foo<T = '>'>()}{/snippet}`).typeParams, "T = '>'");
-	refused(read('{#snippet foo<T>()}{/snippet}'), (e: Any) => e.code === 'js_parse_error' && e.args[0] === 'TypeScript syntax in JavaScript');
+	refused(read('{#snippet foo<T>()}{/snippet}'), { code: 'expected_token', args: ['('], pos: 13 });
 	assert.equal(snippet('{#snippet s(a, b = 1)}{/snippet}').parameters.length, 2);
 	// a component marks what is written in parentheses, its scripts' too; a module does not
 	const tag = (source: string): Any => read(source).node.fragment.nodes[0].expression;
