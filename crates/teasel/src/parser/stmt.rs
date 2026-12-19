@@ -1074,8 +1074,17 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			return left;
 		}
 		self.bump(true);
-		let right = self.assign();
+		let right = self.outside_pattern(Self::assign);
 		self.add(NodeKind::AssignmentPattern { left, right }, start)
+	}
+
+	/// What `read` reads in a pattern that is none of its elements, a default or a key: a markup
+	/// pattern's check of its own elements does not reach into it.
+	fn outside_pattern<T>(&mut self, read: impl FnOnce(&mut Self) -> T) -> T {
+		let host = std::mem::take(&mut self.pattern_host);
+		let value = read(self);
+		self.pattern_host = host;
+		value
 	}
 
 	fn binding_list(&mut self, close: Kind, holes: bool) -> List {
@@ -1178,7 +1187,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				self.scratch.items.push(Some(rest));
 				continue;
 			}
-			let (key, computed) = self.property_name();
+			let (key, computed) = self.outside_pattern(Self::property_name);
 			if self.error {
 				return key;
 			}
@@ -1205,7 +1214,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				let copy = self.ast.add(NodeKind::Identifier { name }, t.start, self.ast.node(key).end);
 				if self.tok.kind == Kind::Eq {
 					self.bump(true);
-					let right = self.assign();
+					let right = self.outside_pattern(Self::assign);
 					(self.add(NodeKind::AssignmentPattern { left: copy, right }, t.start), true)
 				} else {
 					(copy, true)

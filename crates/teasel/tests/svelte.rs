@@ -1025,6 +1025,23 @@ fn exponent_after_a_unary_expression_recovers() {
 	assert!(answer.contains(r#""pos":19,"#), "{answer}");
 }
 
+// a markup pattern's optional element is its own error, and an element of a pattern in its default
+// or key is the script grammar's
+#[test]
+fn only_a_markup_patterns_own_elements_are_not_optional() {
+	let ts = "<script lang=\"ts\"></script>";
+	for (source, said, pos) in [
+		("{#each x as [a = function(){ let [b?] = c }]}{/each}", "Unexpected token", 62),
+		("{#each x as {a = function(){ let [b?] = c }}}{/each}", "Unexpected token", 62),
+		("{#each x as {[function(){ let [b?] = c }()]: a}}{/each}", "Unexpected token", 59),
+		("{#each x as [[a?]]}{/each}", "A binding element cannot be optional", 41),
+		("{#each x as [{a}?]}{/each}", "A binding element cannot be optional", 40),
+	] {
+		let answer = svelte(&format!("{ts}{source}"), 0);
+		assert!(answer.contains(&format!(r#""args":["{said}"],"pos":{pos},"#)), "{source}: {answer}");
+	}
+}
+
 // a root style that `</style` does not close with `>` leaves it to the markup, which reads a
 // closing tag that closes nothing, as Svelte 5.47 did
 #[test]
