@@ -799,6 +799,18 @@ fn a_head_fails_as_sveltes() {
 	}
 }
 
+// an ambient class erases with its decorators, which never run
+#[test]
+fn erasing_takes_an_ambient_class_with_its_decorators() {
+	for source in ["<script lang=\"ts\">@d declare class A {}</script>", "<script lang=\"ts\">export @d declare class A {}</script>"] {
+		let answer = svelte(source, Options::ERASE);
+		assert!(
+			answer.contains(r#""typescript":[]"#) && !answer.contains("ClassDeclaration") && !answer.contains(r#""error":{"#),
+			"{source}: {answer}"
+		);
+	}
+}
+
 // erasing keeps a member a decorator runs on, declared or abstract, and lists the decorator
 #[test]
 fn erasing_keeps_what_a_decorator_runs_on() {
