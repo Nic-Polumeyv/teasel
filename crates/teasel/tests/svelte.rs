@@ -968,6 +968,10 @@ fn every_angle_bracket_opens_a_tag() {
 		("<p>1 <2</p>", 6, 8),
 		("{a}<{b}", 4, 7),
 		("<<", 1, 2),
+		// uppercase in Rust, but no capital letter (`Lu`) to Unicode 18.0.0, Rust 1.100's
+		("<Ⓐ />", 1, 2),
+		("<Ⅰ />", 1, 2),
+		("<🄰 />", 1, 3),
 	] {
 		let answer = svelte(source, 0);
 		assert!(

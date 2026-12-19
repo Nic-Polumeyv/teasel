@@ -265,11 +265,19 @@ fn own_rule(name: &str) -> Option<Rule> {
 	})
 }
 
+/// A capital letter, Unicode's `Lu`, which Svelte takes a component's name to start with: Rust's
+/// uppercase is those and Other_Uppercase, these ranges in PropList-18.0.0, the Unicode of the
+/// pinned Rust 1.100.
+fn capital(c: char) -> bool {
+	c.is_uppercase()
+		&& !matches!(c, '\u{2160}'..='\u{216F}' | '\u{24B6}'..='\u{24CF}' | '\u{1F130}'..='\u{1F149}' | '\u{1F150}'..='\u{1F169}' | '\u{1F170}'..='\u{1F189}')
+}
+
 /// A component name: capitalized, or a dotted path of identifiers.
 fn component_name(name: &str) -> bool {
 	let mut chars = name.chars();
 	let Some(first) = chars.next() else { return false };
-	if first.is_uppercase() {
+	if capital(first) {
 		return chars.all(|c| is_id_continue(c) || c == '.');
 	}
 	// Unicode's start of a name, which JavaScript's `$` and `_` are not
