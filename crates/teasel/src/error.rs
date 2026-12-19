@@ -300,6 +300,8 @@ codes! {
 	RequiredAfterOptional = "A required parameter or element cannot follow an optional one",
 	/// A rest parameter marked optional.
 	OptionalRest = "A rest parameter cannot be optional",
+	/// A `?` after an element of an array pattern in a component's markup.
+	OptionalBinding = "A binding element cannot be optional",
 	/// An optional parameter on a setter.
 	SetterOptionalParameter = "A 'set' accessor cannot have an optional parameter",
 	/// A default value on a setter's parameter.

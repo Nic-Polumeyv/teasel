@@ -4928,7 +4928,7 @@ validator/samples/dynamic-element-missing-tag/input.svelte b4517df15b38e8dc
 validator/samples/dynamic-element-this/input.svelte 8267e135139f4fc7
 validator/samples/each-block-destructured-object-rest-comma-after/input.svelte ad1811e223436581
 validator/samples/each-block-invalid-context/input.svelte 2aa377773bc1a294
-validator/samples/each-block-invalid-context-destructured/input.svelte 2696e703f5236864
+validator/samples/each-block-invalid-context-destructured/input.svelte 6dc80b64b9731772
 validator/samples/each-block-invalid-context-destructured-object/input.svelte 4f33c06df9a99fae
 validator/samples/each-block-multiple-children/input.svelte 580316764583772b
 validator/samples/empty-block/input.svelte 4d510c91270c0c9d

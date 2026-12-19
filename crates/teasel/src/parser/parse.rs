@@ -176,6 +176,9 @@ pub(crate) struct Parser<'a, const TS: bool> {
 	pub(super) tree_limit: usize,
 	/// Where the keyword read as a name stands: one spelled with an escape is no error there.
 	pub(super) liberal_at: u32,
+	/// A component's pattern or a snippet's parameters are read, where an array element marked
+	/// optional is an error of its own.
+	pub(super) pattern_host: bool,
 }
 
 static PREC: [u8; 256] = precedences();
@@ -829,6 +832,10 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		let argument = self.unary(false, &mut None);
 		if operator == UnaryOperator::Delete && !self.error {
 			self.check_delete(start, argument);
+		}
+		// a unary expression is no base of `**`: the error is the operator's, wherever the read ends
+		if self.tok.kind == Kind::StarStar && !self.error {
+			return self.raise(self.tok.start, Code::UnexpectedToken);
 		}
 		self.add(NodeKind::UnaryExpression { operator, argument }, start)
 	}

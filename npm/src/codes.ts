@@ -133,6 +133,7 @@ export const CODES = [
 	['optional_with_initializer', 'Parameter cannot have question mark and initializer'],
 	['required_after_optional', 'A required parameter or element cannot follow an optional one'],
 	['optional_rest', 'A rest parameter cannot be optional'],
+	['optional_binding', 'A binding element cannot be optional'],
 	['setter_optional_parameter', 'A \'set\' accessor cannot have an optional parameter'],
 	['setter_parameter_initializer', 'A \'set\' accessor parameter cannot have an initializer'],
 	['constructor_return_type', 'Type annotation cannot appear on a constructor declaration'],

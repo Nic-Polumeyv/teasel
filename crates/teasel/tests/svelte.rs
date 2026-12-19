@@ -874,6 +874,33 @@ fn typescript_without_lang_says_so() {
 	}
 }
 
+// a pattern in the markup reads as a binding, its errors Svelte's: a keyword where a name goes,
+// an array element marked optional; and `**` after a unary expression is the operator's error
+#[test]
+fn markup_patterns_fail_as_sveltes() {
+	let ts = "<script lang=\"ts\"></script>";
+	for (source, said, pos) in [
+		("{#each cases as [case]}{/each}".to_string(), "Unexpected keyword 'case'", 17),
+		("{#each a as {x: case}}{/each}".to_string(), "Unexpected keyword 'case'", 16),
+		("{#each a as [this]}{/each}".to_string(), "Unexpected keyword 'this'", 13),
+		("{@const [case] = a}".to_string(), "Unexpected keyword 'case'", 9),
+		("{#each a as [a = case]}{/each}".to_string(), "Unexpected token", 17),
+		(format!("{ts}{{#each xs as [x?]}}{{/each}}"), "A binding element cannot be optional", 41),
+		(format!("{ts}{{#snippet f([x?])}}{{/snippet}}"), "A binding element cannot be optional", 40),
+		("{-a**b}".to_string(), "Unexpected token", 3),
+		("{typeof a ** b}".to_string(), "Unexpected token", 10),
+	] {
+		let answer = svelte(&source, 0);
+		assert!(
+			answer.contains(&format!(r#""code":"js_parse_error","args":["{said}"],"pos":{pos},"#)),
+			"{source}: {answer}"
+		);
+	}
+	// a script's pattern keeps JavaScript's error
+	let answer = svelte("<script lang=\"ts\">let [x?] = a;</script>", 0);
+	assert!(answer.contains(r#""args":["Unexpected token"],"pos":24,"#), "{answer}");
+}
+
 // ── speed
 
 // cargo test --release --test svelte component_phases -- --ignored --nocapture; TEASEL_SVELTE_BENCH=file adds a component of its own

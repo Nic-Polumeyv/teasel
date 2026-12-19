@@ -1144,6 +1144,11 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			if self.error {
 				break;
 			}
+			if TS && self.pattern_host && self.tok.kind == Kind::Question {
+				let at = self.ast.node(item).start;
+				self.raise(at, Code::OptionalBinding);
+				break;
+			}
 		}
 	}
 
