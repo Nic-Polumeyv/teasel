@@ -648,6 +648,30 @@ fn a_block_has_one_shape() {
 	}
 }
 
+// a numeric character reference is the character Svelte decodes it to, in text and in an
+// attribute: NUL, a surrogate and what is past Unicode are U+FFFD
+#[test]
+fn a_numeric_reference_decodes_as_sveltes() {
+	for (reference, character) in [
+		("&#x1F600;", "\u{1f600}"),
+		("&#x10FFFF;", "\u{10ffff}"),
+		("&#x110000;", "\u{fffd}"),
+		("&#99999999999;", "\u{fffd}"),
+		("&#0;", "\u{fffd}"),
+		("&#xD800;", "\u{fffd}"),
+		("&#xDFFF;", "\u{fffd}"),
+		("&#x80;", "\u{20ac}"),
+		("&#x81;", "\u{81}"),
+	] {
+		let answer = svelte(&format!("<p>{reference}</p><p title=\"{reference}\"></p>"), 0);
+		assert_eq!(
+			answer.matches(&format!(r#""data":"{character}""#)).count(),
+			2,
+			"{reference}: {answer}"
+		);
+	}
+}
+
 // ── speed
 
 // cargo test --release --test svelte component_phases -- --ignored --nocapture; TEASEL_SVELTE_BENCH=file adds a component of its own
