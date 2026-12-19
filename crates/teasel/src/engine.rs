@@ -449,6 +449,25 @@ pub(crate) fn read<R>(
 	})
 }
 
+/// Whether a kind prints as a TypeScript node, read off the recipes here, as reading them at run
+/// time links them into the add-on (+43 KB).
+const TYPESCRIPT: [bool; KINDS.len()] = {
+	let mut out = [false; KINDS.len()];
+	let mut i = 0;
+	while i < KINDS.len() {
+		let mut j = 0;
+		while j < KINDS[i].len() {
+			if let Op::Type(t) | Op::Bare(t) = &KINDS[i][j] {
+				let t = t.as_bytes();
+				out[i] |= t.len() > 2 && t[0] == b'T' && t[1] == b'S';
+			}
+			j += 1;
+		}
+		i += 1;
+	}
+	out
+};
+
 /// A component's error, which Svelte says as `lang="ts"` forgotten when the component read as
 /// TypeScript parses and holds TypeScript.
 fn forgot_lang(ast: &mut Ast, source: &str, options: Options, error: SyntaxError) -> SyntaxError {
@@ -468,9 +487,7 @@ fn forgot_lang(ast: &mut Ast, source: &str, options: Options, error: SyntaxError
 		let kind = &retry.node(id).kind;
 		// a keyword type and a heritage clause name their type by a field, as a class field does
 		if matches!(kind, NodeKind::Keyword(_) | NodeKind::Heritage { .. })
-			|| KINDS[crate::layout::tag(kind as *const _ as *const u8)]
-				.iter()
-				.any(|op| matches!(op, Op::Type(t) | Op::Bare(t) if t.starts_with("TS")))
+			|| TYPESCRIPT[crate::layout::tag(kind as *const _ as *const u8)]
 		{
 			found = true;
 			break;
