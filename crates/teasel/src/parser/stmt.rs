@@ -1078,9 +1078,10 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		self.add(NodeKind::AssignmentPattern { left, right }, start)
 	}
 
-	/// What `read` reads in a pattern that is none of its elements, a default or a key: a markup
-	/// pattern's check of its own elements does not reach into it.
-	fn outside_pattern<T>(&mut self, read: impl FnOnce(&mut Self) -> T) -> T {
+	/// What `read` reads in a pattern that is none of its elements, a default, a key or a
+	/// decorator: a markup pattern's check of its own elements does not reach into it. A type reads
+	/// its parameters by a grammar of its own, which the check is not in.
+	pub(super) fn outside_pattern<T>(&mut self, read: impl FnOnce(&mut Self) -> T) -> T {
 		let host = std::mem::take(&mut self.pattern_host);
 		let value = read(self);
 		self.pattern_host = host;

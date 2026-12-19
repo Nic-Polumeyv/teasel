@@ -1114,6 +1114,10 @@ fn only_a_markup_patterns_own_elements_are_not_optional() {
 		("{#each x as {[function(){ let [b?] = c }()]: a}}{/each}", "Unexpected token", 59),
 		("{#each x as [[a?]]}{/each}", "A binding element cannot be optional", 41),
 		("{#each x as [{a}?]}{/each}", "A binding element cannot be optional", 40),
+		("{#snippet f(a = function([b?]){})}{/snippet}", "Unexpected token", 54),
+		("{#each x as [a = function([b?]){}]}{/each}", "Unexpected token", 55),
+		("{#snippet f(a: ([b?]) => void)}{/snippet}", "Unexpected token", 49),
+		("{#snippet f(@d(function([b?]){}) a)}{/snippet}", "Unexpected token", 53),
 	] {
 		let answer = svelte(&format!("{ts}{source}"), 0);
 		assert!(answer.contains(&format!(r#""args":["{said}"],"pos":{pos},"#)), "{source}: {answer}");
