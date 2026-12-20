@@ -93,22 +93,14 @@ pub(crate) mod word {
 	pub(crate) const KEYWORD: u8 = 32;
 	pub(crate) const EVAL: u8 = 64;
 
+	/// The facts of a word: most are ruled out by first byte and length, before the words are read.
+	#[inline(always)]
 	pub(crate) fn flags(word: &str) -> u8 {
-		let mut flags = match word.as_bytes() {
-			b"yield" => YIELD | STRICT,
-			b"await" => AWAIT,
-			b"arguments" => ARGUMENTS,
-			b"eval" => EVAL,
-			b"enum" => ENUM,
-			b"implements" | b"interface" | b"let" | b"package" | b"private" | b"protected" | b"public" | b"static" => {
-				STRICT
-			}
+		let bytes = word.as_bytes();
+		match bytes.first() {
+			Some(&first) if bytes.len() < 16 && super::LENGTHS[first as usize] >> bytes.len() & 1 != 0 => super::facts(bytes),
 			_ => 0,
-		};
-		if super::keyword_spelled(word.as_bytes()) != super::Kind::Ident {
-			flags |= KEYWORD;
 		}
-		flags
 	}
 }
 
@@ -184,6 +176,9 @@ pub(crate) struct LexError {
 
 /// The token is a template the text ends inside: an error once it is read as one.
 pub(crate) const BROKEN: u8 = 4;
+
+/// A word with facts that is no keyword, written without an escape.
+pub(crate) const SPECIAL: u8 = 32;
 
 /// Under recovery, no token: the one that did not lex was skipped, the cursor after it.
 const SKIPPED: u8 = 8;
@@ -465,7 +460,8 @@ impl<'a> Lexer<'a> {
 				return unpack(self.word_slow_pair(pos, end, flags, regex));
 			}
 			self.pos = end;
-			return token(pos, end, keyword_spelled(&bytes[pos..end]), flags);
+			let (kind, mark) = classified(&bytes[pos..end]);
+			return token(pos, end, kind, flags | mark);
 		}
 		let kind = SINGLE[b as usize];
 		if kind != Kind::Eof {
@@ -529,7 +525,9 @@ impl<'a> Lexer<'a> {
 					if bytes.get(end).is_some_and(|&b| b == b'\\' || b >= 0x80) {
 						return self.word_slow(start, end, Kind::Ident, flags, regex);
 					}
-					(keyword_spelled(&bytes[start..end]), end)
+					let (kind, mark) = classified(&bytes[start..end]);
+					flags |= mark;
+					(kind, end)
 				}
 				Lead::Single => (SINGLE[b as usize], pos + 1),
 				Lead::Dot => match (bytes.get(pos + 1), bytes.get(pos + 2)) {
@@ -841,7 +839,9 @@ impl<'a> Lexer<'a> {
 		let mut kind = kind;
 		if kind == Kind::Ident {
 			if flags & ESCAPED == 0 {
-				kind = keyword_spelled(&bytes[start..pos]);
+				let (plain, mark) = classified(&bytes[start..pos]);
+				kind = plain;
+				flags |= mark;
 			} else {
 				let mut values = values::Values::default();
 				let word = values.word(self.src, start, pos);
@@ -1159,10 +1159,40 @@ fn ident_end(bytes: &[u8], mut pos: usize) -> usize {
 	pos
 }
 
-#[inline(always)]
-fn keyword_spelled(word: &[u8]) -> Kind {
-	use Kind::*;
-	match word {
+macro_rules! words {
+	(keywords { $($keyword:literal => $kind:ident,)* } names { $($name:literal => $facts:expr,)* }) => {
+		/// A word's kind and its token's flag: a keyword, or a name that is more than one somewhere.
+		#[inline(always)]
+		fn classified(word: &[u8]) -> (Kind, u8) {
+			match word {
+				$($keyword => (Kind::$kind, 0),)*
+				// an arm for each name read 0.48M more instructions over 2 MB of modules than the one arm
+				$($name)|* => (Kind::Ident, SPECIAL),
+				_ => (Kind::Ident, 0),
+			}
+		}
+
+		fn facts(word: &[u8]) -> u8 {
+			use word::*;
+			match word {
+				$($keyword => KEYWORD,)*
+				$($name => $facts,)*
+				_ => 0,
+			}
+		}
+
+		/// By first byte, the lengths of the words.
+		const LENGTHS: [u16; 256] = {
+			let mut lengths = [0u16; 256];
+			$(lengths[$keyword[0] as usize] |= 1 << $keyword.len();)*
+			$(lengths[$name[0] as usize] |= 1 << $name.len();)*
+			lengths
+		};
+	};
+}
+
+words! {
+	keywords {
 		b"do" => Do,
 		b"if" => If,
 		b"in" => In,
@@ -1198,8 +1228,27 @@ fn keyword_spelled(word: &[u8]) -> Kind {
 		b"debugger" => Debugger,
 		b"function" => Function,
 		b"instanceof" => Instanceof,
-		_ => Ident,
 	}
+	names {
+		b"let" => STRICT,
+		b"enum" => ENUM,
+		b"eval" => EVAL,
+		b"await" => AWAIT,
+		b"yield" => YIELD | STRICT,
+		b"public" => STRICT,
+		b"static" => STRICT,
+		b"package" => STRICT,
+		b"private" => STRICT,
+		b"arguments" => ARGUMENTS,
+		b"interface" => STRICT,
+		b"protected" => STRICT,
+		b"implements" => STRICT,
+	}
+}
+
+#[inline(always)]
+fn keyword_spelled(word: &[u8]) -> Kind {
+	classified(word).0
 }
 
 /// The end of the digits from `from`, separators checked; a misplaced separator's rule and place.
