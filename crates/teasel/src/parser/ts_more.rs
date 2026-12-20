@@ -481,8 +481,9 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			}
 			return Some(node);
 		}
+		// `+` and `-` start an operand here on any line, as TypeScript reads them
 		if (Kind::Gt as u8..=Kind::GtEq as u8).contains(&(self.tok.kind as u8))
-			|| self.tok.kind == Kind::Lt
+			|| matches!(self.tok.kind, Kind::Lt | Kind::Plus | Kind::Minus)
 			|| self.src.as_bytes().get(self.prev_end as usize) == Some(&b'=')
 			|| (self.tok.kind != Kind::ParenL
 				&& self.starts_expression()
