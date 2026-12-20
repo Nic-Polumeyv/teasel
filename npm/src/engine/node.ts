@@ -17,8 +17,11 @@ function bytes(text: string) {
 	return room.subarray(0, written);
 }
 
-export const engine: Engine = native === undefined ? compile() : {
+// the addon is one per process, this module one per evaluation: a module loaded again keeps views of its own
+const parse = native?.open();
+
+export const engine: Engine = native === undefined || parse === undefined ? compile() : {
 	layout: native.layout,
 	// a copy of the array the addon keeps and sets: whoever kept the last one sees that a view in it changed
-	parse: (source, word) => (tree = native.parse(bytes(source), word)?.slice() ?? tree),
+	parse: (source, word) => (tree = parse(bytes(source), word)?.slice() ?? tree),
 };

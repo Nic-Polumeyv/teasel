@@ -62,6 +62,11 @@ impl<'a> Reader<'a> {
 		each!(self, parser => parser.ast)
 	}
 
+	/// Where the last token read ends.
+	pub(crate) fn last_end(&self) -> u32 {
+		each!(self, parser => parser.prev_end)
+	}
+
 	/// The comments read so far.
 	pub(crate) fn comments(&mut self) -> &mut Vec<Comment> {
 		each!(self, parser => &mut parser.lexer.comments)
@@ -227,6 +232,8 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			forced_stop: None,
 			tree_limit: 16 * src.len() + 256,
 			liberal_at: u32::MAX,
+			pattern_host: false,
+			reads_program: false,
 		}
 	}
 
@@ -277,6 +284,8 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		self.stop_word_at = None;
 		self.forced_stop = None;
 		self.liberal_at = u32::MAX;
+		self.pattern_host = false;
+		self.reads_program = false;
 		self.scratch.items.clear();
 		self.scratch.checks.clear();
 		if TS {
@@ -326,6 +335,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		let whole = self.src;
 		self.narrow(&whole[..end as usize]);
 		self.begin(start, "", self.options.has(Options::ERROR_RECOVERY));
+		self.reads_program = true;
 		let program = match self.program_from(start, script) {
 			Some(program) => Ok(program),
 			None => self.failure(),
@@ -424,17 +434,11 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	/// An assignment target on its own: an identifier or a destructuring pattern, as it would
 	/// appear on the left of `=`.
 	fn pattern_root(&mut self) -> NodeId {
-		let mut errors = Some(super::checks::Facts::default());
-		let start = self.tok.start;
-		let expression = match self.tok.kind {
-			Kind::BraceL => self.object(start, &mut errors),
-			Kind::BracketL => self.array(start, &mut errors),
-			_ => self.ident(),
-		};
+		self.pattern_host = true;
+		let pattern = self.binding_atom();
 		if self.error {
-			return expression;
+			return pattern;
 		}
-		let pattern = self.make_pattern(expression, errors);
 		self.check_lval_pattern(pattern, super::checks::Binding::None, false);
 		if TS && !self.error && self.tok.kind == Kind::Colon {
 			let annotation = self.parse_type_annotation(true, None);
@@ -449,6 +453,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	/// A parenthesized parameter list on its own, read as an arrow function's would be, in the
 	/// enclosing scope.
 	fn params_root(&mut self) -> List {
+		self.pattern_host = true;
 		let outer = (self.yield_pos, self.await_pos);
 		// a binding follows: no regular expression starts there
 		self.expect(Kind::ParenL, false);
@@ -567,7 +572,8 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				self.nest -= 1;
 			}
 		}
-		if (first || self.ends_operand(prev)) && self.stop_hit && !(TS && self.reads_stop()) {
+		// a word the host stops at is an identifier where the read starts, as it is to Svelte
+		if ((first && t.kind != Kind::Ident) || self.ends_operand(prev)) && self.stop_hit && !(TS && self.reads_stop()) {
 			self.stop_here();
 		}
 	}

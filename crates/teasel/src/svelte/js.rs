@@ -120,10 +120,17 @@ impl<'a> Walker<'a> {
 		None
 	}
 
-	/// What the parser read at the cursor, which moves past it.
+	/// What the parser read at the cursor, which moves past it. JavaScript that fails at the end
+	/// of the input ran into it, which Svelte says as `unexpected_eof`.
 	fn moved<T>(&mut self, (read, end, stopped): Read<T>) -> Result<T> {
 		self.stopped = stopped;
-		let root = read?;
+		let root = read.map_err(|error| {
+			if error.pos == self.len() && error.code.sentence().is_some() {
+				self.error(error.pos, error.pos, Code::UnexpectedEof, &[])
+			} else {
+				error
+			}
+		})?;
 		self.at = end;
 		Ok(root)
 	}

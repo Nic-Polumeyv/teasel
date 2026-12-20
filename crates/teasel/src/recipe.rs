@@ -268,6 +268,7 @@ pub(crate) static KINDS: ByKind = {
 		NumberLiteral: &[Type("Literal"), Float("value", at!(value)), Inner("raw", 0, 0)],
 		BigIntLiteral: &[Type("Literal"), BigIntValue("value"), Inner("raw", 0, 0), BigInt],
 		StringLiteral: &[Type("Literal"), Str("value", at!(value)), Inner("raw", 0, 0)],
+		TagLiteral: &[Type("Literal"), Str("value", at!(value)), Str("raw", at!(raw))],
 		BooleanLiteral: &[Type("Literal"), Bool("value", at!(value)), Inner("raw", 0, 0)],
 		NullLiteral: &[Type("Literal"), Null("value"), Inner("raw", 0, 0)],
 		RegExpLiteral: &[Type("Literal"), RegExp("value", at!(pattern), at!(flags)), Inner("raw", 0, 0), Object("regex", &[Str("pattern", at!(pattern)), Str("flags", at!(flags))])],

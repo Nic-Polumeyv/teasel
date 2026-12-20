@@ -284,6 +284,7 @@ TSUndefinedKeyword
 TSUnionType
 TSUnknownKeyword
 TSVoidKeyword
+TagLiteral
 TaggedTemplateExpression
 TemplateElement
 TemplateLiteral

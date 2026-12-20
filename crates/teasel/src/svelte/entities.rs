@@ -4,28 +4,22 @@
 use std::borrow::Cow;
 
 // code points a browser repairs when a reference names them
-const WINDOWS_1252: [u32; 32] = [
-	8364, 129, 8218, 402, 8222, 8230, 8224, 8225, 710, 8240, 352, 8249, 338, 141, 381, 143, 144, 8216, 8217, 8220,
-	8221, 8226, 8211, 8212, 732, 8482, 353, 8250, 339, 157, 382, 376,
+const WINDOWS_1252: [char; 32] = [
+	'\u{20ac}', '\u{81}', '\u{201a}', '\u{192}', '\u{201e}', '\u{2026}', '\u{2020}', '\u{2021}', '\u{2c6}', '\u{2030}',
+	'\u{160}', '\u{2039}', '\u{152}', '\u{8d}', '\u{17d}', '\u{8f}', '\u{90}', '\u{2018}', '\u{2019}', '\u{201c}',
+	'\u{201d}', '\u{2022}', '\u{2013}', '\u{2014}', '\u{2dc}', '\u{2122}', '\u{161}', '\u{203a}', '\u{153}', '\u{9d}',
+	'\u{17e}', '\u{178}',
 ];
 
-fn valid_code(code: u32, attribute: bool) -> u32 {
-	if code == 10 && !attribute {
-		return 32;
+/// The character a reference to `code` stands for: NUL, a surrogate and what is past Unicode
+/// are U+FFFD.
+fn character(code: u32, attribute: bool) -> char {
+	match code {
+		10 if !attribute => ' ',
+		128..=159 => WINDOWS_1252[code as usize - 128],
+		0 => '\u{fffd}',
+		_ => char::from_u32(code).unwrap_or('\u{fffd}'),
 	}
-	if code < 128 {
-		return code;
-	}
-	if code <= 159 {
-		return WINDOWS_1252[code as usize - 128];
-	}
-	if (55296..=57343).contains(&code) {
-		return 0;
-	}
-	if code <= 0x2ffff || (0xe0000..=0xe007f).contains(&code) || (0xe0100..=0xe01ef).contains(&code) {
-		return code;
-	}
-	0
 }
 
 /// Character references decoded as the browser would: the longest named reference wins, and in
@@ -60,7 +54,7 @@ pub(crate) fn decode(raw: &str, attribute: bool) -> Cow<'_, str> {
 				.take_while(|b| if hex { b.is_ascii_hexdigit() } else { b.is_ascii_digit() })
 				.count();
 			if len > 0 {
-				code = u32::from_str_radix(&digits[..len], if hex { 16 } else { 10 }).ok();
+				code = Some(u32::from_str_radix(&digits[..len], if hex { 16 } else { 10 }).unwrap_or(u32::MAX));
 				consumed = 1 + usize::from(hex) + len;
 				if rest.as_bytes().get(consumed) == Some(&b';') {
 					consumed += 1;
@@ -90,9 +84,9 @@ pub(crate) fn decode(raw: &str, attribute: bool) -> Cow<'_, str> {
 				break;
 			}
 		}
-		match code.filter(|&c| c != 0) {
+		match code {
 			Some(code) => {
-				out.push(char::from_u32(valid_code(code, attribute)).unwrap_or('\0'));
+				out.push(character(code, attribute));
 				out.extend(mark);
 				i += 1 + consumed;
 			}

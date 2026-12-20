@@ -5,7 +5,7 @@ use crate::ast::{Ast, List, NodeId, NodeKind, VariableKind};
 use crate::error::{Code, SyntaxError};
 use crate::parser::scan::is_space;
 use crate::parser::unicode::{is_id_continue, is_id_start};
-use crate::parser::Result;
+use crate::parser::{Options, Result};
 
 /// A construct that starts with `{`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -231,7 +231,7 @@ impl<'a> Walker<'a> {
 	}
 
 	/// Whitespace and comments from `i` on: what may stand between a marker's parts.
-	fn trivia(&self, mut i: usize) -> usize {
+	pub(super) fn trivia(&self, mut i: usize) -> usize {
 		let len = self.src.len();
 		loop {
 			let rest = &self.src[i..];
@@ -594,8 +594,8 @@ impl<'a> Walker<'a> {
 		self.space();
 		let init_at = self.at;
 		let init = self.unmarked("")?;
-		let declarator_end = self.at;
 		let init_node = *self.tree().node(init);
+		let declarator_end = self.reader.last_end().max(init_node.end);
 		if matches!(init_node.kind, NodeKind::SequenceExpression { .. })
 			&& !self.src[init_at as usize..init_node.start as usize].contains('(')
 		{
@@ -618,6 +618,24 @@ impl<'a> Walker<'a> {
 			keyword,
 			end,
 		))
+	}
+
+	/// Under recovery, a head whose expression took the word after it for a property, `{#each a. as
+	/// b}`: Svelte reads the pattern after the word, up to `stop`, an empty identifier standing for
+	/// the expression.
+	fn read_as_property(&mut self, expression: NodeId, word: &str, stop: &'static str) -> Result<Option<(NodeId, NodeId)>> {
+		let before = self.at - word.len() as u32;
+		let read = *self.tree().node(expression);
+		if !self.recovering()
+			|| self.matches("}")
+			|| !self.src[..self.at as usize].ends_with(word)
+			|| read.end <= before + 1
+		{
+			return Ok(None);
+		}
+		let pattern = self.pattern(stop)?;
+		// the word may be all the expression read, `{#await then x}`
+		Ok(Some((self.placeholder(read.start, before.max(read.start)), pattern)))
 	}
 
 	/// The pattern at the cursor, after a word of a block's that ended at `word`: whitespace
@@ -656,24 +674,14 @@ impl<'a> Walker<'a> {
 		self.error(at, at, Code::ExpectedToken, &["}"])
 	}
 
-	/// What Svelte says of a snippet's parameters that do not read: it wants their parentheses
+	/// What Svelte says of a snippet's parameters that do not read: it wants their parenthesis
 	/// before it reads what is in them.
 	#[cold]
 	fn parameters_error(&mut self, error: Box<SyntaxError>) -> Box<SyntaxError> {
-		let (at, len) = (self.at, self.len());
 		if self.byte() != Some(b'(') {
-			return self.error(at, at, Code::ExpectedToken, &["("]);
+			return self.error(self.at, self.at, Code::ExpectedToken, &["("]);
 		}
-		let mut depth = 0;
-		for byte in self.rest().bytes() {
-			match byte {
-				b'(' => depth += 1,
-				b')' if depth == 1 => return error,
-				b')' => depth -= 1,
-				_ => {}
-			}
-		}
-		self.error(len, len, Code::ExpectedToken, &[")"])
+		error
 	}
 
 	/// A declaration after its `{`: a `let` or `const` declaration, or, when `type` reads as an
@@ -686,10 +694,7 @@ impl<'a> Walker<'a> {
 		}
 		let at = self.at;
 		let comments = self.reader.comments().len();
-		let statement = match self.statement() {
-			Err(error) if error.pos == self.len() => return self.fail(error.pos, error.pos, Code::UnexpectedEof, &[]),
-			read => read?,
-		};
+		let statement = self.statement()?;
 		let kind = self.tree().node(statement).kind;
 		match kind {
 			NodeKind::VariableDeclaration {
@@ -766,6 +771,9 @@ impl<'a> Walker<'a> {
 					self.space();
 					let context = self.pattern_after(word, ", ( }")?;
 					open.set(CONTEXT, Slot::Node(context));
+				} else if let Some((expression, context)) = self.read_as_property(expression, " as ", ", ( }")? {
+					open.slots[EXPRESSION] = Some(Slot::Node(expression));
+					open.set(CONTEXT, Slot::Node(context));
 				}
 				self.space();
 				if self.matches(",") {
@@ -797,7 +805,7 @@ impl<'a> Walker<'a> {
 				let expression = self.expression_of("then catch }")?;
 				open.set(EXPRESSION, Slot::Node(expression));
 				self.space();
-				let (slot, first) = if self.word("then") {
+				let (slot, mut first) = if self.word("then") {
 					(VALUE, THEN)
 				} else if self.word("catch") {
 					(ERROR, CATCH)
@@ -817,6 +825,15 @@ impl<'a> Walker<'a> {
 					}
 				}
 				self.space();
+				if slot == NONE {
+					for (word, slot, body) in [(" then ", VALUE, THEN), (" catch ", ERROR, CATCH)] {
+						if let Some((expression, pattern)) = self.read_as_property(expression, word, "}")? {
+							open.slots[EXPRESSION] = Some(Slot::Node(expression));
+							open.set(slot, Slot::Node(pattern));
+							first = body;
+						}
+					}
+				}
 				if !self.eat("}") {
 					let pattern = slot != NONE && open.slots[slot].is_none();
 					self.report(|walker| walker.branch_end_error(pattern, slot == NONE))?;
@@ -835,6 +852,9 @@ impl<'a> Walker<'a> {
 				open.set(EXPRESSION, Slot::Node(name));
 				self.space();
 				if self.matches("<") {
+					if !self.options.has(Options::TYPESCRIPT) {
+						self.report_at(self.at, self.at, Code::ExpectedToken, &["("])?;
+					}
 					self.space();
 					let parameters = self.type_parameters()?;
 					let node = *self.tree().node(parameters);

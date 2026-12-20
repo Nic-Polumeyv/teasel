@@ -836,7 +836,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	pub(super) fn parameter(&mut self, allow_modifiers: bool) -> NodeId {
 		let mut decorators = Vec::new();
 		while self.tok.kind == Kind::At {
-			let decorator = self.parse_decorator();
+			let decorator = self.outside_pattern(Self::parse_decorator);
 			if self.error {
 				return decorator;
 			}
@@ -906,7 +906,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		} else if self.tok.kind == Kind::Eq {
 			let left_start = self.start_of(left);
 			self.bump(true);
-			let right = self.assign();
+			let right = self.outside_pattern(Self::assign);
 			self.add(NodeKind::AssignmentPattern { left, right }, left_start)
 		} else {
 			left

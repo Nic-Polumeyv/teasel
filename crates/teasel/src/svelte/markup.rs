@@ -91,6 +91,14 @@ pub(crate) fn closing_tag(rest: &str, name: &str) -> Option<usize> {
 	tail.find('>').map(|i| head + i + 1)
 }
 
+/// The length of a root script's or style's closer at the start of `rest`, as Svelte reads it:
+/// `</name` in lowercase, whitespace, `>`.
+pub(super) fn root_closer(rest: &str, name: &str) -> Option<usize> {
+	let after = rest.strip_prefix("</")?.strip_prefix(name)?;
+	let spaces = after.len() - after.trim_start_matches(is_space).len();
+	after[spaces..].starts_with('>').then_some(2 + name.len() + spaces + 1)
+}
+
 /// What reading an attribute gives: its node, and the kind and name it must not repeat on the
 /// element, when it has such a name.
 pub(crate) type Attribute = (NodeId, Option<(Once, StrId)>);
@@ -257,14 +265,45 @@ fn own_rule(name: &str) -> Option<Rule> {
 	})
 }
 
+/// `text` as a single-quoted JavaScript string: Svelte main quotes the source text, which for
+/// `this="a'b"` prints a syntax error and for `this="a&amp;b"` a string other than the value.
+fn quoted(text: &str) -> String {
+	let mut out = String::with_capacity(text.len() + 2);
+	out.push('\'');
+	for c in text.chars() {
+		match c {
+			'\'' | '\\' => {
+				out.push('\\');
+				out.push(c);
+			}
+			'\n' => out.push_str("\\n"),
+			'\r' => out.push_str("\\r"),
+			'\u{2028}' => out.push_str("\\u2028"),
+			'\u{2029}' => out.push_str("\\u2029"),
+			_ => out.push(c),
+		}
+	}
+	out.push('\'');
+	out
+}
+
+/// A capital letter, Unicode's `Lu`, which Svelte takes a component's name to start with: Rust's
+/// uppercase is those and Other_Uppercase, these ranges in PropList-18.0.0, the Unicode of the
+/// pinned Rust 1.100.
+fn capital(c: char) -> bool {
+	c.is_uppercase()
+		&& !matches!(c, '\u{2160}'..='\u{216F}' | '\u{24B6}'..='\u{24CF}' | '\u{1F130}'..='\u{1F149}' | '\u{1F150}'..='\u{1F169}' | '\u{1F170}'..='\u{1F189}')
+}
+
 /// A component name: capitalized, or a dotted path of identifiers.
 fn component_name(name: &str) -> bool {
 	let mut chars = name.chars();
 	let Some(first) = chars.next() else { return false };
-	if first.is_uppercase() {
+	if capital(first) {
 		return chars.all(|c| is_id_continue(c) || c == '.');
 	}
-	if !is_id_start(first) || !name.contains('.') {
+	// Unicode's start of a name, which JavaScript's `$` and `_` are not
+	if !is_id_start(first) || first == '$' || first == '_' || !name.contains('.') {
 		return false;
 	}
 	let mut parts = name.split('.');
@@ -354,15 +393,9 @@ impl<'a> Walker<'a> {
 		self.text_data(self.attribute_chunk(id)?)
 	}
 
-	/// Whether a `<` at `i` starts a tag: a name, a closing tag or a comment follows.
-	pub(super) fn tag_start(&self, i: usize) -> bool {
-		let bytes = self.src.as_bytes();
-		bytes[i] == b'<' && !matches!(bytes.get(i + 1), Some(b) if !b.is_ascii_alphabetic() && *b != b'/' && *b != b'!')
-	}
-
-	/// Where the first closing tag of `name` starts and where it ends, from the cursor; the length
-	/// twice when there is none.
-	pub(super) fn closing(&self, name: &str) -> (u32, u32) {
+	/// Where the first closing tag of `name` that `closer` reads starts and where it ends, from the
+	/// cursor; the length twice when there is none.
+	pub(super) fn closing(&self, name: &str, closer: fn(&str, &str) -> Option<usize>) -> (u32, u32) {
 		let bytes = self.src.as_bytes();
 		let mut at = self.at as usize;
 		// found by `str::find`, a pass over Svelte's tests took 1% longer
@@ -371,7 +404,7 @@ impl<'a> Walker<'a> {
 			if at >= bytes.len() {
 				return (self.len(), self.len());
 			}
-			if let Some(len) = closing_tag(&self.src[at..], name) {
+			if let Some(len) = closer(&self.src[at..], name) {
 				return (at as u32, (at + len) as u32);
 			}
 			at += 1;
@@ -539,7 +572,11 @@ impl<'a> Walker<'a> {
 			None if component_name(name) => rule(ElementType::Component),
 			None if valid_name(name) => rule(ElementType::RegularElement),
 			None if typing => rule(ElementType::Component),
-			None => return self.fail(name_span.0, name_span.1, Code::TagInvalidName, &[]),
+			None => {
+				// under recovery the read goes on after the `<`, which a tag that follows may close on
+				self.at = start;
+				return self.fail(name_span.0, name_span.1, Code::TagInvalidName, &[]);
+			}
 		};
 		if rule.root {
 			if self.once.contains(&rule.ty) {
@@ -641,14 +678,14 @@ impl<'a> Walker<'a> {
 					match chunk.map(|node| (node.kind, node)) {
 						Some((NodeKind::ExpressionTag { expression }, _)) => expression,
 						Some((NodeKind::Text | NodeKind::TextDecoded { .. }, node)) if text => {
+							let text = &self.src[node.start as usize..node.end as usize];
 							let value = match node.kind {
 								NodeKind::TextDecoded { data } => data,
-								_ => {
-									let src = self.src;
-									self.intern(&src[node.start as usize..node.end as usize])
-								}
+								_ => self.intern(text),
 							};
-							self.ast().add(NodeKind::StringLiteral { value }, node.start, node.end)
+							let raw = quoted(self.tree().strings.get(value));
+							let raw = self.intern(&raw);
+							self.ast().add(NodeKind::TagLiteral { value, raw }, node.start, node.end)
 						}
 						_ => {
 							let node = *self.tree().node(id);
@@ -669,7 +706,7 @@ impl<'a> Walker<'a> {
 		}
 		if style {
 			self.expect(">")?;
-			let node = self.style_sheet(start, name, attributes)?;
+			let node = self.style_sheet(start, attributes)?;
 			let Some(Frame::Root { css, .. }) = self.frames.first_mut() else {
 				unreachable!()
 			};
@@ -703,7 +740,7 @@ impl<'a> Walker<'a> {
 		}
 		if rule.raw {
 			let content_start = self.at;
-			let (close, end) = self.closing(name);
+			let (close, end) = self.closing(name, closing_tag);
 			self.at = end;
 			let node = self.ast().add(NodeKind::Text, content_start, close);
 			if close == self.len() {
@@ -734,7 +771,7 @@ impl<'a> Walker<'a> {
 	fn script(&mut self, start: u32, name: &str, attributes: Vec<NodeId>) -> Result<()> {
 		self.expect(">")?;
 		let content_start = self.at;
-		let (close, end) = self.closing(name);
+		let (close, end) = self.closing(name, root_closer);
 		if close == self.len() {
 			let len = self.len();
 			if content_start == len {
@@ -969,7 +1006,7 @@ impl<'a> Walker<'a> {
 			} else {
 				Held::Flag
 			};
-			if has_value {
+			if has_value && !self.untyped(value) {
 				end = self.at;
 			}
 			let name_id = self.intern(name);
@@ -981,7 +1018,7 @@ impl<'a> Walker<'a> {
 		} else {
 			Held::Flag
 		};
-		if has_value {
+		if has_value && !self.untyped(value) {
 			end = self.at;
 		}
 		if arg.is_empty() {
@@ -1049,6 +1086,12 @@ impl<'a> Walker<'a> {
 		Ok(Some((node, key)))
 	}
 
+	/// Under recovery, whether an attribute's value is still to be typed: such an attribute ends at
+	/// its name, a printer reading a directive as its shorthand.
+	fn untyped(&self, value: Held) -> bool {
+		self.recovering() && matches!(value, Held::Chunks(list) if self.tree().list(list).is_empty())
+	}
+
 	/// An attribute value: text with expressions, or one expression on its own; a slash right
 	/// before `>` is the value, `<a href=/>`.
 	fn plain_value(&mut self, pattern: bool) -> Result<Held> {
@@ -1077,12 +1120,13 @@ impl<'a> Walker<'a> {
 		let chunks = self.sequence(done, "in attribute value", pattern)?;
 		if chunks.is_empty() && quote.is_none() {
 			let at = self.at;
-			return self.fail(at, at, Code::ExpectedAttributeValue, &[]);
+			// under recovery a value still to be typed is an empty list, which a printer reads as `""`
+			self.report_at(at, at, Code::ExpectedAttributeValue, &[])?;
 		}
 		if quote.is_some() && self.char() == quote {
 			self.at += 1;
 		}
-		let value = if quote.is_some() || chunks.len() > 1 || self.text_data(chunks[0]).is_some() {
+		let value = if quote.is_some() || chunks.len() != 1 || self.text_data(chunks[0]).is_some() {
 			Held::Chunks(self.list(&chunks))
 		} else {
 			Held::Tag(chunks[0])
@@ -1184,9 +1228,35 @@ impl<'a> Walker<'a> {
 		}
 	}
 
+	/// Under recovery, steps over each `{` among the attributes that no name, block, tag or `}`
+	/// follows before the tag ends, as a printer cannot place one; says whether it stepped.
+	#[cold]
+	fn skip_unclosed(&mut self) -> bool {
+		let from = self.at;
+		while self.byte() == Some(b'{') {
+			let after = self.trivia(self.at as usize + 1);
+			if self.src[after..].chars().next().is_some_and(|c| is_id_start(c) || matches!(c, '#' | ':' | '/' | '@' | '.')) {
+				break;
+			}
+			let (looked, stop) = self.ahead;
+			if !(looked..=stop).contains(&self.at) {
+				let rest = self.rest();
+				self.ahead = (self.at, self.at + rest.find(['}', '>', '<']).unwrap_or(rest.len()) as u32);
+			}
+			if self.src.as_bytes().get(self.ahead.1 as usize) == Some(&b'}') {
+				break;
+			}
+			self.at = after as u32;
+		}
+		self.at != from
+	}
+
 	/// What a `{` among the attributes starts: a tag that stands there, the shorthand `{name}`,
 	/// or under recovery the end of the attributes.
 	fn among_attributes(&mut self, start: u32) -> Result<Option<Attribute>> {
+		if self.recovering() && self.skip_unclosed() {
+			return self.attribute();
+		}
 		let mut marks = Vec::new();
 		let (whole, reached) = self.scan(start, &mut marks);
 		let shorthand_end = start + 1;

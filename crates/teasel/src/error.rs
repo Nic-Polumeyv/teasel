@@ -73,6 +73,9 @@ codes! {
 	TreeSize = "Maximum tree size exceeded",
 	/// TypeScript syntax in a parse without `typescript`.
 	NotTypescript = "TypeScript syntax in JavaScript",
+	/// An error in a component without `lang="ts"` that reads as TypeScript; `args` holds what the
+	/// error says.
+	ForgotLang = "{} (did you forget to add `lang=\"ts\"`?)",
 	/// A comment the text ends inside.
 	UnterminatedComment = "Unterminated comment",
 	/// A string the line or text ends inside.
@@ -297,6 +300,8 @@ codes! {
 	RequiredAfterOptional = "A required parameter or element cannot follow an optional one",
 	/// A rest parameter marked optional.
 	OptionalRest = "A rest parameter cannot be optional",
+	/// A `?` after an element of an array pattern in a component's markup.
+	OptionalBinding = "A binding element cannot be optional",
 	/// An optional parameter on a setter.
 	SetterOptionalParameter = "A 'set' accessor cannot have an optional parameter",
 	/// A default value on a setter's parameter.

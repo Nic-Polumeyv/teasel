@@ -1070,10 +1070,12 @@ function comments(S: State, parent: Decoded | undefined): Decoded[] {
 const filled = (tree: Tree, words: Uint32Array, at: number) => (words[lens + at] === 0 ? null : (tree[at] as Uint32Array).subarray(0, words[lens + at]));
 
 const lens = 2;
-// `words[0]`: the root by number. `words[lens - 1]`: the options the answer was read with, TypeScript on when a component's script tag said so and erasure off where nothing is TypeScript, and whether the parse failed; each view's length follows it
+// `words[0]`: the root by number. `words[lens - 1]`: the options the answer was read with, TypeScript on when a component's script tag said so and erasure off where nothing is TypeScript, whether the parse failed and whether its error says `lang="ts"` is missing; each view's length follows it
 /** The engine's option word bit by bit, as `Options` in parser/mod.rs has it. */
 export const WORD = { typescript: 1, erase: 2, errorRecovery: 4, css: 1 << 8, svelte: 1 << 9 } as const;
 const FAILED = 1 << 31;
+const FORGOT_LANG = 1 << 30;
+const [UNEXPECTED, FORGOT] = (['unexpected_token', 'forgot_lang'] as const).map((name) => CODES.find(([code]) => code === name)![1]!);
 
 function table(S: State, tree: Tree, words: Uint32Array, rows: Rows, at: number): Decoded[] {
 	const build = rows.build;
@@ -1092,14 +1094,15 @@ function failure(C: Compiled, tree: Tree, words: Uint32Array, at: At, source: st
 	const ids = [words[e + 3], words[e + 4]].filter((id) => id !== NONE);
 	const told = strings(C, tree, words, at, ids);
 	const args = ids.map((id) => told[id]);
-	return failed(CODES[words[e]], args, words[e + 1], words[e + 2], source);
+	return failed(CODES[words[e]], args, words[e + 1], words[e + 2], source, (words[lens - 1] & FORGOT_LANG) !== 0);
 }
 
-/** The answer of a parse that failed with `code`: one of Svelte's as it stands, a JavaScript one as `js_parse_error` at `pos`, its arguments in its sentence. */
-export function failed([code, sentence]: (typeof CODES)[number], args: readonly string[], pos: number, end: number, text: string): Decoded {
+/** The answer of a parse that failed with `code`: one of Svelte's as it stands, a JavaScript one as `js_parse_error` at `pos`, its arguments in its sentence; `forgot`, in a sentence saying `lang="ts"` is missing. */
+export function failed([code, sentence]: (typeof CODES)[number], args: readonly string[], pos: number, end: number, text: string, forgot = false): Decoded {
 	const answer: Decoded = new Answer(null, text);
 	let n = 0;
-	answer.error = sentence === undefined ? { code, args, pos, end } : { code: 'js_parse_error', args: [sentence.replace(/\{\}/g, () => args[n++])], pos, end: pos };
+	const said = forgot ? FORGOT.replace('{}', () => sentence ?? UNEXPECTED) : sentence;
+	answer.error = said === undefined ? { code, args, pos, end } : { code: 'js_parse_error', args: [said.replace(/\{\}/g, () => args[n++])], pos, end: pos };
 	return answer;
 }
 

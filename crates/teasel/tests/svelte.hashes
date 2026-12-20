@@ -1,4 +1,4 @@
-compiler-errors/samples/attribute-empty/main.svelte 9598a56202c51fd2
+compiler-errors/samples/attribute-empty/main.svelte c806d7ea65d15ff0
 compiler-errors/samples/attribute-sequence-expression/main.svelte 7c34a142485a94bd
 compiler-errors/samples/attribute-sequence-expression-2/main.svelte 190282f10d61f284
 compiler-errors/samples/attribute-unique/main.svelte a6b66c643f4f66ef
@@ -10,7 +10,7 @@ compiler-errors/samples/catch-before-closing/main.svelte cf35b087971feea6
 compiler-errors/samples/catch-without-await/main.svelte c7d811c2378aa9fc
 compiler-errors/samples/class-state-field-static/main.svelte d3dc8131fc7717e8
 compiler-errors/samples/comment-unclosed/main.svelte 2c39f0b771168301
-compiler-errors/samples/component-invalid-name/main.svelte 8b307908f967aa03
+compiler-errors/samples/component-invalid-name/main.svelte 5f080e96677f0bad
 compiler-errors/samples/component-slot-duplicate-error/main.svelte 6936e6b69529225d
 compiler-errors/samples/component-slot-duplicate-error-2/main.svelte 8439e445e8baca7a
 compiler-errors/samples/component-slot-duplicate-error-3/main.svelte 67157051ea508f9e
@@ -45,7 +45,7 @@ compiler-errors/samples/dollar-binding-import/main.svelte d9e68e6287ed4e25
 compiler-errors/samples/dynamic-element-binding-invalid/main.svelte a52401b320b70411
 compiler-errors/samples/each-block-duplicate-else/main.svelte b78fe9b000f068d3
 compiler-errors/samples/each-key-without-as/main.svelte b25ac7ecb97351a6
-compiler-errors/samples/element-invalid-name/main.svelte d77aa2fd203f16e6
+compiler-errors/samples/element-invalid-name/main.svelte 2c2ca2d016c026ab
 compiler-errors/samples/else-before-closing/main.svelte 2d88a7f0eea2558a
 compiler-errors/samples/else-before-closing-2/main.svelte 318b02754da50ebd
 compiler-errors/samples/else-before-closing-3/main.svelte 55422a82c859f4e2
@@ -67,7 +67,7 @@ compiler-errors/samples/legacy-no-const-update/main.svelte 4784077de6db95dd
 compiler-errors/samples/let-directive-children-snippet/main.svelte ded1cb795b7d7a2a
 compiler-errors/samples/let-directive-children-snippet-expression/main.svelte 5ba91304a9fd8732
 compiler-errors/samples/malformed-snippet/main.svelte 14d961525f8b8d8b
-compiler-errors/samples/malformed-snippet-2/main.svelte 05d9534bbfa7ca89
+compiler-errors/samples/malformed-snippet-2/main.svelte e071a06d6fea3771
 compiler-errors/samples/multiple-styles/main.svelte 7f935382694c0d5d
 compiler-errors/samples/options-children/main.svelte d7189ba72fcf61da
 compiler-errors/samples/raw-mustaches-whitespace/main.svelte d299ac735e673618
@@ -155,7 +155,7 @@ css/samples/clsx-cannot-prune-1/input.svelte 6e3f1cc042bcffc4
 css/samples/clsx-cannot-prune-2/input.svelte de7535ae1195caec
 css/samples/clsx-cannot-prune-3/input.svelte 54f3674d5fd2f835
 css/samples/combinator-child/input.svelte 637529d1f1562705
-css/samples/comment-html/input.svelte 4eaaccf347481e88
+css/samples/comment-html/input.svelte 264799f631049caf
 css/samples/comment-repeated/input.svelte 9c631a8511c0b8c4
 css/samples/comment-with-apostrophe/input.svelte a66eeb8f2fc02fa7
 css/samples/comments-after-last-selector/input.svelte 10fb6047ea2bc718
@@ -522,7 +522,7 @@ hydration/samples/standalone-component/Child.svelte 0108dce4352e4ff8
 hydration/samples/standalone-component/main.svelte 5e5b44fc5958e0e3
 hydration/samples/standalone-snippet/main.svelte c78a5c9b1a7fb179
 hydration/samples/surrounding-whitespace/main.svelte 3acb5dbce4e2d4b8
-hydration/samples/svelte-head-dynamic-style/main.svelte 7e2b0d0f7f652fe7
+hydration/samples/svelte-head-dynamic-style/main.svelte a56446d20692d021
 hydration/samples/text-empty/main.svelte f5910876a623e8c9
 hydration/samples/text-empty-2/main.svelte f1ae579803488159
 hydration/samples/text-fallback/Nested.svelte e79a3404308ceb08
@@ -673,8 +673,8 @@ migrate/samples/state-ts/input.svelte b99480edd1c68d6c
 migrate/samples/state-ts/output.svelte 49a543f4eeda5736
 migrate/samples/svelte-component/input.svelte 6bfbdd7131318a07
 migrate/samples/svelte-component/output.svelte 49de157c6abf1023
-migrate/samples/svelte-element/input.svelte 42526dc1e228418a
-migrate/samples/svelte-element/output.svelte 8ac1d8e591d5e78a
+migrate/samples/svelte-element/input.svelte 0409f21a253babd6
+migrate/samples/svelte-element/output.svelte 9570eb8f6854702a
 migrate/samples/svelte-ignore/input.svelte aaa37ed35e37b847
 migrate/samples/svelte-ignore/output.svelte 6b8ac59627b451d8
 migrate/samples/svelte-self/input.svelte c1663373738b45df
@@ -722,7 +722,7 @@ parser-legacy/samples/convert-entities/input.svelte 20db22e0b70f0ba4
 parser-legacy/samples/convert-entities-in-element/input.svelte aa9ec5a49001d91a
 parser-legacy/samples/convert-entities-line-feed/input.svelte fd4878e9b4fb85e7
 parser-legacy/samples/css/input.svelte f83be20c611a4c7a
-parser-legacy/samples/dynamic-element-string/input.svelte 4882c2a7d6cd17f5
+parser-legacy/samples/dynamic-element-string/input.svelte 33b25be93e2b490d
 parser-legacy/samples/dynamic-element-variable/input.svelte 602e47e362b72094
 parser-legacy/samples/dynamic-import/input.svelte 4b4b200945125858
 parser-legacy/samples/each-block/input.svelte 8a112b1510369eab
@@ -744,7 +744,7 @@ parser-legacy/samples/implicitly-closed-li/input.svelte 438caa50baa92395
 parser-legacy/samples/implicitly-closed-li-block/input.svelte c77efa3e8e6fe1e0
 parser-legacy/samples/javascript-comments/input.svelte 75456e217446a6f2
 parser-legacy/samples/loose-invalid-block/input.svelte eb1103bc0e13b4a3
-parser-legacy/samples/loose-invalid-expression/input.svelte edfe44db42748aad
+parser-legacy/samples/loose-invalid-expression/input.svelte 3a9807481ba8e6f5
 parser-legacy/samples/loose-unclosed-block/input.svelte 01c83d1d2300711e
 parser-legacy/samples/loose-unclosed-open-tag/input.svelte 835fc2464427512a
 parser-legacy/samples/loose-unclosed-tag/input.svelte a2d86b1a3441adba
@@ -781,14 +781,14 @@ parser-modern/samples/css-nth-syntax/input.svelte 7ddc12f874870af9
 parser-modern/samples/css-pseudo-classes/input.svelte c22dc0bb35d7b2ba
 parser-modern/samples/each-block-object-pattern/input.svelte af9ff7d2adc402dc
 parser-modern/samples/each-block-object-pattern-special-characters/input.svelte 0cecea8a9f754d90
-parser-modern/samples/generic-snippet-arrow-function/input.svelte b2a3352cf1715032
+parser-modern/samples/generic-snippet-arrow-function/input.svelte dbc1034ab5e5ae0e
 parser-modern/samples/generic-snippets/input.svelte f37c8a2d7e99531a
 parser-modern/samples/if-block/input.svelte 4515c21d78db3155
 parser-modern/samples/if-block-else/input.svelte 66136045f3998687
 parser-modern/samples/if-block-elseif/input.svelte 9b87c5300dc65435
 parser-modern/samples/loose-declaration-tag/input.svelte 3d990178fa835acd
 parser-modern/samples/loose-invalid-block/input.svelte eb1103bc0e13b4a3
-parser-modern/samples/loose-invalid-expression/input.svelte edfe44db42748aad
+parser-modern/samples/loose-invalid-expression/input.svelte 3a9807481ba8e6f5
 parser-modern/samples/loose-unclosed-open-tag/input.svelte 835fc2464427512a
 parser-modern/samples/loose-unclosed-tag/input.svelte a2d86b1a3441adba
 parser-modern/samples/loose-valid-each-as/input.svelte b940939f12be9a4d
@@ -805,8 +805,8 @@ preprocess/samples/attributes-with-closing-tag/input.svelte e82a2a00fda4ef2d
 preprocess/samples/attributes-with-closing-tag/output.svelte 8293e385db865da8
 preprocess/samples/attributes-with-equals/input.svelte 2b94fbee9160cb2f
 preprocess/samples/attributes-with-equals/output.svelte cf3d3c247ea91254
-preprocess/samples/comments/input.svelte a28cef94464ca19f
-preprocess/samples/comments/output.svelte 2d78a179898e18a0
+preprocess/samples/comments/input.svelte 0f0f2b0c3b51be35
+preprocess/samples/comments/output.svelte 9f6ae031a882fb12
 preprocess/samples/dependencies/input.svelte d413a3bbd9434a7e
 preprocess/samples/dependencies/output.svelte 319ba31b5853a5c4
 preprocess/samples/empty-sourcemap/input.svelte ca9df133b04b17f3
@@ -4435,7 +4435,7 @@ runtime-runes/samples/svelte-meta-parent/passthrough.svelte 32f1e6058d5d9e19
 runtime-runes/samples/svelte-meta-raw-snippet/main.svelte e24c513eb1149d9f
 runtime-runes/samples/svelte-meta-raw-snippet-boundary/main.svelte fcc1abb57e1d8a42
 runtime-runes/samples/svelte-set-generators/main.svelte 602930011ea96931
-runtime-runes/samples/svg-attribute-case/main.svelte 6e6c263c8909f3de
+runtime-runes/samples/svg-attribute-case/main.svelte 9ebe3eb4272a0ee6
 runtime-runes/samples/svg-element-attribute-serialize/main.svelte f0fce56be2fa477e
 runtime-runes/samples/svg-namespace-if-block/Child.svelte 179d0b6a148e1a61
 runtime-runes/samples/svg-namespace-if-block/main.svelte b82d2aa97855c5bb
@@ -4870,8 +4870,8 @@ validator/samples/component-slotted-custom-element/input.svelte ac6409d41edcbe4a
 validator/samples/component-slotted-custom-element-2/input.svelte 34a267acb28a7869
 validator/samples/component-slotted-each-block/input.svelte 41a2bbb78bf5539e
 validator/samples/component-slotted-if-block/input.svelte e11926a9b499bf5f
-validator/samples/const-tag-conflict-1/input.svelte e69962a21ecd2ef6
-validator/samples/const-tag-conflict-2/input.svelte 03be5e4f173169ec
+validator/samples/const-tag-conflict-1/input.svelte ea46ee2f83f49288
+validator/samples/const-tag-conflict-2/input.svelte dca4a1a7aafbaace
 validator/samples/const-tag-inside-key-block/input.svelte b8e58ae76e4e06cf
 validator/samples/const-tag-invalid-rune-usage/input.svelte f7a21c58575dc1f5
 validator/samples/const-tag-placement-1/input.svelte c0a788cd1c7bd464
@@ -4910,7 +4910,7 @@ validator/samples/declaration-tag-invalid-type/input.svelte 053a3977eae05add
 validator/samples/declaration-tag-invalid-type-2/input.svelte a0c8fc7f769e1a10
 validator/samples/declaration-tag-legacy-mode/input.svelte da534e3c4623b478
 validator/samples/declaration-tag-maybe-runes/input.svelte ba955aa87e03cd3e
-validator/samples/declaration-tag-snippet-parameter/input.svelte 20248a504b9f0c01
+validator/samples/declaration-tag-snippet-parameter/input.svelte 7474ca2b77cbd46d
 validator/samples/declaration-tag-state-referenced-locally/input.svelte 41786fef293283a0
 validator/samples/default-export/input.svelte e5f68674de4cc3b2
 validator/samples/default-export-anonymous-class/input.svelte ed0e8e222e534f06
@@ -4928,7 +4928,7 @@ validator/samples/dynamic-element-missing-tag/input.svelte b4517df15b38e8dc
 validator/samples/dynamic-element-this/input.svelte 8267e135139f4fc7
 validator/samples/each-block-destructured-object-rest-comma-after/input.svelte ad1811e223436581
 validator/samples/each-block-invalid-context/input.svelte 2aa377773bc1a294
-validator/samples/each-block-invalid-context-destructured/input.svelte 2696e703f5236864
+validator/samples/each-block-invalid-context-destructured/input.svelte 6dc80b64b9731772
 validator/samples/each-block-invalid-context-destructured-object/input.svelte 4f33c06df9a99fae
 validator/samples/each-block-multiple-children/input.svelte 580316764583772b
 validator/samples/empty-block/input.svelte 4d510c91270c0c9d

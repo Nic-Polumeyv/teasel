@@ -583,6 +583,12 @@ crate::layout::kinds! {
 		StringLiteral {
 			value: StrId,
 		},
+		/// The tag a `svelte:element`'s `this` names in text, as a string Svelte spells in single
+		/// quotes around the text.
+		TagLiteral {
+			value: StrId,
+			raw: StrId,
+		},
 		BooleanLiteral {
 			value: bool,
 		},
@@ -1570,6 +1576,11 @@ impl Ast {
 	fn erases(&self, id: NodeId) -> bool {
 		use NodeKind::*;
 		let extras = self.extras_of(id);
+		// a decorator runs: what it decorates stays, for the answer to list it; on an ambient class
+		// none runs
+		if extras.decorators.is_some() && !(extras.declare && matches!(self.node(id).kind, ClassDeclaration { .. })) {
+			return false;
+		}
 		if extras.declare {
 			return true;
 		}

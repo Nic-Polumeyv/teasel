@@ -1,14 +1,14 @@
 //! What the Node addon and the WebAssembly module call.
 
 use crate::Options;
-use crate::ast::{Ast, NodeId};
-use crate::error::SyntaxError;
+use crate::ast::{Ast, NodeId, NodeKind};
+use crate::error::{Code, SyntaxError};
 use crate::interner::StrId;
 use crate::comments::attach;
 use crate::handed::Raw;
 use crate::layout::{Field, Ty};
 use crate::positions::{Cursor, Positions};
-use crate::recipe::{Op, Rest, Slot};
+use crate::recipe::{KINDS, Op, Rest, Slot};
 use crate::scopes;
 use crate::svelte;
 
@@ -414,6 +414,10 @@ pub fn options(word: f64) -> Result<Options, String> {
 /// whether it is TypeScript: the parse failed.
 const FAILED: u32 = 1 << 31;
 
+/// On the options `finish` gets, and so on the answer's word: the parse failed in a component
+/// that read as TypeScript parses and holds TypeScript, which Svelte's error says.
+pub(crate) const FORGOT_LANG: u32 = 1 << 30;
+
 /// Parses with the session's tree, in TypeScript when a component's script tag
 /// says so, erasing only TypeScript; `finish` gets the tree, its root or the error the parse
 /// failed with, the options as they ended up and the words.
@@ -431,27 +435,72 @@ pub(crate) fn read<R>(
 	SESSION.with(|session| {
 		let session = &mut *session.borrow_mut();
 		let (mut ast, parsed) = crate::parser::parse(source, options, session.tree.take());
-		let mut parsed = parsed.map_err(|error| *error);
+		let parsed = parsed.map_err(|error| *error);
+		let told = match &parsed {
+			Err(error) if forgot_lang(source, options, error) => options.with(FORGOT_LANG),
+			_ => options.without(FORGOT_LANG),
+		};
 		if let Ok(root) = parsed
 			&& !options.has(Options::CSS)
 		{
 			attach(&mut ast, source, root);
 			scopes::analyze(&mut ast, root);
-			if let Some(error) = ast.scopes.as_mut().unwrap().error.take()
-				&& !options.has(Options::ERROR_RECOVERY)
-			{
-				parsed = Err(error);
-			}
 		}
 		if options.has(Options::ERASE) && parsed.is_ok() {
 			ast.mark_erased();
 		} else {
 			ast.erased.clear();
 		}
-		let answer = finish(&mut ast, parsed, options, &mut session.words);
+		let answer = finish(&mut ast, parsed, told, &mut session.words);
 		session.tree = Some(ast);
 		answer
 	})
+}
+
+/// Whether a kind prints as a TypeScript node, read off the recipes here, as reading them at run
+/// time links them into the add-on (+43 KB).
+const TYPESCRIPT: [bool; KINDS.len()] = {
+	let mut out = [false; KINDS.len()];
+	let mut i = 0;
+	while i < KINDS.len() {
+		let mut j = 0;
+		while j < KINDS[i].len() {
+			if let Op::Type(t) | Op::Bare(t) = &KINDS[i][j] {
+				let t = t.as_bytes();
+				out[i] |= t.len() > 2 && t[0] == b'T' && t[1] == b'S';
+			}
+			j += 1;
+		}
+		i += 1;
+	}
+	out
+};
+
+/// Whether Svelte says a component's error as `lang="ts"` forgotten: the component read as
+/// TypeScript parses and holds TypeScript.
+fn forgot_lang(source: &str, options: Options, error: &SyntaxError) -> bool {
+	if !options.has(Options::SVELTE)
+		|| options.has(Options::TYPESCRIPT)
+		|| options.has(Options::ERROR_RECOVERY)
+		|| error.code.is_limit()
+		|| error.code.sentence().is_none() && error.code != Code::ExpectedToken
+	{
+		return false;
+	}
+	let (retry, parsed) = crate::parser::parse(source, options.with(Options::TYPESCRIPT), None);
+	let Ok(root) = parsed else { return false };
+	let mut stack = vec![root];
+	while let Some(id) = stack.pop() {
+		let kind = &retry.node(id).kind;
+		// a keyword type and a heritage clause name their type by a field, as a class field does
+		if matches!(kind, NodeKind::Keyword(_) | NodeKind::Heritage { .. })
+			|| TYPESCRIPT[crate::layout::tag(kind as *const _ as *const u8)]
+		{
+			return true;
+		}
+		retry.children(id, &mut stack);
+	}
+	false
 }
 
 /// What the decoder reading the tree in place needs beside it: every node's span as JavaScript
