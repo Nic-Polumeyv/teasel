@@ -234,28 +234,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		self.raise(at, Code::DecoratorPlacement);
 	}
 
-	fn declare_type(&mut self, id: NodeId, unique: bool) {
-		let NodeKind::Identifier { name } = self.kind_of(id) else {
-			return;
-		};
-		if unique && self.scratch.checks.current_has_type(name) {
-			let at = self.start_of(id);
-			self.raise_name(at, Code::TypeRedeclaration, name);
-			return;
-		}
-		if self.scratch.ts.state.global_depth > 0 {
-			self.scratch.checks.declare_global(name);
-		}
-		self.scratch.checks.declare_here_type(name);
-	}
-
-	fn declare_export_only(&mut self, id: NodeId) {
-		let NodeKind::Identifier { name } = self.kind_of(id) else {
-			return;
-		};
-		self.scratch.checks.declare_here_export_only(name);
-	}
-
 	fn element_name(&mut self, element: ElementFrame) -> StrId {
 		match element.key {
 			Some(key) if !element.computed && matches!(self.kind_of(key), NodeKind::Identifier { .. }) => {
@@ -649,40 +627,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		None
 	}
 
-	/// With `erase`: an export of a name the module declares only as a type is an export of a type.
-	pub(super) fn mark_type_exports(&mut self, base: usize) {
-		for i in base..self.scratch.items.len() {
-			let Some(statement) = self.scratch.items[i] else { continue };
-			match self.kind_of(statement) {
-				NodeKind::ExportNamedDeclaration {
-					specifiers,
-					source: None,
-					..
-				} => {
-					for j in 0..specifiers.len {
-						let Some(spec) = self.ast.nth(specifiers, j) else { continue };
-						let NodeKind::ExportSpecifier { local, .. } = self.kind_of(spec) else {
-							unreachable!()
-						};
-						if let NodeKind::Identifier { name } = self.kind_of(local)
-							&& self.scratch.checks.declares_only_types(name)
-						{
-							self.extras_mut(spec).export_kind = Some(ImportKind::Type);
-						}
-					}
-				}
-				NodeKind::ExportDefaultDeclaration { declaration } => {
-					if let NodeKind::Identifier { name } = self.kind_of(declaration)
-						&& self.scratch.checks.declares_only_types(name)
-					{
-						self.extras_mut(statement).export_kind = Some(ImportKind::Type);
-					}
-				}
-				_ => {}
-			}
-		}
-	}
-
 	pub(super) fn export_end(&mut self, node: NodeId) {
 		if self.error {
 			return;
@@ -737,18 +681,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		let NodeKind::ImportDeclaration { specifiers, .. } = self.kind_of(node) else {
 			unreachable!()
 		};
-		if kind == ImportKind::Type {
-			for i in 0..specifiers.len {
-				let Some(specifier) = self.ast.nth(specifiers, i) else { continue };
-				let (NodeKind::ImportSpecifier { local, .. }
-				| NodeKind::ImportDefaultSpecifier { local }
-				| NodeKind::ImportNamespaceSpecifier { local }) = self.kind_of(specifier)
-				else {
-					continue;
-				};
-				self.declare_export_only(local);
-			}
-		}
 		if kind == ImportKind::Type
 			&& specifiers.len > 1
 			&& matches!(
@@ -765,18 +697,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			return Some(self.parse_type_only_specifier(true));
 		}
 		None
-	}
-
-	pub(super) fn import_binding(&self) -> Binding {
-		if self.scratch.ts.state.outer_kind == Some(ImportKind::Type) {
-			Binding::None
-		} else {
-			Binding::Lexical
-		}
-	}
-
-	pub(super) fn in_module_block(&self) -> bool {
-		self.scratch.ts.state.module_blocks > 0
 	}
 
 	pub(super) fn in_ambient(&self) -> bool {
@@ -1096,9 +1016,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			if self.error {
 				return;
 			}
-		}
-		if let NodeKind::DeclareFunction { id: Some(id), .. } = self.kind_of(node) {
-			self.declare_export_only(id);
 		}
 		if frame.type_parameters.is_some() || frame.return_type.is_some() {
 			let extras = self.extras_mut(node);
@@ -1827,11 +1744,10 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	fn parse_enum_declaration(&mut self, start: u32, is_const: bool) -> NodeId {
 		self.expect_contextual(b"enum");
 		let id = self.ident();
-		self.check_lval_simple(id, Binding::None, false);
+		self.check_lval_simple(id, false);
 		if self.error {
 			return id;
 		}
-		self.declare_export_only(id);
 		self.expect(Kind::BraceL, false);
 		let base = self.parse_delimited_list(ListKind::EnumMembers, |p| p.parse_enum_member());
 		self.expect(Kind::BraceR, false);
@@ -1872,15 +1788,9 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 
 	fn parse_global_body(&mut self) -> NodeId {
 		self.enter_scope(SCOPE_TS_MODULE);
-		self.scratch.ts.state.global_depth += 1;
 		let body = self.parse_module_block(false);
 		if self.error {
 			return body;
-		}
-		self.scratch.ts.state.global_depth -= 1;
-		let declared = self.scratch.checks.current_declared();
-		for name in declared {
-			self.scratch.checks.declare_global(name);
 		}
 		self.exit_scope();
 		body
@@ -1911,11 +1821,9 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	fn parse_module_block(&mut self, namespace: bool) -> NodeId {
 		let start = self.tok.start;
 		self.enter_scope(0);
-		self.scratch.ts.state.module_blocks += 1;
 		let in_namespace = std::mem::replace(&mut self.scratch.ts.state.in_namespace, namespace);
 		self.expect(Kind::BraceL, true);
 		let base = self.scratch.items.len();
-		let outer_exports = std::mem::take(&mut self.scratch.checks.exports);
 		let outer_ctx = self.ctx;
 		while self.tok.kind != Kind::BraceR && !self.error {
 			let at = self.tok.start;
@@ -1948,12 +1856,10 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			self.scratch.items.push(Some(statement));
 		}
 		self.ctx = outer_ctx;
-		self.scratch.checks.exports = outer_exports;
 		if self.error {
 			return NodeId::at(0);
 		}
 		self.tnext();
-		self.scratch.ts.state.module_blocks -= 1;
 		self.scratch.ts.state.in_namespace = in_namespace;
 		self.exit_scope();
 		let body = self.list(base);
@@ -2001,11 +1907,10 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			return id;
 		}
 		if !nested {
-			self.check_lval_simple(id, Binding::None, false);
+			self.check_lval_simple(id, false);
 			if self.error {
 				return id;
 			}
-			self.declare_export_only(id);
 		} else if let NodeKind::Identifier { name } = self.kind_of(id)
 			&& self.word_flags(name) & crate::parser::word::STRICT != 0
 		{
@@ -2030,11 +1935,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 
 	fn parse_type_alias_declaration(&mut self, start: u32) -> NodeId {
 		let id = self.ident();
-		self.check_lval_simple(id, Binding::None, false);
-		if self.error {
-			return id;
-		}
-		self.declare_type(id, true);
+		self.check_lval_simple(id, false);
 		if self.error {
 			return id;
 		}
@@ -2074,11 +1975,10 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			return self.raise(self.tok.start, Code::InterfaceWithoutName);
 		}
 		let id = self.ident();
-		self.check_lval_simple(id, Binding::None, false);
+		self.check_lval_simple(id, false);
 		if self.error {
 			return id;
 		}
-		self.declare_type(id, false);
 		let type_parameters = self.try_parse_type_parameters(TypeParameterModifiers::InOut);
 		if self.error {
 			return id;
@@ -2326,7 +2226,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 
 	fn parse_import_equals_declaration(&mut self, start: u32, is_export: bool) -> NodeId {
 		let id = self.ident();
-		self.check_lval_simple(id, Binding::Lexical, false);
+		self.check_lval_simple(id, true);
 		self.expect(Kind::Eq, false);
 		if self.error {
 			return id;
@@ -2432,20 +2332,9 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			ImportKind::Value
 		};
 		if is_import {
-			self.check_lval_simple(
-				right,
-				if in_type_only || has_type_specifier {
-					Binding::None
-				} else {
-					Binding::Lexical
-				},
-				false,
-			);
+			self.check_lval_simple(right, !in_type_only && !has_type_specifier);
 			if self.error {
 				return left;
-			}
-			if has_type_specifier {
-				self.declare_export_only(right);
 			}
 		}
 		if is_import {

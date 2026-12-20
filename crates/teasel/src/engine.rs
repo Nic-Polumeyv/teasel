@@ -9,7 +9,6 @@ use crate::handed::Raw;
 use crate::layout::{Field, Ty};
 use crate::positions::{Cursor, Positions};
 use crate::recipe::{KINDS, Op, Rest, Slot};
-use crate::scopes;
 use crate::svelte;
 
 /// The answer's words, read in place by the decoder that takes the allocation over.
@@ -444,7 +443,6 @@ pub(crate) fn read<R>(
 			&& !options.has(Options::CSS)
 		{
 			attach(&mut ast, source, root);
-			scopes::analyze(&mut ast, root);
 		}
 		if options.has(Options::ERASE) && parsed.is_ok() {
 			ast.mark_erased();

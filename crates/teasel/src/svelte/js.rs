@@ -162,7 +162,7 @@ impl<'a> Walker<'a> {
 
 	/// The script from `start` to `end`.
 	pub(super) fn program(&mut self, start: u32, end: u32) -> Result<NodeId> {
-		self.reader.program(start, end, true)
+		self.reader.program(start, end)
 	}
 
 	/// An empty identifier standing where one could not be read.

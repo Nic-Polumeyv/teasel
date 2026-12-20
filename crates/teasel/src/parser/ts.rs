@@ -1,6 +1,6 @@
 //! TypeScript: its types, and the speculations that tell them from expressions.
 
-use super::checks::{Binding, SCOPE_ARROW, SCOPE_FUNCTION, SCOPE_TS_MODULE, function_flags};
+use super::checks::{SCOPE_ARROW, SCOPE_FUNCTION, SCOPE_TS_MODULE, function_flags};
 use super::parse::{Ctx, MAX_DEPTH, Parser};
 use super::{ESCAPED, Kind, LexError, NEWLINE_BEFORE, Token};
 use crate::ast::{
@@ -33,7 +33,6 @@ pub(super) struct State {
 	infer_depth: u32,
 	pub(super) ambient: bool,
 	in_namespace: bool,
-	global_depth: u32,
 	in_abstract_class: bool,
 	classes: Vec<ClassFrame>,
 	elements: Vec<ElementFrame>,
@@ -43,7 +42,6 @@ pub(super) struct State {
 	pub(super) outer_kind: Option<ImportKind>,
 	export_kind: Option<ImportKind>,
 	next_class: ClassFrame,
-	pub(super) module_blocks: u32,
 	decorators: Vec<Vec<NodeId>>,
 	decorators_before_export: bool,
 }
@@ -204,10 +202,8 @@ pub(super) struct TokSnap {
 /// What a statement's read adds to the parser's state, as it stood before it.
 pub(super) struct Kept {
 	scopes: usize,
-	names: u32,
 	labels: usize,
 	private_names: usize,
-	undeclared_exports: usize,
 	depth: u32,
 	in_type: bool,
 	state: Option<State>,
@@ -225,10 +221,8 @@ pub(super) struct Snap {
 	err_at: u32,
 	err_first: bool,
 	scopes: usize,
-	names: u32,
 	labels: usize,
 	private_names: usize,
-	undeclared_exports: usize,
 	depth: u32,
 	state: Option<State>,
 	ast: crate::ast::Mark,
@@ -454,10 +448,8 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			err_at: self.err_at,
 			err_first: self.err_first,
 			scopes: self.scratch.checks.scopes.len(),
-			names: self.scratch.checks.mark_names(),
 			labels: self.scratch.checks.labels.len(),
 			private_names: self.scratch.checks.private_names.len(),
-			undeclared_exports: self.scratch.checks.undeclared_exports.len(),
 			depth: self.depth,
 			state: TS.then(|| self.scratch.ts.state.clone()),
 			ast: self.ast.mark(),
@@ -472,10 +464,8 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	pub(super) fn kept(&mut self) -> Kept {
 		Kept {
 			scopes: self.scratch.checks.scopes.len(),
-			names: self.scratch.checks.mark_names(),
 			labels: self.scratch.checks.labels.len(),
 			private_names: self.scratch.checks.private_names.len(),
-			undeclared_exports: self.scratch.checks.undeclared_exports.len(),
 			depth: self.depth,
 			in_type: self.in_type,
 			state: TS.then(|| self.scratch.ts.state.clone()),
@@ -490,10 +480,9 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	/// that failed under recovery is forgotten, what follows it read on.
 	pub(super) fn unwind(&mut self, s: Kept) {
 		let brackets = s.brackets;
-		self.scratch.checks.unwind(s.scopes, s.names);
+		self.scratch.checks.scopes.truncate(s.scopes);
 		self.scratch.checks.labels.truncate(s.labels);
 		self.scratch.checks.private_names.truncate(s.private_names);
-		self.scratch.checks.undeclared_exports.truncate(s.undeclared_exports);
 		self.depth = s.depth;
 		self.in_type = s.in_type;
 		if let Some(state) = s.state {
@@ -513,10 +502,9 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		self.err = s.err;
 		self.err_at = s.err_at;
 		self.err_first = s.err_first;
-		self.scratch.checks.unwind(s.scopes, s.names);
+		self.scratch.checks.scopes.truncate(s.scopes);
 		self.scratch.checks.labels.truncate(s.labels);
 		self.scratch.checks.private_names.truncate(s.private_names);
-		self.scratch.checks.undeclared_exports.truncate(s.undeclared_exports);
 		self.depth = s.depth;
 		if let Some(state) = s.state {
 			self.scratch.ts.state = state;

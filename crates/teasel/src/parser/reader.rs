@@ -74,8 +74,8 @@ impl<'a> Reader<'a> {
 
 	/// The text from `start` to `end` as a program: a module, or a script of a component, whose
 	/// markup may declare what it exports.
-	pub(crate) fn program(&mut self, start: u32, end: u32, script: bool) -> Result<NodeId> {
-		each!(self, parser => parser.program(start, end, script))
+	pub(crate) fn program(&mut self, start: u32, end: u32) -> Result<NodeId> {
+		each!(self, parser => parser.program(start, end))
 	}
 
 	/// The expression at `at`. It ends where its grammar does, or at one of `stop`, the host's
@@ -331,12 +331,12 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	}
 
 	#[inline(never)]
-	fn program(&mut self, start: u32, end: u32, script: bool) -> Result<NodeId> {
+	fn program(&mut self, start: u32, end: u32) -> Result<NodeId> {
 		let whole = self.src;
 		self.narrow(&whole[..end as usize]);
 		self.begin(start, "", self.options.has(Options::ERROR_RECOVERY));
 		self.reads_program = true;
-		let program = match self.program_from(start, script) {
+		let program = match self.program_from(start) {
 			Some(program) => Ok(program),
 			None => self.failure(),
 		};
@@ -439,7 +439,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		if self.error {
 			return pattern;
 		}
-		self.check_lval_pattern(pattern, super::checks::Binding::None, false);
+		self.check_lval_pattern(pattern, false);
 		if TS && !self.error && self.tok.kind == Kind::Colon {
 			let annotation = self.parse_type_annotation(true, None);
 			if !self.error {

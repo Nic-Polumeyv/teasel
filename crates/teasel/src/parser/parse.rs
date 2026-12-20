@@ -4,7 +4,7 @@
 
 use super::values::{self, Values};
 use super::{Arg, BROKEN, ESCAPED, Kind, Lexer, NEWLINE_BEFORE, Token};
-use super::checks::{Binding, Checks, Facts, SCOPE_ARROW, function_flags};
+use super::checks::{Checks, Facts, SCOPE_ARROW, function_flags};
 use crate::error::{Code, SyntaxError};
 use crate::ast::{
 	AssignmentOperator, Ast, BinaryOperator, List, LogicalOperator, NodeId, NodeKind, PropertyKind, UnaryOperator,
@@ -621,9 +621,9 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		if let Some(operator) = assignment(self.tok.kind) {
 			if operator == AssignmentOperator::Assign {
 				left = self.make_pattern(left, None);
-				self.check_lval_pattern(left, Binding::None, false);
+				self.check_lval_pattern(left, false);
 			} else {
-				self.check_lval_simple(left, Binding::None, false);
+				self.check_lval_simple(left, false);
 			}
 			if self.error {
 				return left;
@@ -704,9 +704,9 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			if operator == AssignmentOperator::Assign {
 				let held = *facts;
 				left = self.make_pattern(left, held);
-				self.check_lval_pattern(left, Binding::None, false);
+				self.check_lval_pattern(left, false);
 			} else {
-				self.check_lval_simple(left, Binding::None, false);
+				self.check_lval_simple(left, false);
 			}
 			if self.error {
 				return left;
@@ -881,7 +881,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			};
 			self.bump(true);
 			let argument = self.unary(false, &mut None);
-			self.check_lval_simple(argument, Binding::None, false);
+			self.check_lval_simple(argument, false);
 			e = self.add(
 				NodeKind::UpdateExpression {
 					operator,
@@ -917,7 +917,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				} else {
 					UpdateOperator::Decrement
 				};
-				self.check_lval_simple(e, Binding::None, false);
+				self.check_lval_simple(e, false);
 				if self.error {
 					return e;
 				}
