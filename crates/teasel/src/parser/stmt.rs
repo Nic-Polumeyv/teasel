@@ -1,6 +1,7 @@
 //! Statements, declarations, functions, classes and modules.
 
 use super::checks::{
+	Bound,
 	Binding, Label, LabelKind, PrivateKind, PrivateScope, SCOPE_CLASS_FIELD_INIT, SCOPE_CLASS_STATIC_BLOCK,
 	SCOPE_DIRECT_SUPER, SCOPE_SIMPLE_CATCH, SCOPE_SUPER, SCOPE_TOP, function_flags,
 };
@@ -24,7 +25,9 @@ pub(super) struct Head {
 	pub(super) start: u32,
 	pub(super) id: Option<NodeId>,
 	pub(super) params: List,
-	pub(super) simple: bool,
+	/// An arrow's parameters were read as an expression: their names are walked.
+	pub(super) cover: bool,
+	pub(super) error: Option<(u32, Code, StrId)>,
 }
 
 impl<'a, const TS: bool> Parser<'a, TS> {
@@ -119,9 +122,9 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				return;
 			}
 			if let Some(head) = pending
-				&& !head.simple
 				&& self.lexer.error.is_none()
 				&& &self.src[first.start as usize + 1..first.end as usize - 1] == "use strict"
+				&& !self.is_simple_param_list(head.params)
 			{
 				self.raise(head.start, Code::StrictDirectiveNonSimpleParams);
 				return;
@@ -153,9 +156,13 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 
 	/// What a function's parameters and name may not be, checked once its body's directives are read.
 	pub(super) fn check_head(&mut self, head: Head) {
-		self.check_params(head.params);
+		if head.cover {
+			self.check_params(head.params);
+		} else if let Some(error) = head.error {
+			self.raise_bound(error);
+		}
 		if let Some(id) = head.id {
-			self.check_lval_simple(id, Binding::Outside, false);
+			self.check_lval_simple(id, Binding::Outside);
 		}
 	}
 
@@ -676,7 +683,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			self.bump(false);
 			let param = if self.tok.kind == Kind::ParenL {
 				self.bump(false);
-				let param = self.binding_atom();
+				let param = self.binding_atom(&mut Bound::new(Binding::None));
 				if self.error {
 					return param;
 				}
@@ -685,7 +692,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				self.check_lval_pattern(
 					param,
 					if simple { Binding::SimpleCatch } else { Binding::Lexical },
-					false,
 				);
 				if TS {
 					self.catch_param(param);
@@ -849,7 +855,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				return init;
 			}
 			let init = self.make_pattern(init, Some(held));
-			self.check_lval_pattern(init, Binding::None, false);
+			self.check_lval_pattern(init, Binding::None);
 			if self.error {
 				return init;
 			}
@@ -965,7 +971,12 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		let base = self.scratch.items.len();
 		loop {
 			let at = self.tok.start;
-			let id = self.binding_atom();
+			let mut bound = Bound::new(if kind == VariableKind::Var {
+				Binding::Var
+			} else {
+				Binding::Lexical
+			});
+			let id = self.binding_atom(&mut bound);
 			if self.error {
 				return id;
 			}
@@ -975,17 +986,8 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 					return NodeId::at(0);
 				}
 			}
-			let binding = if kind == VariableKind::Var {
-				Binding::Var
-			} else {
-				Binding::Lexical
-			};
-			if named {
-				self.check_lval_simple(id, binding, false);
-			} else {
-				self.check_lval_pattern(id, binding, false);
-			}
-			if self.error {
+			if let Some(error) = bound.error {
+				self.raise_bound(error);
 				return id;
 			}
 			let definite = TS && self.var_id(id);
@@ -1031,7 +1033,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		self.add(NodeKind::VariableDeclaration { declarations, kind }, start)
 	}
 
-	pub(super) fn binding_atom(&mut self) -> NodeId {
+	pub(super) fn binding_atom(&mut self, bound: &mut Bound) -> NodeId {
 		match self.tok.kind {
 			Kind::BracketL => {
 				self.depth += 1;
@@ -1041,7 +1043,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				let start = self.tok.start;
 				self.bump(false);
 				let no_in = std::mem::replace(&mut self.ctx.no_in, false);
-				let elements = self.binding_list(Kind::BracketR, true);
+				let elements = self.binding_list(Kind::BracketR, true, bound);
 				self.ctx.no_in = no_in;
 				self.depth -= 1;
 				self.add(NodeKind::ArrayPattern { elements }, start)
@@ -1052,7 +1054,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 					return self.raise(self.tok.start, Code::NestingDepth);
 				}
 				let no_in = std::mem::replace(&mut self.ctx.no_in, false);
-				let node = self.object_pattern();
+				let node = self.object_pattern(bound);
 				self.ctx.no_in = no_in;
 				self.depth -= 1;
 				node
@@ -1061,18 +1063,22 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				if self.depth >= MAX_DEPTH {
 					return self.raise(self.tok.start, Code::NestingDepth);
 				}
-				self.ident()
+				let t = self.tok;
+				let id = self.ident();
+				self.bind(id, t, bound);
+				id
 			}
 		}
 	}
 
 	/// A binding with its default, when it has one.
-	fn binding_element(&mut self) -> NodeId {
+	fn binding_element(&mut self, bound: &mut Bound) -> NodeId {
 		let start = self.tok.start;
-		let left = self.binding_atom();
+		let left = self.binding_atom(bound);
 		if self.tok.kind != Kind::Eq || self.error {
 			return left;
 		}
+		bound.default = true;
 		self.bump(true);
 		let right = self.outside_pattern(Self::assign);
 		self.add(NodeKind::AssignmentPattern { left, right }, start)
@@ -1088,14 +1094,14 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		value
 	}
 
-	fn binding_list(&mut self, close: Kind, holes: bool) -> List {
+	fn binding_list(&mut self, close: Kind, holes: bool, bound: &mut Bound) -> List {
 		let base = self.scratch.items.len();
-		self.binding_items(close, holes);
+		self.binding_items(close, holes, bound);
 		self.list(base)
 	}
 
 	/// The bindings after an opening bracket, through `close`, pushed.
-	pub(super) fn binding_items(&mut self, close: Kind, holes: bool) {
+	pub(super) fn binding_items(&mut self, close: Kind, holes: bool, bound: &mut Bound) {
 		let allow_modifiers = std::mem::take(&mut self.modifiers_ok);
 		let mut first = true;
 		loop {
@@ -1118,7 +1124,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				break;
 			}
 			if close == Kind::ParenR && TS {
-				let item = self.parameter(allow_modifiers);
+				let item = self.parameter(allow_modifiers, bound);
 				self.scratch.items.push(Some(item));
 				if self.error {
 					break;
@@ -1136,7 +1142,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			if self.tok.kind == Kind::Ellipsis {
 				let start = self.tok.start;
 				self.bump(false);
-				let argument = self.binding_atom();
+				let argument = self.binding_atom(bound);
 				let rest = self.add(NodeKind::RestElement { argument }, start);
 				self.scratch.items.push(Some(rest));
 				if self.error {
@@ -1149,7 +1155,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				self.expect(close, false);
 				break;
 			}
-			let item = self.binding_element();
+			let item = self.binding_element(bound);
 			self.scratch.items.push(Some(item));
 			if self.error {
 				break;
@@ -1162,7 +1168,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		}
 	}
 
-	fn object_pattern(&mut self) -> NodeId {
+	fn object_pattern(&mut self, bound: &mut Bound) -> NodeId {
 		let start = self.tok.start;
 		self.bump(false);
 		let base = self.scratch.items.len();
@@ -1177,10 +1183,12 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			let t = self.tok;
 			if t.kind == Kind::Ellipsis {
 				self.bump(false);
+				let named = self.tok;
 				let argument = self.ident();
 				if self.error {
 					return argument;
 				}
+				self.bind(argument, named, bound);
 				if self.tok.kind == Kind::Comma {
 					return self.raise(self.tok.start, Code::CommaAfterRest);
 				}
@@ -1198,7 +1206,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			}
 			let (value, shorthand) = if self.tok.kind == Kind::Colon {
 				self.bump(false);
-				(self.binding_element(), false)
+				(self.binding_element(bound), false)
 			} else if !computed
 				&& self.tok.kind != Kind::ParenL
 				&& matches!(self.ast.node(key).kind, NodeKind::Identifier { .. })
@@ -1213,7 +1221,9 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 					unreachable!()
 				};
 				let copy = self.ast.add(NodeKind::Identifier { name }, t.start, self.ast.node(key).end);
+				self.bind(copy, t, bound);
 				if self.tok.kind == Kind::Eq {
+					bound.default = true;
 					self.bump(true);
 					let right = self.outside_pattern(Self::assign);
 					(self.add(NodeKind::AssignmentPattern { left: copy, right }, t.start), true)
@@ -1270,7 +1280,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			// declared afterwards in TypeScript: an overload without a body would redeclare its implementation
 			if !TS {
 				let binding = self.function_binding();
-				self.check_lval_simple(name, binding, false);
+				self.check_lval_simple(name, binding);
 				if self.error {
 					return name;
 				}
@@ -1292,11 +1302,12 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			return self.function_ts(start, id, is_async, generator, declaration, outer, old);
 		}
 		self.expect(Kind::ParenL, false);
-		let params = self.binding_list(Kind::ParenR, false);
+		let mut bound = Bound::new(Binding::Param);
+		let params = self.binding_list(Kind::ParenR, false, &mut bound);
 		if !self.error {
 			self.check_yield_await_in_default_params();
 		}
-		let body = self.function_body(start, id, params, false);
+		let body = self.function_body(start, id, params, false, bound.error);
 		self.ctx = outer;
 		self.restore_yield_await(old);
 		let function = Function {
@@ -1331,11 +1342,12 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			no_in: false,
 		};
 		self.expect(Kind::ParenL, false);
-		let params = self.binding_list(Kind::ParenR, false);
+		let mut bound = Bound::new(Binding::Param);
+		let params = self.binding_list(Kind::ParenR, false, &mut bound);
 		if !self.error {
 			self.check_yield_await_in_default_params();
 		}
-		let body = self.function_body(start, None, params, false);
+		let body = self.function_body(start, None, params, false, bound.error);
 		self.ctx = outer;
 		self.restore_yield_await(old);
 		let function = Function {
@@ -1356,6 +1368,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		id: Option<NodeId>,
 		params: List,
 		is_arrow: bool,
+		error: Option<(u32, Code, StrId)>,
 	) -> NodeId {
 		if self.error {
 			return NodeId::at(0);
@@ -1368,7 +1381,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			self.exit_scope();
 			return body;
 		}
-		let simple = self.is_simple_param_list(params);
 		let block_start = self.tok.start;
 		if self.tok.kind != Kind::BraceL {
 			return self.fail();
@@ -1383,7 +1395,8 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				start,
 				id,
 				params,
-				simple,
+				cover: is_arrow,
+				error,
 			}),
 		);
 		self.scratch.checks.labels = old_labels;
@@ -1417,7 +1430,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			self.check_lval_simple(
 				id,
 				if declaration { Binding::Lexical } else { Binding::Outside },
-				false,
 			);
 			if self.error {
 				return id;
@@ -1885,7 +1897,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		if self.tok.kind == Kind::Ident {
 			let at = self.tok.start;
 			let local = self.ident();
-			self.check_lval_simple(local, binding, false);
+			self.check_lval_simple(local, binding);
 			let specifier = self.add(NodeKind::ImportDefaultSpecifier { local }, at);
 			self.scratch.items.push(Some(specifier));
 			if self.tok.kind != Kind::Comma || self.error {
@@ -1898,7 +1910,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			self.bump(false);
 			self.expect_word(b"as");
 			let local = self.ident();
-			self.check_lval_simple(local, binding, false);
+			self.check_lval_simple(local, binding);
 			let specifier = self.add(NodeKind::ImportNamespaceSpecifier { local }, at);
 			self.scratch.items.push(Some(specifier));
 			return;
@@ -1930,7 +1942,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				self.check_unreserved(imported);
 				imported
 			};
-			self.check_lval_simple(local, binding, false);
+			self.check_lval_simple(local, binding);
 			let specifier = self.add(NodeKind::ImportSpecifier { imported, local }, at);
 			self.scratch.items.push(Some(specifier));
 		}
@@ -2215,18 +2227,19 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		};
 		let mut frame = self.function_start(kind);
 		self.expect(Kind::ParenL, false);
-		let params = self.binding_list(Kind::ParenR, false);
+		let mut bound = Bound::new(Binding::Param);
+		let params = self.binding_list(Kind::ParenR, false, &mut bound);
 		if !self.error {
 			self.check_yield_await_in_default_params();
 		}
-		let bodiless = self.function_body_ts(&mut frame, start, id, params, is_async, generator, kind);
+		let bodiless = self.function_body_ts(&mut frame, start, id, params, &bound, is_async, generator, kind);
 		let node = match bodiless {
 			Some(node) => {
 				self.exit_scope();
 				node
 			}
 			None => {
-				let body = self.function_body(start, id, params, false);
+				let body = self.function_body(start, id, params, false, bound.error);
 				let function = Function {
 					id,
 					params,
@@ -2253,7 +2266,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			} else {
 				Binding::None
 			};
-			self.check_lval_simple(name, binding, false);
+			self.check_lval_simple(name, binding);
 		}
 		self.function_end(node, frame);
 		node
@@ -2287,18 +2300,19 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		};
 		self.expect(Kind::ParenL, false);
 		self.modifiers_ok = in_class;
-		let params = self.binding_list(Kind::ParenR, false);
+		let mut bound = Bound::new(Binding::Param);
+		let params = self.binding_list(Kind::ParenR, false, &mut bound);
 		if !self.error {
 			self.check_yield_await_in_default_params();
 		}
-		let bodiless = self.function_body_ts(&mut frame, start, None, params, is_async, generator, kind);
+		let bodiless = self.function_body_ts(&mut frame, start, None, params, &bound, is_async, generator, kind);
 		let node = match bodiless {
 			Some(node) => {
 				self.exit_scope();
 				node
 			}
 			None => {
-				let body = self.function_body(start, None, params, false);
+				let body = self.function_body(start, None, params, false, bound.error);
 				let function = Function {
 					id: None,
 					params,
@@ -2317,7 +2331,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 
 	pub(super) fn ts_binding_items(&mut self, close: Kind, holes: bool, allow_modifiers: bool) {
 		self.modifiers_ok = allow_modifiers;
-		self.binding_items(close, holes);
+		self.binding_items(close, holes, &mut Bound::new(Binding::None));
 	}
 
 	pub(super) fn unary_for_ts(&mut self) -> NodeId {

@@ -30,9 +30,37 @@ pub(super) fn function_flags(is_async: bool, generator: bool) -> u32 {
 pub(super) enum Binding {
 	None,
 	Var,
+	/// A parameter: its scope holds parameters and nothing else when it is declared.
+	Param,
 	Lexical,
 	SimpleCatch,
 	Outside,
+}
+
+/// What a binding's read does with the names it reads, and the first error one of them has:
+/// raised where the binding is known to be one.
+#[derive(Clone, Copy)]
+pub(super) struct Bound {
+	pub(super) binding: Binding,
+	pub(super) error: Option<(u32, Code, StrId)>,
+	/// A parameter was written with `?`.
+	pub(super) optional: bool,
+	/// A binding was given a default.
+	pub(super) default: bool,
+	/// Where a parameter named `this` stands.
+	pub(super) this: Option<u32>,
+}
+
+impl Bound {
+	pub(super) fn new(binding: Binding) -> Self {
+		Self {
+			binding,
+			error: None,
+			optional: false,
+			default: false,
+			this: None,
+		}
+	}
 }
 
 const VAR: u8 = 1;
@@ -244,7 +272,6 @@ pub(crate) struct Checks {
 	names: Vec<Names>,
 	pub(super) labels: Vec<Label>,
 	pub(super) private_names: Vec<PrivateScope>,
-	pub(super) param_names: Vec<StrId>,
 	pub(super) undeclared_exports: Vec<(StrId, u32)>,
 	pub(super) exports: Names,
 	/// How many marks were taken: a name added after one holds its count.
@@ -303,7 +330,6 @@ impl Checks {
 
 	pub(super) fn clear(&mut self) {
 		if self.scopes.is_empty() && self.labels.is_empty() && self.private_names.is_empty() {
-			self.param_names.clear();
 			self.undeclared_exports.clear();
 			self.exports.clear();
 			self.serial = 0;
@@ -316,7 +342,6 @@ impl Checks {
 		self.scopes.clear();
 		self.labels.clear();
 		self.private_names.clear();
-		self.param_names.clear();
 		self.undeclared_exports.clear();
 		self.exports.clear();
 		self.serial = 0;
@@ -417,9 +442,24 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 
 	/// The name declared where the cursor stands in the scopes; twice in one is an error.
 	pub(super) fn declare_name(&mut self, name: StrId, binding: Binding, pos: u32) {
+		if let Some(code) = self.declare(name, binding) {
+			self.raise_bound((pos, code, name));
+		}
+	}
+
+	/// The name declared where the cursor stands in the scopes; the error of one that was there already.
+	#[inline(always)]
+	fn declare(&mut self, name: StrId, binding: Binding) -> Option<Code> {
 		let mut redeclared = false;
 		let serial = self.scratch.checks.serial;
 		match binding {
+			Binding::Param => {
+				let names = self.scratch.checks.here();
+				if names.has(name, LEXICAL | VAR) {
+					return Some(Code::DuplicateParameter);
+				}
+				names.push(name, VAR, serial);
+			}
 			Binding::Lexical => {
 				let names = self.scratch.checks.here();
 				redeclared = names.has(name, LEXICAL | VAR);
@@ -443,8 +483,42 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				}
 			}
 		}
-		if redeclared {
-			self.raise_name(pos, Code::Redeclaration, name);
+		redeclared.then_some(Code::Redeclaration)
+	}
+
+	/// The name `id` holds, read from `t` as a binding: declared, and what it may not be kept in `bound`.
+	#[inline(always)]
+	pub(super) fn bind(&mut self, id: NodeId, t: super::Token, bound: &mut Bound) {
+		if bound.binding == Binding::None || self.error {
+			return;
+		}
+		let node = self.ast.node(id);
+		let NodeKind::Identifier { name } = node.kind else {
+			return;
+		};
+		let start = node.start;
+		if t.kind == super::Kind::Ident && self.special(t) {
+			let flags = self.word_flags(name);
+			if self.is_reserved_word(flags)
+				|| (flags & (word::EVAL | word::ARGUMENTS) != 0 && !(TS && self.in_ambient()))
+			{
+				bound.error.get_or_insert((start, Code::StrictBinding, name));
+				return;
+			}
+		}
+		if let Some(code) = self.declare(name, bound.binding) {
+			bound.error.get_or_insert((start, code, name));
+		}
+	}
+
+	/// The error a binding's read kept, raised.
+	#[cold]
+	#[inline(never)]
+	pub(super) fn raise_bound(&mut self, (pos, code, name): (u32, Code, StrId)) {
+		if code == Code::DuplicateParameter {
+			self.raise(pos, code);
+		} else {
+			self.raise_name(pos, code, name);
 		}
 	}
 
@@ -650,7 +724,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		}
 	}
 
-	pub(super) fn check_lval_simple(&mut self, id: NodeId, binding: Binding, clashes: bool) {
+	pub(super) fn check_lval_simple(&mut self, id: NodeId, binding: Binding) {
 		if self.error {
 			return;
 		}
@@ -669,17 +743,8 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 						return;
 					}
 				}
-				if is_bind {
-					if clashes {
-						if self.scratch.checks.param_names.contains(&name) {
-							self.raise(start, Code::DuplicateParameter);
-							return;
-						}
-						self.scratch.checks.param_names.push(name);
-					}
-					if binding != Binding::Outside {
-						self.declare_name(name, binding, start);
-					}
+				if is_bind && binding != Binding::Outside {
+					self.declare_name(name, binding, start);
 				}
 			}
 			NodeKind::ChainExpression { .. } => {
@@ -692,7 +757,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			}
 			_ => {
 				if TS && let Some(inner) = self.unwrap_simple(id) {
-					return self.check_lval_simple(inner, binding, clashes);
+					return self.check_lval_simple(inner, binding);
 				}
 				self.raise(
 					start,
@@ -706,7 +771,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		}
 	}
 
-	pub(super) fn check_lval_pattern(&mut self, id: NodeId, binding: Binding, clashes: bool) {
+	pub(super) fn check_lval_pattern(&mut self, id: NodeId, binding: Binding) {
 		if self.error {
 			return;
 		}
@@ -714,33 +779,33 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			NodeKind::ObjectPattern { properties } => {
 				for i in 0..properties.len {
 					let prop = self.ast.nth(properties, i).unwrap();
-					self.check_lval_inner_pattern(prop, binding, clashes);
+					self.check_lval_inner_pattern(prop, binding);
 				}
 			}
 			NodeKind::ArrayPattern { elements } => {
 				for i in 0..elements.len {
 					if let Some(element) = self.ast.nth(elements, i) {
-						self.check_lval_inner_pattern(element, binding, clashes);
+						self.check_lval_inner_pattern(element, binding);
 					}
 				}
 			}
-			_ => self.check_lval_simple(id, binding, clashes),
+			_ => self.check_lval_simple(id, binding),
 		}
 	}
 
-	pub(super) fn check_lval_inner_pattern(&mut self, id: NodeId, binding: Binding, clashes: bool) {
+	pub(super) fn check_lval_inner_pattern(&mut self, id: NodeId, binding: Binding) {
 		if self.error {
 			return;
 		}
 		match self.ast.node(id).kind {
-			NodeKind::Property { value, .. } => self.check_lval_inner_pattern(value, binding, clashes),
-			NodeKind::AssignmentPattern { left, .. } => self.check_lval_pattern(left, binding, clashes),
-			NodeKind::RestElement { argument } => self.check_lval_pattern(argument, binding, clashes),
+			NodeKind::Property { value, .. } => self.check_lval_inner_pattern(value, binding),
+			NodeKind::AssignmentPattern { left, .. } => self.check_lval_pattern(left, binding),
+			NodeKind::RestElement { argument } => self.check_lval_pattern(argument, binding),
 			_ => {
 				if TS && let Some(inner) = self.unwrap_inner_pattern(id) {
-					return self.check_lval_inner_pattern(inner, binding, clashes);
+					return self.check_lval_inner_pattern(inner, binding);
 				}
-				self.check_lval_pattern(id, binding, clashes)
+				self.check_lval_pattern(id, binding)
 			}
 		}
 	}
@@ -750,12 +815,10 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	}
 
 	pub(super) fn check_params(&mut self, params: List) {
-		self.scratch.checks.param_names.clear();
 		for i in 0..params.len {
 			let param = self.ast.nth(params, i).unwrap();
-			self.check_lval_inner_pattern(param, Binding::Var, true);
+			self.check_lval_inner_pattern(param, Binding::Param);
 		}
-		self.scratch.checks.param_names.clear();
 	}
 
 	pub(super) fn is_simple_assign_target(&self, id: NodeId) -> bool {

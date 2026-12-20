@@ -435,11 +435,11 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	/// appear on the left of `=`.
 	fn pattern_root(&mut self) -> NodeId {
 		self.pattern_host = true;
-		let pattern = self.binding_atom();
+		let pattern = self.binding_atom(&mut super::checks::Bound::new(super::checks::Binding::None));
 		if self.error {
 			return pattern;
 		}
-		self.check_lval_pattern(pattern, super::checks::Binding::None, false);
+		self.check_lval_pattern(pattern, super::checks::Binding::None);
 		if TS && !self.error && self.tok.kind == Kind::Colon {
 			let annotation = self.parse_type_annotation(true, None);
 			if !self.error {
@@ -461,12 +461,13 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			return List::EMPTY;
 		}
 		let base = self.scratch.items.len();
-		self.binding_items(Kind::ParenR, false);
+		let mut bound = super::checks::Bound::new(super::checks::Binding::None);
+		self.binding_items(Kind::ParenR, false, &mut bound);
 		if self.error {
 			self.scratch.items.truncate(base);
 			return List::EMPTY;
 		}
-		self.check_arrow_head(base, outer);
+		self.check_arrow_head(outer, bound.this);
 		self.enter_scope(super::checks::function_flags(false, false) | super::checks::SCOPE_ARROW);
 		let list = self.list(base);
 		self.check_params(list);
@@ -925,7 +926,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	pub(super) fn body_recovering(&mut self, close: Kind, place: u8, head: Option<super::stmt::Head>) {
 		let base = self.scratch.items.len();
 		if let Some(head) = head {
-			let use_strict = !head.simple && self.strict_directive();
+			let use_strict = !self.is_simple_param_list(head.params) && self.strict_directive();
 			if self.error {
 				return;
 			}

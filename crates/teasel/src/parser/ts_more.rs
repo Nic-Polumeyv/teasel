@@ -404,7 +404,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				can_await: is_async,
 				no_in: false,
 			};
-			p.function_body(at, None, List::EMPTY, true);
+			p.function_body(at, None, List::EMPTY, true, None);
 			p.ctx = outer;
 			p.restore_yield_await(old);
 			p.tok.kind == Kind::Colon
@@ -833,7 +833,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 
 	/// A whole parameter of a parameter list; `allow_modifiers` inside class methods.
 	#[cold]
-	pub(super) fn parameter(&mut self, allow_modifiers: bool) -> NodeId {
+	pub(super) fn parameter(&mut self, allow_modifiers: bool, bound: &mut super::checks::Bound) -> NodeId {
 		let mut decorators = Vec::new();
 		while self.tok.kind == Kind::At {
 			let decorator = self.outside_pattern(Self::parse_decorator);
@@ -869,19 +869,22 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			return NodeId::at(0);
 		}
 		let left = if this {
+			let named = self.tok;
 			let this = self.name();
 			if decorators.is_some() || property.is_some() {
 				let at = self.start_of(this);
 				return self.raise(at, Code::ThisParameterModifiers);
 			}
+			self.bind(this, named, bound);
+			bound.this.get_or_insert(named.start);
 			this
 		} else if self.tok.kind == Kind::Ellipsis {
 			let start = self.tok.start;
 			self.tnext();
-			let argument = self.binding_atom();
+			let argument = self.binding_atom(bound);
 			self.add(NodeKind::RestElement { argument }, start)
 		} else {
-			self.binding_atom()
+			self.binding_atom(bound)
 		};
 		if self.error {
 			return left;
@@ -889,6 +892,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		let rest = matches!(self.kind_of(left), NodeKind::RestElement { .. });
 		if !this && self.eat(Kind::Question) {
 			self.extras_mut(left).optional = true;
+			bound.optional = true;
 		}
 		if self.tok.kind == Kind::Colon {
 			let annotation = self.parse_type_annotation(true, None);
@@ -905,6 +909,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			left
 		} else if self.tok.kind == Kind::Eq {
 			let left_start = self.start_of(left);
+			bound.default = true;
 			self.bump(true);
 			let right = self.outside_pattern(Self::assign);
 			self.add(NodeKind::AssignmentPattern { left, right }, left_start)
@@ -999,6 +1004,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		start: u32,
 		id: Option<NodeId>,
 		params: List,
+		bound: &super::checks::Bound,
 		is_async: bool,
 		generator: bool,
 		kind: FunctionKind,
@@ -1081,9 +1087,11 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			return None;
 		}
 		let signature = bodiless.is_some() && self.tok.kind != Kind::BraceL && self.is_line_terminator();
-		self.check_parameter_list(params, signature);
-		if self.error {
-			return None;
+		if bound.optional || (signature && bound.default) {
+			self.check_parameter_list(params, signature);
+			if self.error {
+				return None;
+			}
 		}
 		if signature && let Some(kind) = bodiless {
 			if generator {
@@ -1102,7 +1110,9 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		if self.error {
 			return;
 		}
-		if let NodeKind::ArrowFunctionExpression { params, .. } = self.kind_of(node) {
+		if frame.optional
+			&& let NodeKind::ArrowFunctionExpression { params, .. } = self.kind_of(node)
+		{
 			self.check_parameter_list(params, false);
 			if self.error {
 				return;
@@ -1838,7 +1848,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	fn parse_enum_declaration(&mut self, start: u32, is_const: bool) -> NodeId {
 		self.expect_contextual(b"enum");
 		let id = self.ident();
-		self.check_lval_simple(id, Binding::None, false);
+		self.check_lval_simple(id, Binding::None);
 		if self.error {
 			return id;
 		}
@@ -2012,7 +2022,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			return id;
 		}
 		if !nested {
-			self.check_lval_simple(id, Binding::None, false);
+			self.check_lval_simple(id, Binding::None);
 			if self.error {
 				return id;
 			}
@@ -2041,7 +2051,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 
 	fn parse_type_alias_declaration(&mut self, start: u32) -> NodeId {
 		let id = self.ident();
-		self.check_lval_simple(id, Binding::None, false);
+		self.check_lval_simple(id, Binding::None);
 		if self.error {
 			return id;
 		}
@@ -2085,7 +2095,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			return self.raise(self.tok.start, Code::InterfaceWithoutName);
 		}
 		let id = self.ident();
-		self.check_lval_simple(id, Binding::None, false);
+		self.check_lval_simple(id, Binding::None);
 		if self.error {
 			return id;
 		}
@@ -2337,7 +2347,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 
 	fn parse_import_equals_declaration(&mut self, start: u32, is_export: bool) -> NodeId {
 		let id = self.ident();
-		self.check_lval_simple(id, Binding::Lexical, false);
+		self.check_lval_simple(id, Binding::Lexical);
 		self.expect(Kind::Eq, false);
 		if self.error {
 			return id;
@@ -2450,7 +2460,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				} else {
 					Binding::Lexical
 				},
-				false,
 			);
 			if self.error {
 				return left;

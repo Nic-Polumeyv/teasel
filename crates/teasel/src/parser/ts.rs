@@ -1,6 +1,6 @@
 //! TypeScript: its types, and the speculations that tell them from expressions.
 
-use super::checks::{Binding, SCOPE_ARROW, SCOPE_FUNCTION, SCOPE_TS_MODULE, function_flags};
+use super::checks::{Binding, Bound, SCOPE_ARROW, SCOPE_FUNCTION, SCOPE_TS_MODULE, function_flags};
 use super::parse::{Ctx, MAX_DEPTH, Parser};
 use super::{ESCAPED, Kind, LexError, NEWLINE_BEFORE, Token};
 use crate::ast::{
@@ -50,6 +50,8 @@ pub(super) struct State {
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct FunctionFrame {
+	/// An arrow's parameter was written with `?`.
+	pub(super) optional: bool,
 	in_class_method: bool,
 	type_parameters: Option<NodeId>,
 	return_type: Option<NodeId>,
@@ -960,14 +962,14 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			return true;
 		}
 		if self.tok.kind == Kind::BraceL {
-			return self.attempt(|p| p.binding_atom()).is_some();
+			return self.attempt(|p| p.binding_atom(&mut Bound::new(Binding::None))).is_some();
 		}
 		if self.tok.kind == Kind::BracketL {
 			self.tnext();
 			return self
 				.attempt(|p| {
 					let base = p.scratch.items.len();
-					p.binding_items(Kind::BracketR, true);
+					p.binding_items(Kind::BracketR, true, &mut Bound::new(Binding::None));
 					p.scratch.items.truncate(base);
 				})
 				.is_some();

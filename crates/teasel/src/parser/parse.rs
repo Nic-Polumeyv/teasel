@@ -4,7 +4,7 @@
 
 use super::values::{self, Values};
 use super::{Arg, BROKEN, ESCAPED, Kind, Lexer, NEWLINE_BEFORE, Token};
-use super::checks::{Binding, Checks, Facts, SCOPE_ARROW, function_flags};
+use super::checks::{Binding, Bound, Checks, Facts, SCOPE_ARROW, function_flags};
 use crate::error::{Code, SyntaxError};
 use crate::ast::{
 	AssignmentOperator, Ast, BinaryOperator, List, LogicalOperator, NodeId, NodeKind, PropertyKind, UnaryOperator,
@@ -621,9 +621,9 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		if let Some(operator) = assignment(self.tok.kind) {
 			if operator == AssignmentOperator::Assign {
 				left = self.make_pattern(left, None);
-				self.check_lval_pattern(left, Binding::None, false);
+				self.check_lval_pattern(left, Binding::None);
 			} else {
-				self.check_lval_simple(left, Binding::None, false);
+				self.check_lval_simple(left, Binding::None);
 			}
 			if self.error {
 				return left;
@@ -704,9 +704,9 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			if operator == AssignmentOperator::Assign {
 				let held = *facts;
 				left = self.make_pattern(left, held);
-				self.check_lval_pattern(left, Binding::None, false);
+				self.check_lval_pattern(left, Binding::None);
 			} else {
-				self.check_lval_simple(left, Binding::None, false);
+				self.check_lval_simple(left, Binding::None);
 			}
 			if self.error {
 				return left;
@@ -881,7 +881,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			};
 			self.bump(true);
 			let argument = self.unary(false, &mut None);
-			self.check_lval_simple(argument, Binding::None, false);
+			self.check_lval_simple(argument, Binding::None);
 			e = self.add(
 				NodeKind::UpdateExpression {
 					operator,
@@ -917,7 +917,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				} else {
 					UpdateOperator::Decrement
 				};
-				self.check_lval_simple(e, Binding::None, false);
+				self.check_lval_simple(e, Binding::None);
 				if self.error {
 					return e;
 				}
@@ -1381,7 +1381,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				self.bump(true);
 				let base = self.scratch.items.len();
 				self.scratch.items.push(Some(id));
-				return self.arrow(start, base, false);
+				return self.arrow(start, base, false, false);
 			}
 			if self.tok.kind == Kind::Ident
 				&& self.is_async(id)
@@ -1411,7 +1411,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		}
 		let base = self.scratch.items.len();
 		self.scratch.items.push(Some(param));
-		self.arrow(start, base, true)
+		self.arrow(start, base, true, false)
 	}
 
 	// ── lists that may be an arrow function's parameters
@@ -1525,11 +1525,11 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			if self.error {
 				return NodeId::at(0);
 			}
-			self.check_arrow_head(base, outer);
+			self.check_arrow_head(outer, None);
 			if self.error {
 				return NodeId::at(0);
 			}
-			return self.arrow(start, base, false);
+			return self.arrow(start, base, false, false);
 		}
 		// a token that does not lex after it is read for the arrow: the error is the lexer's
 		if !self.lexer.recover && self.lexer.error.is_some() {
@@ -1579,11 +1579,11 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				if self.error {
 					return Some(NodeId::at(0));
 				}
-				self.check_arrow_head(base, outer);
+				self.check_arrow_head(outer, None);
 				if self.error {
 					return Some(NodeId::at(0));
 				}
-				return Some(self.arrow(start, base, false));
+				return Some(self.arrow(start, base, false, false));
 			}
 			if !(TS && self.tok.kind == Kind::Colon) {
 				let value = if self.scratch.items.len() - base > 1 {
@@ -1664,11 +1664,11 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			if self.error {
 				return Some(NodeId::at(0));
 			}
-			self.check_arrow_head(base, outer);
+			self.check_arrow_head(outer, None);
 			if self.error {
 				return Some(NodeId::at(0));
 			}
-			return Some(self.arrow(start, base, false));
+			return Some(self.arrow(start, base, false, false));
 		}
 		// not an arrow: the list's yields and awaits are its surroundings'
 		let inner = (self.yield_pos, self.await_pos);
@@ -1769,15 +1769,15 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			}
 			return arrow;
 		}
-		let base = self.read_arrow_params();
+		let (base, bound) = self.read_arrow_params();
 		if self.error {
 			return Some(NodeId::at(0));
 		}
-		self.check_arrow_head(base, outer);
+		self.check_arrow_head(outer, bound.this);
 		if self.error {
 			return Some(NodeId::at(0));
 		}
-		Some(self.arrow(start, base, is_async))
+		Some(self.arrow(start, base, is_async, bound.optional))
 	}
 
 	/// An arrow's head tried at `<` (`generic`) or after a list's `(` at `at`: a list whose role
@@ -1826,22 +1826,22 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			if self.error {
 				return None;
 			}
-			if let Some((_, base)) = head {
+			if let Some((_, (base, _))) = head {
 				self.scratch.items.truncate(base);
 			}
 			self.restore(before);
 			head = None;
 		}
-		let Some((type_parameters, base)) = head else {
+		let Some((type_parameters, (base, bound))) = head else {
 			self.restore_yield_await(outer);
 			self.scratch.not_arrow.insert((at, spine));
 			return None;
 		};
-		self.check_arrow_head(base, outer);
+		self.check_arrow_head(outer, bound.this);
 		if self.error {
 			return None;
 		}
-		let arrow = self.arrow(start, base, is_async);
+		let arrow = self.arrow(start, base, is_async, bound.optional);
 		if self.error {
 			return Some(arrow);
 		}
@@ -1853,27 +1853,28 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 
 	/// An arrow's parameters after their `(`, through `=>`, read as bindings: where they start
 	/// among the items.
-	fn read_arrow_params(&mut self) -> usize {
+	fn read_arrow_params(&mut self) -> (usize, Bound) {
 		(self.yield_pos, self.await_pos) = (0, 0);
 		let base = self.scratch.items.len();
+		let mut bound = Bound::new(Binding::None);
 		let held = !matches!(self.tok.kind, Kind::ParenR | Kind::Ellipsis);
 		if held {
 			self.depth += 1;
 			if self.depth > MAX_DEPTH {
 				self.raise(self.tok.start, Code::NestingDepth);
-				return base;
+				return (base, bound);
 			}
 		}
 		self.modifiers_ok = false;
-		self.binding_items(Kind::ParenR, false);
+		self.binding_items(Kind::ParenR, false, &mut bound);
 		if held {
 			self.depth -= 1;
 		}
 		if self.error {
-			return base;
+			return (base, bound);
 		}
 		self.close_arrow_head();
-		base
+		(base, bound)
 	}
 
 	/// After an arrow's parameters: with TypeScript its return type, then `=>` on the same line.
@@ -1894,34 +1895,28 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 
 	/// What an arrow's parameters, the items from `base` on, may not hold, checked once its head
 	/// is read.
-	pub(super) fn check_arrow_head(&mut self, base: usize, (yield_pos, await_pos): (u32, u32)) {
+	pub(super) fn check_arrow_head(&mut self, (yield_pos, await_pos): (u32, u32), this: Option<u32>) {
 		self.check_yield_await_in_default_params();
 		if self.error {
 			return;
 		}
 		(self.yield_pos, self.await_pos) = (yield_pos, await_pos);
-		if TS {
-			for i in base..self.scratch.items.len() {
-				if let Some(param) = self.scratch.items[i]
-					&& self.ident_is(param, "this")
-				{
-					let at = self.ast.node(param).start;
-					self.raise(at, Code::InvalidAssignmentTarget);
-					return;
-				}
-			}
+		if let Some(at) = this {
+			self.raise(at, Code::InvalidAssignmentTarget);
 		}
 	}
 
 	/// The arrow function whose parameters, already patterns, are the items from `base` on; its
 	/// `=>` is read.
-	pub(super) fn arrow(&mut self, start: u32, base: usize, is_async: bool) -> NodeId {
+	pub(super) fn arrow(&mut self, start: u32, base: usize, is_async: bool, optional: bool) -> NodeId {
 		let params = self.list(base);
 		let old = self.take_yield_await();
 		self.enter_scope(function_flags(is_async, false) | SCOPE_ARROW);
 		let frame = if TS {
 			self.arrow_start(start);
-			Some(self.function_start(super::ts::FunctionKind::Arrow))
+			let mut frame = self.function_start(super::ts::FunctionKind::Arrow);
+			frame.optional = optional;
+			Some(frame)
 		} else {
 			None
 		};
@@ -1932,7 +1927,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			can_await: is_async,
 			no_in: expression && outer.no_in,
 		};
-		let body = self.function_body(start, None, params, true);
+		let body = self.function_body(start, None, params, true, None);
 		self.ctx = outer;
 		self.restore_yield_await(old);
 		let node = self.add(

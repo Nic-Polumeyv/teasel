@@ -184,6 +184,27 @@ fn module_error(src: &str) -> String {
 }
 
 /// A literal's facts are its own: used as an operand it keeps them, and no sibling clears them.
+/// A binding's read keeps the error of a name it declared: an error met before the binding is known good stands, and so does a directive's.
+#[test]
+fn a_binding_keeps_its_name_error_until_it_is_one() {
+	for (src, error) in [
+		("function f(a, a) {}", "duplicate_parameter (14)"),
+		("function f(a, [{ b: a }]) {}", "duplicate_parameter (20)"),
+		("function f(a = function (b, b) {}, c) {}", "duplicate_parameter (28)"),
+		("function f(a = 1, a) { 'use strict' }", "strict_directive_non_simple_params (0)"),
+		("function f(a, a) @", "unexpected_character '@' (17)"),
+		("let [a, a, +] = 1;", "unexpected_token (11)"),
+		("let [a, a] = 1;", "redeclaration 'a' (8)"),
+		("let { a, ...a } = 1;", "redeclaration 'a' (12)"),
+		("const { eval } = 1;", "strict_binding 'eval' (8)"),
+	] {
+		assert_eq!(module_error(src), error, "{src}");
+	}
+	assert!(program("function f(a, b = function () { var a; }, c) {}", Options(0)).is_ok());
+	assert!(program("(function a(a) {})", Options(0)).is_ok());
+	assert!(program("function f(a, a): void;\nfunction f(a, b) {}", Options(Options::TYPESCRIPT)).is_ok());
+}
+
 #[test]
 fn a_literal_keeps_its_facts() {
 	assert_eq!(module_error("({a = 1}.b = 2);"), "shorthand_assignment (4)");
