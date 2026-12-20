@@ -1,14 +1,14 @@
 //! Statements, declarations, functions, classes and modules.
 
 use super::checks::{
-	Binding, Label, LabelKind, PrivateKind, PrivateScope, SCOPE_CLASS_FIELD_INIT, SCOPE_CLASS_STATIC_BLOCK,
-	SCOPE_DIRECT_SUPER, SCOPE_SIMPLE_CATCH, SCOPE_SUPER, SCOPE_TOP, function_flags,
+	Label, LabelKind, PrivateKind, PrivateScope, SCOPE_CLASS_FIELD_INIT, SCOPE_CLASS_STATIC_BLOCK, SCOPE_DIRECT_SUPER,
+	SCOPE_SUPER, SCOPE_TOP, function_flags,
 };
 use super::parse::{Ctx, MAX_DEPTH, Parser};
 use super::{ESCAPED, Kind, Token};
 use crate::ast::{Class, FieldKind, Function, List, MethodKind, NodeId, NodeKind, VariableKind};
-use crate::error::{Code, SyntaxError};
-use crate::interner::{FastMap, StrId};
+use crate::error::Code;
+use crate::interner::StrId;
 
 /// Where a statement stands: in a list at the top of a program, in a block, under a `case`; or
 /// as the body of another statement. A declaration needs one of the first three.
@@ -17,56 +17,24 @@ const BLOCK: u8 = 1;
 const CASE: u8 = 2;
 const BODY: u8 = 3;
 
-/// A function whose body is being read: what its parameters are checked against once the
-/// body's directives are known.
+/// A function whose body is being read: where it starts and its parameters, which a
+/// `"use strict"` of the body wants plain names.
 #[derive(Clone, Copy)]
 pub(super) struct Head {
 	pub(super) start: u32,
-	pub(super) id: Option<NodeId>,
 	pub(super) params: List,
-	pub(super) simple: bool,
 }
 
 impl<'a, const TS: bool> Parser<'a, TS> {
-	/// The program from `start` to the end of the text, its first token at the cursor. A component's
-	/// `script` may export what its markup declares.
-	pub(super) fn program_from(&mut self, start: u32, script: bool) -> Option<NodeId> {
+	/// The program from `start` to the end of the text, its first token at the cursor.
+	pub(super) fn program_from(&mut self, start: u32) -> Option<NodeId> {
 		self.enter_scope(SCOPE_TOP);
 		self.body(Kind::Eof, TOP, None);
-		if !self.error && TS && self.options.has(crate::parser::Options::ERASE) {
-			self.mark_type_exports(0);
-		}
-		if !self.error && !script {
-			self.check_exports();
-		}
 		if self.error || self.lexer.error.is_some() || self.lexer.escaped_keyword.is_some() {
 			return None;
 		}
 		let body = self.list(0);
 		Some(self.ast.add(NodeKind::Program { body }, start, self.src.len() as u32))
-	}
-
-	/// What a module exports by a name it never declares: each name once, at its last export.
-	#[cold]
-	#[inline(never)]
-	pub(super) fn check_exports(&mut self) {
-		let undeclared = std::mem::take(&mut self.scratch.checks.undeclared_exports);
-		if undeclared.is_empty() {
-			return;
-		}
-		let mut last = FastMap::default();
-		for &(name, pos) in &undeclared {
-			last.insert(name, pos);
-		}
-		for &(name, _) in &undeclared {
-			if let Some(pos) = last.remove(&name)
-				&& !self.declares_export(name)
-			{
-				if !self.softly(|p| p.ended(SyntaxError::new(pos, Code::UndefinedExport).arg(name))) {
-					return;
-				}
-			}
-		}
 	}
 
 	/// The statements up to `close`, pushed; the ones that open the body may be directives.
@@ -75,8 +43,8 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		if self.recover {
 			return self.body_recovering(close, place, head);
 		}
-		if self.tok.kind == Kind::String || head.is_some() {
-			self.prologue(close, place, head);
+		if self.tok.kind == Kind::String {
+			self.prologue(place, head);
 			if self.error {
 				return;
 			}
@@ -94,68 +62,28 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		}
 	}
 
-	/// The directives a body opens with, pushed, and what a function's head is held to once
-	/// they are known; the cursor is left on the first statement that is none.
+	/// The directives a body opens with, pushed; the cursor is left on the first statement that
+	/// is none.
 	#[inline(never)]
-	fn prologue(&mut self, close: Kind, place: u8, head: Option<Head>) {
-		let base = self.scratch.items.len();
-		let mut pending = head;
+	fn prologue(&mut self, place: u8, head: Option<Head>) {
 		while self.tok.kind == Kind::String {
 			let first = self.tok;
 			let statement = self.statement(place);
 			if self.error {
-				// the parameters are checked before the body is read
-				if let Some(head) = pending.take() {
-					self.check_first(|p| p.check_head(head));
-				}
 				return;
 			}
 			self.scratch.items.push(Some(statement));
 			if !self.directive(statement, first) {
-				if let Some(head) = pending.take() {
-					self.check_head(head);
-					self.err_first = self.error;
-				}
 				return;
 			}
-			if let Some(head) = pending
-				&& !head.simple
+			if let Some(head) = head
 				&& self.lexer.error.is_none()
 				&& &self.src[first.start as usize + 1..first.end as usize - 1] == "use strict"
+				&& !self.is_simple_param_list(head.params)
 			{
 				self.raise(head.start, Code::StrictDirectiveNonSimpleParams);
 				return;
 			}
-		}
-		if let Some(head) = pending.take() {
-			// the parameters are checked once the body's first token is read, before the rest
-			self.check_head(head);
-			if self.tok.kind != close {
-				self.err_first = self.error && (self.scratch.items.len() > base || self.lexer.error.is_none());
-			}
-		}
-	}
-
-	/// `check` run as if before what was read since: an error it gives comes first.
-	#[cold]
-	#[inline(never)]
-	fn check_first(&mut self, check: impl FnOnce(&mut Self)) {
-		let held = (self.err.take(), self.err_at, self.lexer.error.take());
-		self.error = false;
-		check(self);
-		if self.error {
-			self.err_first = true;
-		} else {
-			(self.err, self.err_at, self.lexer.error) = held;
-			self.error = true;
-		}
-	}
-
-	/// What a function's parameters and name may not be, checked once its body's directives are read.
-	pub(super) fn check_head(&mut self, head: Head) {
-		self.check_params(head.params);
-		if let Some(id) = head.id {
-			self.check_lval_simple(id, Binding::Outside, false);
 		}
 	}
 
@@ -680,13 +608,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				if self.error {
 					return param;
 				}
-				let simple = matches!(self.ast.node(param).kind, NodeKind::Identifier { .. });
-				self.enter_scope(if simple { SCOPE_SIMPLE_CATCH } else { 0 });
-				self.check_lval_pattern(
-					param,
-					if simple { Binding::SimpleCatch } else { Binding::Lexical },
-					false,
-				);
+				self.enter_scope(0);
 				if TS {
 					self.catch_param(param);
 				}
@@ -849,7 +771,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				return init;
 			}
 			let init = self.make_pattern(init, Some(held));
-			self.check_lval_pattern(init, Binding::None, false);
+			self.check_lval_pattern(init, false);
 			if self.error {
 				return init;
 			}
@@ -975,16 +897,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 					return NodeId::at(0);
 				}
 			}
-			let binding = if kind == VariableKind::Var {
-				Binding::Var
-			} else {
-				Binding::Lexical
-			};
-			if named {
-				self.check_lval_simple(id, binding, false);
-			} else {
-				self.check_lval_pattern(id, binding, false);
-			}
 			if self.error {
 				return id;
 			}
@@ -1061,7 +973,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				if self.depth >= MAX_DEPTH {
 					return self.raise(self.tok.start, Code::NestingDepth);
 				}
-				self.ident()
+				self.binding_ident()
 			}
 		}
 	}
@@ -1177,7 +1089,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			let t = self.tok;
 			if t.kind == Kind::Ellipsis {
 				self.bump(false);
-				let argument = self.ident();
+				let argument = self.binding_ident();
 				if self.error {
 					return argument;
 				}
@@ -1205,6 +1117,9 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			{
 				if t.kind != Kind::Ident || self.special(t) {
 					self.check_unreserved(key);
+					if !self.ctx.arrow {
+						self.check_lval_simple(key, true);
+					}
 					if self.error {
 						return key;
 					}
@@ -1246,14 +1161,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 
 	// ── functions
 
-	fn function_binding(&self) -> Binding {
-		if self.treat_functions_as_var() {
-			Binding::Var
-		} else {
-			Binding::Lexical
-		}
-	}
-
 	/// A function after its `function`, which stands at `start` or after an `async` there.
 	pub(super) fn function(&mut self, start: u32, is_async: bool, declaration: bool, nullable: bool) -> NodeId {
 		let generator = self.tok.kind == Kind::Star;
@@ -1261,19 +1168,10 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			self.bump(false);
 		}
 		let mut id = None;
-		// a declaration's name is bound outside it, an expression's inside
 		if declaration && (!nullable || self.tok.kind == Kind::Ident) {
-			let name = self.ident();
+			let name = self.binding_ident();
 			if self.error {
 				return name;
-			}
-			// declared afterwards in TypeScript: an overload without a body would redeclare its implementation
-			if !TS {
-				let binding = self.function_binding();
-				self.check_lval_simple(name, binding, false);
-				if self.error {
-					return name;
-				}
 			}
 			id = Some(name);
 		}
@@ -1284,9 +1182,10 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			generator,
 			can_await: is_async,
 			no_in: false,
+			arrow: false,
 		};
 		if !declaration && self.tok.kind == Kind::Ident {
-			id = Some(self.ident());
+			id = Some(self.binding_ident());
 		}
 		if TS {
 			return self.function_ts(start, id, is_async, generator, declaration, outer, old);
@@ -1296,7 +1195,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		if !self.error {
 			self.check_yield_await_in_default_params();
 		}
-		let body = self.function_body(start, id, params, false);
+		let body = self.function_body(start, params, false);
 		self.ctx = outer;
 		self.restore_yield_await(old);
 		let function = Function {
@@ -1329,13 +1228,14 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			generator,
 			can_await: is_async,
 			no_in: false,
+			arrow: false,
 		};
 		self.expect(Kind::ParenL, false);
 		let params = self.binding_list(Kind::ParenR, false);
 		if !self.error {
 			self.check_yield_await_in_default_params();
 		}
-		let body = self.function_body(start, None, params, false);
+		let body = self.function_body(start, params, false);
 		self.ctx = outer;
 		self.restore_yield_await(old);
 		let function = Function {
@@ -1350,25 +1250,18 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 
 	/// A function's body after its parameters, in the function's scope, which it closes: a
 	/// block, or an arrow function's expression.
-	pub(super) fn function_body(
-		&mut self,
-		start: u32,
-		id: Option<NodeId>,
-		params: List,
-		is_arrow: bool,
-	) -> NodeId {
+	pub(super) fn function_body(&mut self, start: u32, params: List, is_arrow: bool) -> NodeId {
+		if is_arrow {
+			self.check_params(params);
+		}
 		if self.error {
 			return NodeId::at(0);
 		}
 		if is_arrow && self.tok.kind != Kind::BraceL {
 			let body = self.assign();
-			if !self.error {
-				self.check_params(params);
-			}
 			self.exit_scope();
 			return body;
 		}
-		let simple = self.is_simple_param_list(params);
 		let block_start = self.tok.start;
 		if self.tok.kind != Kind::BraceL {
 			return self.fail();
@@ -1376,16 +1269,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		self.bump(true);
 		let old_labels = std::mem::take(&mut self.scratch.checks.labels);
 		let base = self.scratch.items.len();
-		self.body(
-			Kind::BraceR,
-			BLOCK,
-			Some(Head {
-				start,
-				id,
-				params,
-				simple,
-			}),
-		);
+		self.body(Kind::BraceR, BLOCK, Some(Head { start, params }));
 		self.scratch.checks.labels = old_labels;
 		if self.error {
 			return NodeId::at(0);
@@ -1413,12 +1297,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		}
 		let id = if self.tok.kind == Kind::Ident && !(!declaration && TS && self.starts_class_heritage()) {
 			let id = self.ident();
-			// a class expression binds its name inside its own body, nowhere else
-			self.check_lval_simple(
-				id,
-				if declaration { Binding::Lexical } else { Binding::Outside },
-				false,
-			);
+			self.check_lval_simple(id, true);
 			if self.error {
 				return id;
 			}
@@ -1881,11 +1760,9 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	}
 
 	fn import_specifiers(&mut self) {
-		let binding = if TS { self.import_binding() } else { Binding::Lexical };
 		if self.tok.kind == Kind::Ident {
 			let at = self.tok.start;
-			let local = self.ident();
-			self.check_lval_simple(local, binding, false);
+			let local = self.binding_ident();
 			let specifier = self.add(NodeKind::ImportDefaultSpecifier { local }, at);
 			self.scratch.items.push(Some(specifier));
 			if self.tok.kind != Kind::Comma || self.error {
@@ -1897,8 +1774,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			let at = self.tok.start;
 			self.bump(false);
 			self.expect_word(b"as");
-			let local = self.ident();
-			self.check_lval_simple(local, binding, false);
+			let local = self.binding_ident();
 			let specifier = self.add(NodeKind::ImportNamespaceSpecifier { local }, at);
 			self.scratch.items.push(Some(specifier));
 			return;
@@ -1930,7 +1806,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				self.check_unreserved(imported);
 				imported
 			};
-			self.check_lval_simple(local, binding, false);
+			self.check_lval_simple(local, true);
 			let specifier = self.add(NodeKind::ImportSpecifier { imported, local }, at);
 			self.scratch.items.push(Some(specifier));
 		}
@@ -1951,13 +1827,9 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			return;
 		}
 		// no error in TypeScript: an exported overload would be one
-		if self.scratch.checks.exports.has(name, 1) {
-			if !TS {
-				self.raise_name(pos, Code::DuplicateExport, name);
-			}
-			return;
+		if !TS && !self.scratch.checks.exports.add(name) {
+			self.raise_name(pos, Code::DuplicateExport, name);
 		}
-		self.scratch.checks.exports.push(name, 1, 0);
 	}
 
 	fn check_pattern_export(&mut self, pattern: NodeId) {
@@ -2143,13 +2015,8 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 					return NodeId::at(0);
 				}
 				let node = *self.ast.node(local);
-				match node.kind {
-					NodeKind::Identifier { name } => {
-						if !self.declares_export(name) {
-							self.scratch.checks.undeclared_exports.push((name, node.start));
-						}
-					}
-					_ => return self.raise(node.start, Code::StringExportWithoutFrom),
+				if !matches!(node.kind, NodeKind::Identifier { .. }) {
+					return self.raise(node.start, Code::StringExportWithoutFrom);
 				}
 			}
 			(None, List::EMPTY)
@@ -2226,7 +2093,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				node
 			}
 			None => {
-				let body = self.function_body(start, id, params, false);
+				let body = self.function_body(start, params, false);
 				let function = Function {
 					id,
 					params,
@@ -2246,14 +2113,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		self.restore_yield_await(old);
 		if self.error {
 			return node;
-		}
-		if declaration && let Some(name) = id {
-			let binding = if matches!(self.ast.node(node).kind, NodeKind::FunctionDeclaration { .. }) {
-				self.function_binding()
-			} else {
-				Binding::None
-			};
-			self.check_lval_simple(name, binding, false);
 		}
 		self.function_end(node, frame);
 		node
@@ -2284,6 +2143,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			generator,
 			can_await: is_async,
 			no_in: false,
+			arrow: false,
 		};
 		self.expect(Kind::ParenL, false);
 		self.modifiers_ok = in_class;
@@ -2298,7 +2158,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				node
 			}
 			None => {
-				let body = self.function_body(start, None, params, false);
+				let body = self.function_body(start, params, false);
 				let function = Function {
 					id: None,
 					params,

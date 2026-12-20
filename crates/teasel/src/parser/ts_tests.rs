@@ -1,11 +1,11 @@
 use crate::ast::Extras;
 use crate::ast::{Ast, List, NodeId, NodeKind};
 use crate::layout::Ty;
-use crate::parser::tests::{Failed, Piece, dump as dump_with, expand, one, read, typescript};
+use crate::parser::tests::{Failed, Piece, dump as dump_with, expand, read, typescript};
 use crate::parser::Options;
 
 fn at(piece: Piece, src: &str, offset: u32, options: Options, stop: &'static str) -> Result<(Ast, NodeId, u32), Failed> {
-	one(read(piece, src, offset, typescript(options), stop))
+	crate::parser::tests::at(piece, src, offset, typescript(options), stop)
 }
 
 /// The keys TypeScript added to a node, after its own rendering.
@@ -182,7 +182,7 @@ fn program_at_an_offset_of_a_cut_text() {
 	let src = "<script>let a: number = 1;</script>{a}";
 	let mut ast = Ast::sized(src.len());
 	let mut reader = crate::parser::reader::Reader::open(src, Options(Options::TYPESCRIPT), &mut ast);
-	let root = reader.program(8, 26, true).unwrap();
+	let root = reader.program(8, 26).unwrap();
 	reader.close();
 	assert_eq!((ast.node(root).start, ast.node(root).end), (8, 26));
 	assert_eq!(ast.comments.len(), 0);
@@ -217,24 +217,6 @@ fn failed_attempts_leave_nothing() {
 	let (ast, _, _) = at(Piece::Expression, &format!("[{list}]"), 0, options, "").unwrap();
 	assert!(ast.nodes.len() < 4 * 300 + 8, "{} nodes", ast.nodes.len());
 	assert!(ast.extras.is_empty());
-}
-
-#[test]
-fn failed_attempt_leaves_no_scope() {
-	let options = Options(0);
-	// the type assertion `<T>(x)` is tried and given up for the arrow: were its scope left open,
-	// neither name would be declared twice in one scope
-	for (src, twice) in [
-		("let b; <T>(x) => { let a; let a; };", "a;"),
-		("let b; <T>(x) => { let a; }; let b;", "b;"),
-	] {
-		let error = at(Piece::Module, src, 0, options, "").unwrap_err();
-		assert_eq!(
-			(error.code, error.pos),
-			(crate::error::Code::Redeclaration, src.rfind(twice).unwrap() as u32),
-			"{src}"
-		);
-	}
 }
 
 #[test]

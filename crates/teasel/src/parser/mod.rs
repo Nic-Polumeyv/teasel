@@ -59,7 +59,8 @@ impl Options {
 }
 
 /// Parses the whole of `src` as `options` say it is, into `reused` when there is one: the tree of an
-/// earlier parse, emptied, its room kept. Returns the tree and its root.
+/// earlier parse, emptied, its room kept. Returns the tree, analyzed, and its root, or the first
+/// error: the grammar's, else that of a name declared against the rules, which recovery lets be.
 pub fn parse(src: &str, options: Options, reused: Option<Box<Ast>>) -> (Box<Ast>, Result<NodeId>) {
 	let mut ast = match reused {
 		Some(mut ast) => {
@@ -74,10 +75,17 @@ pub fn parse(src: &str, options: Options, reused: Option<Box<Ast>>) -> (Box<Ast>
 		crate::svelte::parse_component(src, options, &mut ast)
 	} else {
 		let mut reader = reader::Reader::open(src, options, &mut ast);
-		let program = reader.program(0, src.len() as u32, false);
+		let program = reader.program(0, src.len() as u32);
 		reader.close();
 		program
 	};
+	if let Ok(node) = root
+		&& !options.has(Options::CSS)
+		&& let Some(error) = crate::scopes::analyze(&mut ast, node, options.has(Options::ERASE))
+		&& !options.has(Options::ERROR_RECOVERY)
+	{
+		return (ast, Err(Box::new(error)));
+	}
 	(ast, root)
 }
 

@@ -4,7 +4,7 @@
 
 use super::values::{self, Values};
 use super::{Arg, BROKEN, ESCAPED, Kind, Lexer, NEWLINE_BEFORE, Token};
-use super::checks::{Binding, Checks, Facts, SCOPE_ARROW, function_flags};
+use super::checks::{Checks, Facts, SCOPE_ARROW, function_flags};
 use crate::error::{Code, SyntaxError};
 use crate::ast::{
 	AssignmentOperator, Ast, BinaryOperator, List, LogicalOperator, NodeId, NodeKind, PropertyKind, UnaryOperator,
@@ -116,6 +116,8 @@ pub(super) struct Ctx {
 	pub(super) can_await: bool,
 	/// The head of a `for`: `in` ends the expression.
 	pub(super) no_in: bool,
+	/// What may be an arrow's parameters is read: their names are checked once the `=>` is.
+	pub(super) arrow: bool,
 }
 
 /// `TS`: TypeScript is read. A constant of the type, so the JavaScript copy compiles none of
@@ -147,7 +149,6 @@ pub(crate) struct Parser<'a, const TS: bool> {
 	pub(super) err: Option<SyntaxError>,
 	pub(super) err_at: u32,
 	/// That error was met before the token read ahead was: it comes before the lexer's.
-	pub(super) err_first: bool,
 	/// The cursor stands in a type: `<` and `>` are tokens of their own.
 	pub(super) in_type: bool,
 	/// The parameters about to be read are a class method's: they may be parameter properties.
@@ -418,7 +419,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	pub(crate) fn take_error(&mut self) -> Option<SyntaxError> {
 		let lexed = self.lexer.error.take().map(|e| self.lexed_error(e));
 		let (chosen, at) = match (lexed, self.err.take()) {
-			(Some(_), Some(e)) if self.err_first => (Some(e), self.err_at),
 			(Some(e), _) => (Some(e), e.pos),
 			(None, Some(e)) => (Some(e), self.err_at),
 			(None, None) => (None, u32::MAX),
@@ -621,9 +621,9 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		if let Some(operator) = assignment(self.tok.kind) {
 			if operator == AssignmentOperator::Assign {
 				left = self.make_pattern(left, None);
-				self.check_lval_pattern(left, Binding::None, false);
+				self.check_lval_pattern(left, false);
 			} else {
-				self.check_lval_simple(left, Binding::None, false);
+				self.check_lval_simple(left, false);
 			}
 			if self.error {
 				return left;
@@ -704,9 +704,9 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			if operator == AssignmentOperator::Assign {
 				let held = *facts;
 				left = self.make_pattern(left, held);
-				self.check_lval_pattern(left, Binding::None, false);
+				self.check_lval_pattern(left, false);
 			} else {
-				self.check_lval_simple(left, Binding::None, false);
+				self.check_lval_simple(left, false);
 			}
 			if self.error {
 				return left;
@@ -881,7 +881,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			};
 			self.bump(true);
 			let argument = self.unary(false, &mut None);
-			self.check_lval_simple(argument, Binding::None, false);
+			self.check_lval_simple(argument, false);
 			e = self.add(
 				NodeKind::UpdateExpression {
 					operator,
@@ -917,7 +917,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				} else {
 					UpdateOperator::Decrement
 				};
-				self.check_lval_simple(e, Binding::None, false);
+				self.check_lval_simple(e, false);
 				if self.error {
 					return e;
 				}
@@ -1351,6 +1351,16 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		let id = self.ast.add(NodeKind::Identifier { name }, t.start, t.end);
 		if self.special(t) {
 			self.check_unreserved(id);
+		}
+		id
+	}
+
+	/// An identifier that declares its name: none of the words a binding may not be.
+	pub(super) fn binding_ident(&mut self) -> NodeId {
+		let t = self.tok;
+		let id = self.ident();
+		if self.special(t) && !self.ctx.arrow {
+			self.check_lval_simple(id, true);
 		}
 		id
 	}
@@ -1865,7 +1875,9 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			}
 		}
 		self.modifiers_ok = false;
+		self.ctx.arrow = true;
 		self.binding_items(Kind::ParenR, false);
+		self.ctx.arrow = false;
 		if held {
 			self.depth -= 1;
 		}
@@ -1931,8 +1943,9 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			generator: false,
 			can_await: is_async,
 			no_in: expression && outer.no_in,
+			arrow: false,
 		};
-		let body = self.function_body(start, None, params, true);
+		let body = self.function_body(start, params, true);
 		self.ctx = outer;
 		self.restore_yield_await(old);
 		let node = self.add(

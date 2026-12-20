@@ -63,7 +63,7 @@ pub(crate) fn read(piece: Piece, src: &str, offset: u32, options: Options, stop:
 	assert_eq!(stop, fixed, "{piece:?} is read up to {fixed:?}");
 	let one = |(read, end, _): Read<NodeId>| (read.map(|root| vec![root]), end);
 	let (roots, end) = match piece {
-		Piece::Module => (reader.program(offset, src.len() as u32, false).map(|root| vec![root]), src.len() as u32),
+		Piece::Module => (reader.program(offset, src.len() as u32).map(|root| vec![root]), src.len() as u32),
 		Piece::Expression => one(reader.expression(offset, stop, false)),
 		Piece::Pattern => one(reader.pattern(offset, stop)),
 		Piece::Statement => one(reader.statement(offset)),
@@ -94,8 +94,16 @@ pub(crate) fn one(parsed: (Ast, Result<(Vec<NodeId>, u32), SyntaxError>)) -> Res
 	roots(parsed).map(|(ast, roots, end)| (ast, roots[0], end))
 }
 
-fn at(piece: Piece, src: &str, offset: u32, options: Options, stop: &'static str) -> Result<(Ast, NodeId, u32), Failed> {
-	one(read(piece, src, offset, options, stop))
+/// The one root of a read; a module's names are checked as `parse` checks them.
+pub(crate) fn at(piece: Piece, src: &str, offset: u32, options: Options, stop: &'static str) -> Result<(Ast, NodeId, u32), Failed> {
+	let (mut ast, mut parsed) = read(piece, src, offset, options, stop);
+	if let (Piece::Module, Ok((module, _))) = (piece, &parsed)
+		&& let Some(error) = crate::scopes::analyze(&mut ast, module[0], options.has(Options::ERASE))
+		&& !options.has(Options::ERROR_RECOVERY)
+	{
+		parsed = Err(error);
+	}
+	one((ast, parsed))
 }
 
 fn params(src: &str, offset: u32, options: Options) -> Result<(Ast, Vec<NodeId>, u32), Failed> {
@@ -103,12 +111,12 @@ fn params(src: &str, offset: u32, options: Options) -> Result<(Ast, Vec<NodeId>,
 }
 
 fn program(src: &str, options: Options) -> Result<Ast, Failed> {
-	one(read(Piece::Module, src, 0, options, "")).map(|(ast, _, _)| ast)
+	at(Piece::Module, src, 0, options, "").map(|(ast, _, _)| ast)
 }
 
 /// A whole source as a program, with its root.
 fn whole(src: &str, options: Options) -> (Ast, NodeId) {
-	let (ast, root, _) = one(read(Piece::Module, src, 0, options, "")).unwrap();
+	let (ast, root, _) = at(Piece::Module, src, 0, options, "").unwrap();
 	(ast, root)
 }
 
@@ -458,10 +466,8 @@ fn each_kind_of_read() {
 		]
 	);
 	assert_eq!(end, 30);
-	assert_eq!(
-		params("{#snippet row(a, a)}", 13, options).unwrap_err().text,
-		"duplicate_parameter"
-	);
+	let (_, twice) = crate::parse("{#snippet row(a, a)}{/snippet}", Options(Options::SVELTE), None);
+	assert_eq!(twice.unwrap_err().code, Code::DuplicateParameter);
 	// Parameters are read as bindings, as an arrow's are.
 	let params_error = |src: &str| {
 		let e = params(src, 13, options).unwrap_err();
@@ -678,7 +684,7 @@ fn recovery() {
 
 	// a placeholder is neither a binding nor a reference
 	let (mut ast, roots, _) = JS.recovered("let = f(a, b)", 0, Piece::Module, module, "");
-	crate::scopes::analyze(&mut ast, roots[0]);
+	crate::scopes::analyze(&mut ast, roots[0], false);
 	let scopes = ast.scopes.as_ref().unwrap();
 	assert_eq!(scopes.bindings.len(), 0);
 	assert_eq!(
@@ -847,12 +853,12 @@ fn phases() {
 	});
 	best("parse + scopes", &mut || {
 		let (mut ast, root) = whole(&source, options);
-		crate::scopes::analyze(&mut ast, root);
+		crate::scopes::analyze(&mut ast, root, false);
 	});
 	{
 		let (mut ast, root) = whole(&source, options);
 		crate::comments::attach(&mut ast, &source, root);
-		crate::scopes::analyze(&mut ast, root);
+		crate::scopes::analyze(&mut ast, root, false);
 		let s = ast.scopes.as_ref().unwrap();
 		eprintln!(
 			"scopes {} bindings {} references {} of_node {} of_identifier {}",

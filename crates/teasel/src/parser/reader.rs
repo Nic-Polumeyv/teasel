@@ -74,8 +74,8 @@ impl<'a> Reader<'a> {
 
 	/// The text from `start` to `end` as a program: a module, or a script of a component, whose
 	/// markup may declare what it exports.
-	pub(crate) fn program(&mut self, start: u32, end: u32, script: bool) -> Result<NodeId> {
-		each!(self, parser => parser.program(start, end, script))
+	pub(crate) fn program(&mut self, start: u32, end: u32) -> Result<NodeId> {
+		each!(self, parser => parser.program(start, end))
 	}
 
 	/// The expression at `at`. It ends where its grammar does, or at one of `stop`, the host's
@@ -216,7 +216,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			error: false,
 			err: None,
 			err_at: 0,
-			err_first: false,
 			in_type: false,
 			modifiers_ok: false,
 			options,
@@ -276,7 +275,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		self.depth = 0;
 		self.error = false;
 		self.err = None;
-		self.err_first = false;
 		self.in_type = false;
 		self.modifiers_ok = false;
 		self.speculating = 0;
@@ -331,12 +329,12 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	}
 
 	#[inline(never)]
-	fn program(&mut self, start: u32, end: u32, script: bool) -> Result<NodeId> {
+	fn program(&mut self, start: u32, end: u32) -> Result<NodeId> {
 		let whole = self.src;
 		self.narrow(&whole[..end as usize]);
 		self.begin(start, "", self.options.has(Options::ERROR_RECOVERY));
 		self.reads_program = true;
-		let program = match self.program_from(start, script) {
+		let program = match self.program_from(start) {
 			Some(program) => Ok(program),
 			None => self.failure(),
 		};
@@ -439,7 +437,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		if self.error {
 			return pattern;
 		}
-		self.check_lval_pattern(pattern, super::checks::Binding::None, false);
+		self.check_lval_pattern(pattern, false);
 		if TS && !self.error && self.tok.kind == Kind::Colon {
 			let annotation = self.parse_type_annotation(true, None);
 			if !self.error {
@@ -468,9 +466,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		}
 		self.check_arrow_head(base, outer);
 		self.enter_scope(super::checks::function_flags(false, false) | super::checks::SCOPE_ARROW);
-		let list = self.list(base);
-		self.check_params(list);
-		list
+		self.list(base)
 	}
 
 	// ── stops and brackets
@@ -729,7 +725,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	fn caught(&mut self) -> SyntaxError {
 		let error = self.err.take().expect("an error was met");
 		self.error = false;
-		self.err_first = false;
 		let met = self.scratch.met;
 		self.tok = met.tok;
 		self.prev_end = met.prev_end;
@@ -925,19 +920,14 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	#[inline(never)]
 	pub(super) fn body_recovering(&mut self, close: Kind, place: u8, head: Option<super::stmt::Head>) {
 		let base = self.scratch.items.len();
-		if let Some(head) = head {
-			let use_strict = !head.simple && self.strict_directive();
-			if self.error {
-				return;
-			}
-			if use_strict {
-				self.raise(head.start, Code::StrictDirectiveNonSimpleParams);
-			} else {
-				self.check_head(head);
-			}
-			if self.error {
-				return;
-			}
+		if let Some(head) = head
+			&& !self.is_simple_param_list(head.params)
+			&& self.strict_directive()
+		{
+			self.raise(head.start, Code::StrictDirectiveNonSimpleParams);
+		}
+		if self.error {
+			return;
 		}
 		self.statements_recovering(close, place);
 		if self.error {

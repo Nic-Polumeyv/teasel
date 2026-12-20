@@ -3,6 +3,7 @@
 //! belongs to, and every reference is resolved after, so hoisting and merging need nothing special.
 
 use crate::ast::{Ast, Kind, List, NodeId, NodeKind, VariableKind};
+use crate::error::{Code, SyntaxError};
 use crate::handed::{Handed, Raw};
 use crate::interner::{FastMap, StrId};
 
@@ -309,7 +310,16 @@ struct Scratch {
 	/// finds each environment's map back where it was, so a root's room never lands on a small scope.
 	names: Vec<FastMap<StrId, BindingId>>,
 	links: Vec<Link>,
+	marks: FastMap<(u32, StrId), u8>,
+	exports: Vec<NodeId>,
 }
+
+/// What a name is declared as where no binding says so: a `var` on its way out of a block, a
+/// type, a name only an `export` may use.
+const VAR: u8 = 1;
+const LEXICAL: u8 = 2;
+const TYPE: u8 = 4;
+const EXPORT_ONLY: u8 = 8;
 
 /// A name map with room for more than this is freed rather than kept.
 const POOLED_NAMES: usize = 1024;
@@ -338,6 +348,10 @@ struct Env {
 	body: bool,
 	/// A namespace block's own names; what it exports goes to the parent.
 	local: bool,
+	/// A `catch` body, whose names come after its clause's.
+	caught: bool,
+	/// `marks` holds a `var` or a lexical name for it.
+	marked: bool,
 }
 
 impl Scopes {
@@ -353,6 +367,8 @@ impl Scopes {
 		self.declared_by.clear();
 		self.writes_of.clear();
 		self.scratch.owned.clear();
+		self.scratch.marks.clear();
+		self.scratch.exports.clear();
 	}
 
 	pub fn scope(&self, id: ScopeId) -> &Scope {
@@ -418,9 +434,16 @@ pub(crate) enum Mode {
 }
 
 /// Runs an analysis under one outermost scope and puts the answer on the tree.
-fn analyze_with(ast: &mut Ast, kind: ScopeKind, root: NodeId, f: impl FnOnce(&mut Binder)) {
+/// Returns the first name the tree declares against the rules, and the exports to retype.
+fn analyze_with(
+	ast: &mut Ast,
+	kind: ScopeKind,
+	root: NodeId,
+	erase: bool,
+	f: impl FnOnce(&mut Binder),
+) -> (Option<SyntaxError>, Vec<NodeId>, bool) {
 	let reused = ast.scopes.take();
-	let mut binder = Binder::new(ast, reused);
+	let mut binder = Binder::new(ast, reused, erase);
 	binder.enter(kind, Some(root), false);
 	f(&mut binder);
 	binder.exit();
@@ -446,6 +469,11 @@ fn analyze_with(ast: &mut Ast, kind: ScopeKind, root: NodeId, f: impl FnOnce(&mu
 		mut env_of,
 		owned,
 		links,
+		marks,
+		exports,
+		error,
+		retyped,
+		again,
 		..
 	} = binder;
 	for (id, binding) in out.bindings.iter().enumerate() {
@@ -480,16 +508,26 @@ fn analyze_with(ast: &mut Ast, kind: ScopeKind, root: NodeId, f: impl FnOnce(&mu
 		owned,
 		names,
 		links,
+		marks,
+		exports,
 	};
 	ast.scopes = Some(out);
+	(error, retyped, again)
 }
 
-/// Analyzes an answer: a component from its root, a program in a scope of its own.
-pub(crate) fn analyze(ast: &mut Ast, root: NodeId) {
-	match ast.node(root).kind {
-		NodeKind::Program { body } => analyze_with(ast, ScopeKind::Module, root, |b| b.statements(body)),
-		_ => analyze_with(ast, ScopeKind::Module, root, |b| b.visit(root, Mode::Expression)),
+/// Analyzes an answer: a component from its root, a program in a scope of its own. Returns the
+/// first name declared against the rules. With `erase`, an export of a name declared only as a
+/// type is an export of a type, which only the whole program tells: the tree is marked and read again.
+pub(crate) fn analyze(ast: &mut Ast, root: NodeId, erase: bool) -> Option<SyntaxError> {
+	let run = |ast: &mut Ast| match ast.node(root).kind {
+		NodeKind::Program { body } => analyze_with(ast, ScopeKind::Module, root, erase, |b| b.program(body, false)),
+		_ => analyze_with(ast, ScopeKind::Module, root, erase, |b| b.visit(root, Mode::Expression)),
+	};
+	let (error, retyped, again) = run(ast);
+	for node in retyped {
+		ast.extras.entry(node).export_kind = Some(Kind::Type);
 	}
+	if again && error.is_none() { run(ast).0 } else { error }
 }
 
 pub(crate) struct Binder<'a> {
@@ -521,6 +559,23 @@ pub(crate) struct Binder<'a> {
 	/// What the links of the chains being walked down hold after the links they nest, the last
 	/// link met last.
 	links: Vec<Link>,
+	/// What a name is declared as besides its binding, by environment.
+	marks: FastMap<(u32, StrId), u8>,
+	/// The program's export lists, and with `erase` its default export of a name.
+	exports: Vec<NodeId>,
+	/// The environment of the program's own statements.
+	top: u32,
+	/// Inside `declare global`, whose types the program may export.
+	global: bool,
+	/// A snippet's parameters are being declared: two of one name clash as a function's do.
+	snippet: bool,
+	/// Inside `import type`, whose names bind nothing.
+	typed: bool,
+	erase: bool,
+	error: Option<SyntaxError>,
+	retyped: Vec<NodeId>,
+	/// A retyped export was referred to: the tree is read again without it.
+	again: bool,
 }
 
 /// What a link of a chain holds after the link it nests: the chain's operand or property to its
@@ -532,7 +587,7 @@ enum Link {
 }
 
 impl<'a> Binder<'a> {
-	fn new(ast: &'a Ast, reused: Option<Scopes>) -> Self {
+	fn new(ast: &'a Ast, reused: Option<Scopes>, erase: bool) -> Self {
 		let mut out = match reused {
 			Some(mut scopes) => {
 				scopes.clear(ast.nodes.len());
@@ -552,6 +607,8 @@ impl<'a> Binder<'a> {
 			owned,
 			names,
 			links,
+			marks,
+			exports,
 		} = std::mem::take(&mut out.scratch);
 		out.scratch.names = names;
 		Binder {
@@ -570,6 +627,16 @@ impl<'a> Binder<'a> {
 			this_name: ast.strings.find("this"),
 			decorated: ast.extras.records().iter().any(|extras| extras.decorators.is_some()),
 			links,
+			marks,
+			exports,
+			top: 0,
+			global: false,
+			snippet: false,
+			typed: false,
+			erase,
+			error: None,
+			retyped: Vec::new(),
+			again: false,
 		}
 	}
 
@@ -618,6 +685,7 @@ impl<'a> Binder<'a> {
 			opens: true,
 			parameters: function,
 			arrow,
+			caught: kind == ScopeKind::Block && parent.is_some_and(|p| self.out.scopes[p as usize].kind == ScopeKind::Catch),
 			..Env::default()
 		});
 	}
@@ -904,12 +972,257 @@ impl<'a> Binder<'a> {
 				.then(|| self.envs[here.parent.unwrap() as usize].names.get(&name).copied())
 				.flatten()
 		});
+		if existing.is_some() || here.marked || here.caught || env != self.env() {
+			self.clash(node, name, kind, env, existing);
+		}
 		if let Some(existing) = existing {
 			self.declared(node, existing, kind, false);
 			return;
 		}
 		let id = self.declare_in(env, name, kind, Some(node));
 		self.declared(node, id, kind, true);
+	}
+
+	fn fail(&mut self, node: NodeId, code: Code, name: Option<StrId>) {
+		if self.error.is_none() {
+			let error = SyntaxError::new(self.ast.node(node).start, code);
+			self.error = Some(name.map_or(error, |name| error.arg(name)));
+		}
+	}
+
+	fn mark(&mut self, env: u32, name: StrId, bits: u8) {
+		*self.marks.entry((env, name)).or_default() |= bits;
+		self.envs[env as usize].marked |= bits & (VAR | LEXICAL) != 0;
+	}
+
+	fn noted(&self, env: u32, name: StrId) -> u8 {
+		self.marks.get(&(env, name)).copied().unwrap_or(0)
+	}
+
+	/// What a binding found in `env` holds its name as: a function is a `var` in a function's
+	/// body and lexical elsewhere, and a signature, an enum or a namespace holds no name.
+	fn bits_of(&self, binding: BindingId, env: u32) -> u8 {
+		let binding = &self.out.bindings[binding as usize];
+		match binding.kind {
+			BindingKind::Var | BindingKind::Param => VAR,
+			BindingKind::Let
+			| BindingKind::Const
+			| BindingKind::Using
+			| BindingKind::AwaitUsing
+			| BindingKind::Class
+			| BindingKind::Import
+			| BindingKind::CatchParam => LEXICAL,
+			BindingKind::Function if self.signature(binding.declaration) => 0,
+			BindingKind::Function if self.envs[env as usize].body => VAR,
+			BindingKind::Function => LEXICAL,
+			_ => 0,
+		}
+	}
+
+	fn signature(&self, declaration: Option<NodeId>) -> bool {
+		declaration.is_some_and(|id| matches!(self.kind(id), NodeKind::DeclareFunction { .. }))
+	}
+
+	/// What `name` is declared as in `env` alone.
+	fn own(&self, env: u32, name: StrId) -> u8 {
+		let here = &self.envs[env as usize];
+		let marked = if here.marked { self.noted(env, name) } else { 0 };
+		marked | here.names.get(&name).map_or(0, |&binding| self.bits_of(binding, env))
+	}
+
+	/// What `name` is declared as in the scope `env` is the last environment of.
+	fn held(&self, env: u32, name: StrId) -> u8 {
+		let here = &self.envs[env as usize];
+		let before = if here.body || here.caught {
+			self.own(here.parent.unwrap(), name)
+		} else {
+			0
+		};
+		before | self.own(env, name)
+	}
+
+	/// Raises a name declared against the rules of where it stands: a lexical name its scope
+	/// holds, a `var` that leaves a scope holding it lexically, a parameter named twice. What a
+	/// component's markup declares is the compiler's to report.
+	#[cold]
+	#[inline(never)]
+	fn clash(&mut self, node: NodeId, name: StrId, kind: BindingKind, env: u32, existing: Option<BindingId>) {
+		let at = self.env();
+		let var = match kind {
+			BindingKind::Param | BindingKind::Pattern => {
+				if existing.is_some() && (kind == BindingKind::Param || self.snippet) {
+					self.fail(node, Code::DuplicateParameter, None);
+				}
+				return;
+			}
+			BindingKind::Var => true,
+			BindingKind::Function if self.signature(self.declaring) => return,
+			BindingKind::Function => self.envs[at as usize].body,
+			// a `catch` clause's lone name is the one a `var` of its body may repeat
+			BindingKind::CatchParam if self.simple_catch(at) => return,
+			BindingKind::Let
+			| BindingKind::Const
+			| BindingKind::Using
+			| BindingKind::AwaitUsing
+			| BindingKind::Class
+			| BindingKind::Import
+			| BindingKind::CatchParam => false,
+			_ => return,
+		};
+		let scope = &self.out.scopes[self.envs[at as usize].scope as usize];
+		let markup = match scope.kind {
+			ScopeKind::Fragment => true,
+			ScopeKind::Block => scope.node.is_some_and(|n| self.kind(n).is_svelte()),
+			_ => false,
+		};
+		if markup {
+			return;
+		}
+		// what a namespace block exports is its own name too, whichever block declared it first
+		let shared = env != at && self.envs[at as usize].local;
+		if !var {
+			if self.held(at, name) & (LEXICAL | VAR) != 0 {
+				self.fail(node, Code::Redeclaration, Some(name));
+			}
+			if existing.is_some() || shared {
+				self.mark(at, name, LEXICAL);
+			}
+			return;
+		}
+		let mut passed = at;
+		loop {
+			let held = self.own(passed, name);
+			if held & LEXICAL != 0 && !self.simple_catch(passed) {
+				self.fail(node, Code::Redeclaration, Some(name));
+			}
+			let last = shared || passed == env;
+			if !last || shared || existing.is_some_and(|binding| self.bits_of(binding, env) & VAR == 0) {
+				self.mark(passed, name, VAR);
+			}
+			if last {
+				return;
+			}
+			passed = self.envs[passed as usize].parent.unwrap();
+		}
+	}
+
+	/// Whether `env` is a `catch` clause's whose parameter is a lone name.
+	fn simple_catch(&self, env: u32) -> bool {
+		let scope = &self.out.scopes[self.envs[env as usize].scope as usize];
+		scope.kind == ScopeKind::Catch
+			&& matches!(
+				scope.node.map(|clause| self.kind(clause)),
+				Some(NodeKind::CatchClause { param: Some(param), .. })
+					if matches!(self.kind(param), NodeKind::Identifier { .. })
+			)
+	}
+
+	/// A type's name: a scope holds an alias's once.
+	fn declare_type(&mut self, id: NodeId, unique: bool) {
+		let NodeKind::Identifier { name } = self.kind(id) else {
+			return;
+		};
+		let held = self.marks.entry((self.env(), name)).or_default();
+		let twice = unique && *held & TYPE != 0;
+		*held |= TYPE;
+		if twice {
+			self.fail(id, Code::TypeRedeclaration, Some(name));
+		} else if self.global {
+			self.mark(self.top, name, EXPORT_ONLY);
+		}
+	}
+
+	/// A name that binds nothing and that an `export` may still use: a type's import.
+	fn export_only(&mut self, id: NodeId) {
+		if let NodeKind::Identifier { name } = self.kind(id) {
+			self.mark(self.env(), name, EXPORT_ONLY);
+		}
+	}
+
+	/// A program's statements, then what only its end tells of its exports: the name none of its
+	/// statements declares, unless a component's markup may, and with `erase` the names declared
+	/// as types alone.
+	pub(crate) fn program(&mut self, body: List, script: bool) {
+		self.top = self.env();
+		self.statements(body);
+		if self.exports.is_empty() {
+			return;
+		}
+		let mut undeclared: Option<(StrId, NodeId)> = None;
+		let exports = std::mem::take(&mut self.exports);
+		for &statement in &exports {
+			match self.kind(statement) {
+				NodeKind::ExportNamedDeclaration { specifiers, .. } => {
+					for &specifier in self.ast.list(specifiers).iter().flatten() {
+						if let NodeKind::ExportSpecifier { local, .. } = self.kind(specifier)
+							&& let Some(name) = self.undeclared(statement, specifier, local)
+							&& undeclared.is_none_or(|(first, _)| first == name)
+						{
+							undeclared = Some((name, local));
+						}
+					}
+				}
+				NodeKind::ExportDefaultDeclaration { declaration } => {
+					self.undeclared(statement, statement, declaration);
+				}
+				_ => unreachable!(),
+			}
+		}
+		self.exports = exports;
+		self.exports.clear();
+		if let (false, Some((name, local))) = (script, undeclared) {
+			self.fail(local, Code::UndefinedExport, Some(name));
+		}
+	}
+
+	/// The name `local` exports when nothing the program's own statements declare has it. With
+	/// `erase`, a name they declare as a type alone makes `marked` an export of a type.
+	fn undeclared(&mut self, statement: NodeId, marked: NodeId, local: NodeId) -> Option<StrId> {
+		let NodeKind::Identifier { name } = self.kind(local) else {
+			return None;
+		};
+		let binding = self.envs[self.top as usize].names.get(&name).copied();
+		let marks = self.noted(self.top, name);
+		if binding.is_none() && marks == 0 {
+			return Some(name);
+		}
+		if self.erase
+			&& (marks | binding.map_or(0, |binding| self.bits_of(binding, self.top))) & (VAR | LEXICAL) == 0
+			&& !self.ast.types_only(marked)
+		{
+			// what an `export type` lists was not referred to
+			self.again |= !self.ast.types_only(statement);
+			self.retyped.push(marked);
+		}
+		None
+	}
+
+	/// What `declare global` declares with `var`, the program may export.
+	fn share_global(&mut self) {
+		let local = self.env();
+		for env in [local, self.envs[local as usize].parent.unwrap()] {
+			let names: Vec<StrId> = self.envs[env as usize]
+				.names
+				.iter()
+				.filter(|&(_, &binding)| self.out.bindings[binding as usize].kind == BindingKind::Var)
+				.map(|(&name, _)| name)
+				.collect();
+			for name in names {
+				self.mark(self.top, name, EXPORT_ONLY);
+			}
+		}
+	}
+
+	/// `import type a = require('a')` binds nothing and holds its name as an import does.
+	fn import_type_equals(&mut self, id: NodeId) {
+		let NodeKind::Identifier { name } = self.kind(id) else {
+			return;
+		};
+		let at = self.env();
+		if self.held(at, name) & (LEXICAL | VAR) != 0 {
+			self.fail(id, Code::Redeclaration, Some(name));
+		}
+		self.mark(at, name, LEXICAL);
 	}
 
 	pub(crate) fn reference(&mut self, node: NodeId, write: bool, mutate: bool) {
@@ -1044,8 +1357,12 @@ impl<'a> Binder<'a> {
 		}
 		self.enter(ScopeKind::Function, Some(id), arrow);
 		// a TypeScript `this` parameter is a type position and binds nothing
+		let mut this = false;
 		for &param in self.ast.list(params).iter().flatten() {
 			if matches!(self.kind(param), NodeKind::Identifier { name } if Some(name) == self.this_name) {
+				if std::mem::replace(&mut this, true) {
+					self.fail(param, Code::DuplicateParameter, None);
+				}
 				continue;
 			}
 			self.initializing(None, |b| {
@@ -1322,11 +1639,13 @@ impl<'a> Binder<'a> {
 			} => {
 				self.root(expression, |b| b.visit(expression, Mode::Declare(BindingKind::Pattern)));
 				self.enter(ScopeKind::Fragment, Some(fragment), false);
+				self.snippet = true;
 				for place in 0..parameters.len {
 					if let Some(pattern) = self.ast.nth(parameters, place) {
 						self.root(pattern, |b| b.visit(pattern, Mode::Declare(BindingKind::Pattern)));
 					}
 				}
+				self.snippet = false;
 				self.field_value(fragment);
 				self.exit();
 			}
@@ -1387,7 +1706,13 @@ impl<'a> Binder<'a> {
 				}
 				if let Some(body) = body {
 					self.enter_owned(ScopeKind::Namespace, id, self.declared_by(name));
+					let outer = self.global;
+					self.global |= global;
 					self.visit(body, Mode::Expression);
+					self.global = outer;
+					if global {
+						self.share_global();
+					}
 					self.exit();
 				}
 			}
@@ -1397,12 +1722,18 @@ impl<'a> Binder<'a> {
 				module_reference,
 				import_kind,
 				..
-			} if import_kind != Kind::Type => {
-				self.declare_by(name, BindingKind::Import, id);
-				if let Some(root) = self.leftmost(module_reference) {
-					self.reference(root, false, false);
+			} => {
+				if import_kind == Kind::Type {
+					self.import_type_equals(name);
+				} else {
+					self.declare_by(name, BindingKind::Import, id);
+					if let Some(root) = self.leftmost(module_reference) {
+						self.reference(root, false, false);
+					}
 				}
 			}
+			TypeAliasDeclaration { id: name, .. } => self.declare_type(name, true),
+			InterfaceDeclaration { id: name, .. } => self.declare_type(name, false),
 			// an overload or an ambient signature names the function like its implementation would
 			DeclareFunction { id: Some(name), .. } => self.declare_by(name, BindingKind::Function, id),
 			// types, signatures and what the arms above leave: nothing to bind
@@ -1439,17 +1770,14 @@ impl<'a> Binder<'a> {
 			| ConstructSignatureDeclaration { .. }
 			| MethodSignature { .. }
 			| PropertySignature { .. }
-			| InterfaceDeclaration { .. }
 			| InterfaceBody { .. }
 			| Heritage { .. }
 			| EnumMember { .. }
-			| TypeAliasDeclaration { .. }
-			| ImportEqualsDeclaration { .. }
 			| ExternalModuleReference { .. }
 			| NamespaceExportDeclaration { .. }
 			| DeclareFunction { .. }
 			| DeclareMethod { .. } => {}
-			Program { body, .. } => self.statements(body),
+			Program { body, .. } => self.program(body, true),
 			PrivateIdentifier { .. }
 			| NumberLiteral { .. }
 			| BigIntLiteral
@@ -1696,19 +2024,26 @@ impl<'a> Binder<'a> {
 				self.maybe(init, Mode::Expression);
 			}
 			ImportDeclaration { specifiers, .. } => {
-				if !self.ast.types_only(id) {
-					self.list(specifiers, Mode::Expression);
-				}
+				let outer = std::mem::replace(&mut self.typed, self.ast.types_only(id));
+				self.list(specifiers, Mode::Expression);
+				self.typed = outer;
 			}
 			ImportSpecifier { local, .. } | ImportDefaultSpecifier { local } | ImportNamespaceSpecifier { local } => {
-				if !self.ast.types_only(id) {
+				if self.typed || self.ast.types_only(id) {
+					self.export_only(local);
+				} else {
 					self.declare_by(local, BindingKind::Import, id);
 				}
 			}
 			ExportDeclaration { declaration } => self.exported(|b| b.visit(declaration, Mode::Expression)),
 			ExportNamedDeclaration { specifiers, source, .. } => {
-				if source.is_none() && !self.ast.types_only(id) {
-					self.list(specifiers, Mode::Expression);
+				if source.is_none() {
+					if self.env() == self.top {
+						self.exports.push(id);
+					}
+					if !self.ast.types_only(id) {
+						self.list(specifiers, Mode::Expression);
+					}
 				}
 			}
 			ExportSpecifier { local, .. } => {
@@ -1718,7 +2053,12 @@ impl<'a> Binder<'a> {
 					self.reference(local, false, false);
 				}
 			}
-			ExportDefaultDeclaration { declaration } => self.visit(declaration, Mode::Expression),
+			ExportDefaultDeclaration { declaration } => {
+				if self.erase && self.env() == self.top {
+					self.exports.push(id);
+				}
+				self.visit(declaration, Mode::Expression);
+			}
 		}
 		None
 	}
@@ -1812,7 +2152,7 @@ mod tests {
 	use std::assert_matches;
 
 	fn analyzed((mut ast, parsed): (Box<Ast>, crate::parser::Result<NodeId>)) -> Box<Ast> {
-		analyze(&mut ast, parsed.unwrap());
+		analyze(&mut ast, parsed.unwrap(), false);
 		ast
 	}
 
@@ -1926,7 +2266,7 @@ mod tests {
 			"f@9 declares function in module\na@11 declares param in function\na@23 -> @11"
 		);
 		let (mut ast, parsed) = crate::parse("{#snippet s(a, b = a)}{/snippet}", Options(Options::SVELTE), None);
-		analyze(&mut ast, parsed.unwrap());
+		analyze(&mut ast, parsed.unwrap(), false);
 		assert_eq!(ast.scopes.as_ref().unwrap().bindings.len(), 3);
 		// a declaration on the way, even a later one, is what a reference means: only an ambient
 		// one may be named `arguments`
@@ -1963,7 +2303,7 @@ mod tests {
 		// a component: each piece's root lists the `arguments` of the functions inside it
 		let src = "<script>let n = 1; function f() { return arguments; }</script>\n{(function () { return arguments + n; })()}";
 		let (mut ast, root) = crate::parse(src, Options(Options::SVELTE), None);
-		analyze(&mut ast, root.unwrap());
+		analyze(&mut ast, root.unwrap(), false);
 		let scopes = ast.scopes.as_ref().unwrap();
 		let mut implicit = 0;
 		for (i, binding) in scopes.bindings.iter().enumerate() {
@@ -2190,7 +2530,7 @@ mod tests {
 			let (mut ast, parsed) =
 				crate::parse(&document(5 + round % 2), Options::default(), None);
 			ast.scopes = pool.take();
-			analyze(&mut ast, parsed.unwrap());
+			analyze(&mut ast, parsed.unwrap(), false);
 			let scopes = ast.scopes.take().unwrap();
 			room.push(scopes.scratch.names.iter().map(|m| m.capacity()).sum::<usize>());
 			pool = Some(scopes);

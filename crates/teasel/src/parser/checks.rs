@@ -1,11 +1,11 @@
-//! What the grammar alone does not say. The scopes a parse opens and the names declared in
-//! them, labels, private names, reserved words, assignment and binding targets, and the facts of
-//! a literal that may yet be a pattern.
+//! What the grammar alone does not say. The scopes a parse opens, labels, private names, reserved
+//! words, assignment and binding targets, and the facts of a literal that may yet be a pattern.
+//! What a name is declared as is the binder's to say.
 
 use super::parse::Parser;
 use crate::ast::{AssignmentOperator, List, NodeId, NodeKind, PropertyKind};
 use crate::error::Code;
-use crate::interner::{FastMap, StrId};
+use crate::interner::{FastSet, StrId};
 use crate::parser::word;
 
 pub(super) const SCOPE_TOP: u32 = 1;
@@ -13,7 +13,6 @@ pub(super) const SCOPE_FUNCTION: u32 = 2;
 pub(super) const SCOPE_ASYNC: u32 = 4;
 pub(super) const SCOPE_GENERATOR: u32 = 8;
 pub(super) const SCOPE_ARROW: u32 = 16;
-pub(super) const SCOPE_SIMPLE_CATCH: u32 = 32;
 pub(super) const SCOPE_SUPER: u32 = 64;
 pub(super) const SCOPE_DIRECT_SUPER: u32 = 128;
 pub(super) const SCOPE_CLASS_STATIC_BLOCK: u32 = 256;
@@ -26,139 +25,35 @@ pub(super) fn function_flags(is_async: bool, generator: bool) -> u32 {
 	SCOPE_FUNCTION | if is_async { SCOPE_ASYNC } else { 0 } | if generator { SCOPE_GENERATOR } else { 0 }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Binding {
-	None,
-	Var,
-	Lexical,
-	SimpleCatch,
-	Outside,
-}
-
-const VAR: u8 = 1;
-const LEXICAL: u8 = 2;
-const TYPE: u8 = 8;
-const EXPORT_ONLY: u8 = 16;
-
 pub(super) struct Scope {
 	pub flags: u32,
 }
 
-#[derive(Clone, Copy)]
-struct Name {
-	name: StrId,
-	kind: u8,
-	/// What the index held for the name before.
-	before: u8,
-	/// The mark it was added after.
-	serial: u32,
-}
-
-/// Names in the order they were added, and by name once a scan costs more than a lookup: the
-/// index is there from `INDEXED` names on.
+/// The names a module exports, in order: a statement dropped under recovery takes its own back.
 #[derive(Default)]
-pub(super) struct Names {
-	list: Vec<Name>,
-	index: FastMap<StrId, u8>,
+pub(super) struct Exports {
+	list: Vec<StrId>,
+	set: FastSet<StrId>,
 }
 
-const INDEXED: usize = 64;
+impl Exports {
+	/// False when the name is exported already.
+	pub(super) fn add(&mut self, name: StrId) -> bool {
+		let new = self.set.insert(name);
+		if new {
+			self.list.push(name);
+		}
+		new
+	}
 
-impl Names {
 	pub(super) fn len(&self) -> usize {
 		self.list.len()
 	}
 
-	fn first(&self) -> Option<StrId> {
-		self.list.first().map(|n| n.name)
-	}
-
-	#[inline(always)]
-	pub(super) fn has(&self, name: StrId, kinds: u8) -> bool {
-		if self.list.len() >= INDEXED {
-			return self.indexed_has(name, kinds);
-		}
-		self.list.iter().any(|n| n.name == name && n.kind & kinds != 0)
-	}
-
-	#[cold]
-	#[inline(never)]
-	fn indexed_has(&self, name: StrId, kinds: u8) -> bool {
-		self.index.get(&name).is_some_and(|kind| kind & kinds != 0)
-	}
-
-	#[inline(always)]
-	pub(super) fn push(&mut self, name: StrId, kind: u8, serial: u32) {
-		debug_assert!(self.list.last().is_none_or(|n| n.serial <= serial));
-		if self.list.len() >= INDEXED - 1 {
-			return self.indexed_push(name, kind, serial);
-		}
-		self.list.push(Name {
-			name,
-			kind,
-			before: 0,
-			serial,
-		});
-	}
-
-	#[cold]
-	#[inline(never)]
-	fn indexed_push(&mut self, name: StrId, kind: u8, serial: u32) {
-		if self.list.len() < INDEXED {
-			for n in &self.list {
-				*self.index.entry(n.name).or_default() |= n.kind;
-			}
-		}
-		let held = self.index.entry(name).or_default();
-		let before = std::mem::replace(held, *held | kind);
-		self.list.push(Name {
-			name,
-			kind,
-			before,
-			serial,
-		});
-	}
-
-	#[inline(always)]
 	pub(super) fn truncate(&mut self, len: usize) {
-		if self.list.len() >= INDEXED {
-			return self.indexed_truncate(len);
+		for name in self.list.drain(len..) {
+			self.set.remove(&name);
 		}
-		self.list.truncate(len);
-	}
-
-	#[cold]
-	#[inline(never)]
-	fn indexed_truncate(&mut self, len: usize) {
-		if len >= self.list.len() {
-			return;
-		}
-		if len < INDEXED {
-			self.index.clear();
-		} else {
-			// rebuilding the index instead was quadratic in a long scope's skipped statements
-			for n in self.list[len..].iter().rev() {
-				if n.before == 0 {
-					self.index.remove(&n.name);
-				} else {
-					self.index.insert(n.name, n.before);
-				}
-			}
-		}
-		self.list.truncate(len);
-	}
-
-	#[inline(always)]
-	fn forget(&mut self, serial: u32) {
-		if self.list.last().is_some_and(|n| n.serial >= serial) {
-			let kept = self.list.iter().rposition(|n| n.serial < serial).map_or(0, |i| i + 1);
-			self.truncate(kept);
-		}
-	}
-
-	#[inline(always)]
-	fn clear(&mut self) {
-		self.truncate(0);
 	}
 }
 
@@ -240,103 +135,27 @@ impl Facts {
 #[derive(Default)]
 pub(crate) struct Checks {
 	pub(super) scopes: Vec<Scope>,
-	/// The names of each open scope, by its depth: a list past the open scopes is empty.
-	names: Vec<Names>,
 	pub(super) labels: Vec<Label>,
 	pub(super) private_names: Vec<PrivateScope>,
-	pub(super) param_names: Vec<StrId>,
-	pub(super) undeclared_exports: Vec<(StrId, u32)>,
-	pub(super) exports: Names,
-	/// How many marks were taken: a name added after one holds its count.
-	serial: u32,
+	pub(super) exports: Exports,
 }
 
 impl Checks {
-	#[inline(always)]
-	fn here(&mut self) -> &mut Names {
-		let open = self.scopes.len();
-		&mut self.names[open - 1]
-	}
-
-	/// A mark for a rewind: the names added from here on are the ones `unwind` forgets.
-	pub(super) fn mark_names(&mut self) -> u32 {
-		self.serial += 1;
-		self.serial
-	}
-
-	/// The scopes as they stood when the mark `names` was taken.
-	pub(super) fn unwind(&mut self, scopes: usize, names: u32) {
-		while self.scopes.len() > scopes {
-			self.scopes.pop();
-			self.names[self.scopes.len()].clear();
-		}
-		let open = self.scopes.len();
-		for list in &mut self.names[..open] {
-			list.forget(names);
-		}
-	}
-
-	pub(super) fn current_has_type(&self, name: StrId) -> bool {
-		self.names[self.scopes.len() - 1].has(name, TYPE)
-	}
-
-	pub(super) fn declare_here_type(&mut self, name: StrId) {
-		self.names[self.scopes.len() - 1].push(name, TYPE, self.serial);
-	}
-
-	pub(super) fn declare_here_export_only(&mut self, name: StrId) {
-		self.names[self.scopes.len() - 1].push(name, EXPORT_ONLY, self.serial);
-	}
-
-	pub(super) fn declare_global(&mut self, name: StrId) {
-		self.names[0].push(name, EXPORT_ONLY, self.serial);
-	}
-
-	pub(super) fn current_declared(&self) -> Vec<StrId> {
-		self.names[self.scopes.len() - 1].list.iter().map(|n| n.name).collect()
-	}
-
-	pub(super) fn declares_only_types(&self, name: StrId) -> bool {
-		let top = &self.names[0];
-		top.has(name, TYPE | EXPORT_ONLY) && !top.has(name, VAR | LEXICAL)
-	}
-
 	pub(super) fn clear(&mut self) {
-		if self.scopes.is_empty() && self.labels.is_empty() && self.private_names.is_empty() {
-			self.param_names.clear();
-			self.undeclared_exports.clear();
-			self.exports.clear();
-			self.serial = 0;
-			return;
-		}
-		let open = self.scopes.len();
-		for list in &mut self.names[..open] {
-			list.clear();
-		}
 		self.scopes.clear();
 		self.labels.clear();
 		self.private_names.clear();
-		self.param_names.clear();
-		self.undeclared_exports.clear();
-		self.exports.clear();
-		self.serial = 0;
+		self.exports.truncate(0);
 	}
 }
 
 impl<'a, const TS: bool> Parser<'a, TS> {
 	pub(super) fn enter_scope(&mut self, flags: u32) {
-		let checks = &mut self.scratch.checks;
-		if checks.names.len() == checks.scopes.len() {
-			checks.names.push(Names::default());
-		}
-		checks.scopes.push(Scope { flags });
+		self.scratch.checks.scopes.push(Scope { flags });
 	}
 
 	pub(super) fn exit_scope(&mut self) {
-		let checks = &mut self.scratch.checks;
-		if checks.scopes.pop().is_some() {
-			checks.names[checks.scopes.len()].clear();
-		}
+		self.scratch.checks.scopes.pop();
 	}
 
 	fn current_var_flags(&self) -> u32 {
@@ -357,10 +176,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			.rev()
 			.find(|s| s.flags & SCOPE_VAR_LIKE != 0 && s.flags & SCOPE_ARROW == 0)
 			.map_or(SCOPE_TOP, |s| s.flags)
-	}
-
-	pub(super) fn treat_functions_as_var(&self) -> bool {
-		self.scratch.checks.scopes.last().is_some_and(|s| s.flags & SCOPE_FUNCTION != 0)
 	}
 
 	pub(super) fn in_function(&self) -> bool {
@@ -413,46 +228,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 
 	fn in_class_field_init(&self) -> bool {
 		self.current_this_flags() & SCOPE_VAR == 0
-	}
-
-	/// The name declared where the cursor stands in the scopes; twice in one is an error.
-	pub(super) fn declare_name(&mut self, name: StrId, binding: Binding, pos: u32) {
-		let mut redeclared = false;
-		let serial = self.scratch.checks.serial;
-		match binding {
-			Binding::Lexical => {
-				let names = self.scratch.checks.here();
-				redeclared = names.has(name, LEXICAL | VAR);
-				names.push(name, LEXICAL, serial);
-			}
-			Binding::SimpleCatch => self.scratch.checks.here().push(name, LEXICAL, serial),
-			_ => {
-				for i in (0..self.scratch.checks.scopes.len()).rev() {
-					let flags = self.scratch.checks.scopes[i].flags;
-					let names = &mut self.scratch.checks.names[i];
-					// the parameter of a simple catch clause, its first name, may be redeclared by var
-					let catch_param = flags & SCOPE_SIMPLE_CATCH != 0 && names.first() == Some(name);
-					if !catch_param && names.has(name, LEXICAL) {
-						redeclared = true;
-						break;
-					}
-					names.push(name, VAR, serial);
-					if flags & SCOPE_VAR != 0 {
-						break;
-					}
-				}
-			}
-		}
-		if redeclared {
-			self.raise_name(pos, Code::Redeclaration, name);
-		}
-	}
-
-	pub(super) fn declares_export(&self, name: StrId) -> bool {
-		if TS && self.in_module_block() {
-			return true;
-		}
-		self.scratch.checks.names[0].has(name, VAR | LEXICAL | TYPE | EXPORT_ONLY)
 	}
 
 	pub(super) fn word_flags(&self, name: StrId) -> u8 {
@@ -634,11 +409,10 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		}
 	}
 
-	pub(super) fn check_lval_simple(&mut self, id: NodeId, binding: Binding, clashes: bool) {
+	pub(super) fn check_lval_simple(&mut self, id: NodeId, is_bind: bool) {
 		if self.error {
 			return;
 		}
-		let is_bind = binding != Binding::None;
 		let node = *self.ast.node(id);
 		let start = node.start;
 		match node.kind {
@@ -648,19 +422,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 					|| (flags & (word::EVAL | word::ARGUMENTS) != 0 && !(TS && self.in_ambient()))
 				{
 					self.raise_name(start, Code::StrictBinding, name);
-					return;
-				}
-				if is_bind {
-					if clashes {
-						if self.scratch.checks.param_names.contains(&name) {
-							self.raise(start, Code::DuplicateParameter);
-							return;
-						}
-						self.scratch.checks.param_names.push(name);
-					}
-					if binding != Binding::Outside {
-						self.declare_name(name, binding, start);
-					}
 				}
 			}
 			NodeKind::ChainExpression { .. } => {
@@ -673,7 +434,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			}
 			_ => {
 				if TS && let Some(inner) = self.ts_wrapped(id) {
-					return self.check_lval_simple(inner, binding, clashes);
+					return self.check_lval_simple(inner, is_bind);
 				}
 				self.raise(
 					start,
@@ -687,7 +448,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		}
 	}
 
-	pub(super) fn check_lval_pattern(&mut self, id: NodeId, binding: Binding, clashes: bool) {
+	pub(super) fn check_lval_pattern(&mut self, id: NodeId, is_bind: bool) {
 		if self.error {
 			return;
 		}
@@ -695,33 +456,33 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			NodeKind::ObjectPattern { properties } => {
 				for i in 0..properties.len {
 					let prop = self.ast.nth(properties, i).unwrap();
-					self.check_lval_inner_pattern(prop, binding, clashes);
+					self.check_lval_inner_pattern(prop, is_bind);
 				}
 			}
 			NodeKind::ArrayPattern { elements } => {
 				for i in 0..elements.len {
 					if let Some(element) = self.ast.nth(elements, i) {
-						self.check_lval_inner_pattern(element, binding, clashes);
+						self.check_lval_inner_pattern(element, is_bind);
 					}
 				}
 			}
-			_ => self.check_lval_simple(id, binding, clashes),
+			_ => self.check_lval_simple(id, is_bind),
 		}
 	}
 
-	pub(super) fn check_lval_inner_pattern(&mut self, id: NodeId, binding: Binding, clashes: bool) {
+	pub(super) fn check_lval_inner_pattern(&mut self, id: NodeId, is_bind: bool) {
 		if self.error {
 			return;
 		}
 		match self.ast.node(id).kind {
-			NodeKind::Property { value, .. } => self.check_lval_inner_pattern(value, binding, clashes),
-			NodeKind::AssignmentPattern { left, .. } => self.check_lval_pattern(left, binding, clashes),
-			NodeKind::RestElement { argument } => self.check_lval_pattern(argument, binding, clashes),
+			NodeKind::Property { value, .. } => self.check_lval_inner_pattern(value, is_bind),
+			NodeKind::AssignmentPattern { left, .. } => self.check_lval_pattern(left, is_bind),
+			NodeKind::RestElement { argument } => self.check_lval_pattern(argument, is_bind),
 			_ => {
 				if TS && let Some(inner) = self.unwrap_inner_pattern(id) {
-					return self.check_lval_inner_pattern(inner, binding, clashes);
+					return self.check_lval_inner_pattern(inner, is_bind);
 				}
-				self.check_lval_pattern(id, binding, clashes)
+				self.check_lval_pattern(id, is_bind)
 			}
 		}
 	}
@@ -731,12 +492,10 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	}
 
 	pub(super) fn check_params(&mut self, params: List) {
-		self.scratch.checks.param_names.clear();
 		for i in 0..params.len {
 			let param = self.ast.nth(params, i).unwrap();
-			self.check_lval_inner_pattern(param, Binding::Var, true);
+			self.check_lval_inner_pattern(param, true);
 		}
-		self.scratch.checks.param_names.clear();
 	}
 
 	pub(super) fn is_simple_assign_target(&self, id: NodeId) -> bool {
