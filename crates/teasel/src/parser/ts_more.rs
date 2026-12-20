@@ -387,8 +387,9 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				generator: false,
 				can_await: is_async,
 				no_in: false,
+				arrow: false,
 			};
-			p.function_body(at, None, List::EMPTY, true);
+			p.function_body(at, List::EMPTY, true);
 			p.ctx = outer;
 			p.restore_yield_await(old);
 			p.tok.kind == Kind::Colon
@@ -2225,8 +2226,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	}
 
 	fn parse_import_equals_declaration(&mut self, start: u32, is_export: bool) -> NodeId {
-		let id = self.ident();
-		self.check_lval_simple(id, true);
+		let id = self.binding_ident();
 		self.expect(Kind::Eq, false);
 		if self.error {
 			return id;

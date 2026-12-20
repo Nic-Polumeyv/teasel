@@ -219,7 +219,6 @@ pub(super) struct Snap {
 	error: bool,
 	err: Option<SyntaxError>,
 	err_at: u32,
-	err_first: bool,
 	scopes: usize,
 	labels: usize,
 	private_names: usize,
@@ -446,7 +445,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			error: self.error,
 			err: self.err,
 			err_at: self.err_at,
-			err_first: self.err_first,
 			scopes: self.scratch.checks.scopes.len(),
 			labels: self.scratch.checks.labels.len(),
 			private_names: self.scratch.checks.private_names.len(),
@@ -501,7 +499,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		self.error = s.error;
 		self.err = s.err;
 		self.err_at = s.err_at;
-		self.err_first = s.err_first;
 		self.scratch.checks.scopes.truncate(s.scopes);
 		self.scratch.checks.labels.truncate(s.labels);
 		self.scratch.checks.private_names.truncate(s.private_names);
