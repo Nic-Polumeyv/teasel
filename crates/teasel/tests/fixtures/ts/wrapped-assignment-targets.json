@@ -2,7 +2,7 @@
 	"node": {
 		"type": "Program",
 		"start": 0,
-		"end": 171,
+		"end": 369,
 		"scope": 0,
 		"body": [
 			{
@@ -336,6 +336,411 @@
 						"name": "o"
 					}
 				}
+			},
+			{
+				"type": "ExpressionStatement",
+				"start": 171,
+				"end": 198,
+				"expression": {
+					"type": "AssignmentExpression",
+					"start": 171,
+					"end": 197,
+					"operator": "=",
+					"left": {
+						"type": "ArrayPattern",
+						"start": 171,
+						"end": 193,
+						"decorators": [],
+						"optional": false,
+						"elements": [
+							{
+								"type": "TSSatisfiesExpression",
+								"start": 173,
+								"end": 191,
+								"expression": {
+									"type": "Identifier",
+									"start": 173,
+									"end": 174,
+									"reference": 8,
+									"decorators": [],
+									"optional": false,
+									"name": "x"
+								},
+								"typeAnnotation": {
+									"type": "TSNumberKeyword",
+									"start": 185,
+									"end": 191
+								}
+							}
+						]
+					},
+					"right": {
+						"type": "Identifier",
+						"start": 196,
+						"end": 197,
+						"reference": 9,
+						"writes": [
+							8
+						],
+						"decorators": [],
+						"optional": false,
+						"name": "o"
+					}
+				}
+			},
+			{
+				"type": "ExpressionStatement",
+				"start": 199,
+				"end": 229,
+				"expression": {
+					"type": "AssignmentExpression",
+					"start": 199,
+					"end": 228,
+					"operator": "=",
+					"left": {
+						"type": "ArrayPattern",
+						"start": 199,
+						"end": 224,
+						"decorators": [],
+						"optional": false,
+						"elements": [
+							{
+								"type": "RestElement",
+								"start": 200,
+								"end": 223,
+								"decorators": [],
+								"optional": false,
+								"argument": {
+									"type": "Identifier",
+									"start": 204,
+									"end": 205,
+									"reference": 10,
+									"decorators": [],
+									"optional": false,
+									"name": "x"
+								}
+							}
+						]
+					},
+					"right": {
+						"type": "Identifier",
+						"start": 227,
+						"end": 228,
+						"reference": 11,
+						"writes": [
+							10
+						],
+						"decorators": [],
+						"optional": false,
+						"name": "o"
+					}
+				}
+			},
+			{
+				"type": "ExpressionStatement",
+				"start": 230,
+				"end": 262,
+				"expression": {
+					"type": "AssignmentExpression",
+					"start": 231,
+					"end": 260,
+					"operator": "=",
+					"left": {
+						"type": "ObjectPattern",
+						"start": 231,
+						"end": 256,
+						"decorators": [],
+						"optional": false,
+						"properties": [
+							{
+								"type": "Property",
+								"start": 232,
+								"end": 255,
+								"optional": false,
+								"method": false,
+								"shorthand": false,
+								"computed": false,
+								"key": {
+									"type": "Identifier",
+									"start": 232,
+									"end": 233,
+									"decorators": [],
+									"optional": false,
+									"name": "a"
+								},
+								"value": {
+									"type": "Identifier",
+									"start": 236,
+									"end": 237,
+									"reference": 12,
+									"decorators": [],
+									"optional": false,
+									"name": "x"
+								},
+								"kind": "init"
+							}
+						]
+					},
+					"right": {
+						"type": "Identifier",
+						"start": 259,
+						"end": 260,
+						"reference": 13,
+						"writes": [
+							12
+						],
+						"decorators": [],
+						"optional": false,
+						"name": "o"
+					}
+				}
+			},
+			{
+				"type": "ExpressionStatement",
+				"start": 263,
+				"end": 283,
+				"expression": {
+					"type": "AssignmentExpression",
+					"start": 263,
+					"end": 282,
+					"operator": "=",
+					"left": {
+						"type": "ArrayPattern",
+						"start": 263,
+						"end": 278,
+						"decorators": [],
+						"optional": false,
+						"elements": [
+							{
+								"type": "TSAsExpression",
+								"start": 265,
+								"end": 276,
+								"expression": {
+									"type": "Identifier",
+									"start": 265,
+									"end": 266,
+									"reference": 14,
+									"decorators": [],
+									"optional": false,
+									"name": "x"
+								},
+								"typeAnnotation": {
+									"type": "TSNumberKeyword",
+									"start": 270,
+									"end": 276
+								}
+							}
+						]
+					},
+					"right": {
+						"type": "Identifier",
+						"start": 281,
+						"end": 282,
+						"reference": 15,
+						"writes": [
+							14
+						],
+						"decorators": [],
+						"optional": false,
+						"name": "o"
+					}
+				}
+			},
+			{
+				"type": "ExpressionStatement",
+				"start": 284,
+				"end": 295,
+				"expression": {
+					"type": "AssignmentExpression",
+					"start": 284,
+					"end": 294,
+					"operator": "=",
+					"left": {
+						"type": "ArrayPattern",
+						"start": 284,
+						"end": 290,
+						"decorators": [],
+						"optional": false,
+						"elements": [
+							{
+								"type": "TSNonNullExpression",
+								"start": 286,
+								"end": 288,
+								"expression": {
+									"type": "Identifier",
+									"start": 286,
+									"end": 287,
+									"reference": 16,
+									"decorators": [],
+									"optional": false,
+									"name": "x"
+								}
+							}
+						]
+					},
+					"right": {
+						"type": "Identifier",
+						"start": 293,
+						"end": 294,
+						"reference": 17,
+						"writes": [
+							16
+						],
+						"decorators": [],
+						"optional": false,
+						"name": "o"
+					}
+				}
+			},
+			{
+				"type": "ExpressionStatement",
+				"start": 296,
+				"end": 314,
+				"expression": {
+					"type": "AssignmentExpression",
+					"start": 296,
+					"end": 313,
+					"operator": "=",
+					"left": {
+						"type": "ArrayPattern",
+						"start": 296,
+						"end": 309,
+						"decorators": [],
+						"optional": false,
+						"elements": [
+							{
+								"type": "TSTypeAssertion",
+								"start": 298,
+								"end": 307,
+								"typeAnnotation": {
+									"type": "TSNumberKeyword",
+									"start": 299,
+									"end": 305
+								},
+								"expression": {
+									"type": "Identifier",
+									"start": 306,
+									"end": 307,
+									"reference": 18,
+									"decorators": [],
+									"optional": false,
+									"name": "x"
+								}
+							}
+						]
+					},
+					"right": {
+						"type": "Identifier",
+						"start": 312,
+						"end": 313,
+						"reference": 19,
+						"writes": [
+							18
+						],
+						"decorators": [],
+						"optional": false,
+						"name": "o"
+					}
+				}
+			},
+			{
+				"type": "ExpressionStatement",
+				"start": 315,
+				"end": 340,
+				"expression": {
+					"type": "AssignmentExpression",
+					"start": 316,
+					"end": 338,
+					"operator": "=",
+					"left": {
+						"type": "ObjectPattern",
+						"start": 316,
+						"end": 334,
+						"decorators": [],
+						"optional": false,
+						"properties": [
+							{
+								"type": "RestElement",
+								"start": 317,
+								"end": 333,
+								"decorators": [],
+								"optional": false,
+								"argument": {
+									"type": "Identifier",
+									"start": 321,
+									"end": 322,
+									"reference": 20,
+									"decorators": [],
+									"optional": false,
+									"name": "x"
+								}
+							}
+						]
+					},
+					"right": {
+						"type": "Identifier",
+						"start": 337,
+						"end": 338,
+						"reference": 21,
+						"writes": [
+							20
+						],
+						"decorators": [],
+						"optional": false,
+						"name": "o"
+					}
+				}
+			},
+			{
+				"type": "ForOfStatement",
+				"start": 341,
+				"end": 368,
+				"await": false,
+				"left": {
+					"type": "ArrayPattern",
+					"start": 346,
+					"end": 361,
+					"decorators": [],
+					"optional": false,
+					"elements": [
+						{
+							"type": "TSAsExpression",
+							"start": 348,
+							"end": 359,
+							"expression": {
+								"type": "Identifier",
+								"start": 348,
+								"end": 349,
+								"reference": 22,
+								"decorators": [],
+								"optional": false,
+								"name": "x"
+							},
+							"typeAnnotation": {
+								"type": "TSNumberKeyword",
+								"start": 353,
+								"end": 359
+							}
+						}
+					]
+				},
+				"right": {
+					"type": "Identifier",
+					"start": 365,
+					"end": 366,
+					"reference": 23,
+					"writes": [
+						22
+					],
+					"decorators": [],
+					"optional": false,
+					"name": "o"
+				},
+				"body": {
+					"type": "EmptyStatement",
+					"start": 367,
+					"end": 368
+				}
 			}
 		],
 		"sourceType": "module"
@@ -414,6 +819,134 @@
 		{
 			"scope": 0,
 			"binding": 1,
+			"write": true,
+			"read": false,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 0,
+			"binding": 1,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 0,
+			"binding": 0,
+			"write": true,
+			"read": false,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 0,
+			"binding": 1,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 0,
+			"binding": 0,
+			"write": true,
+			"read": false,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 0,
+			"binding": 1,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 0,
+			"binding": 0,
+			"write": true,
+			"read": false,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 0,
+			"binding": 1,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 0,
+			"binding": 0,
+			"write": true,
+			"read": false,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 0,
+			"binding": 1,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 0,
+			"binding": 0,
+			"write": true,
+			"read": false,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 0,
+			"binding": 1,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 0,
+			"binding": 0,
+			"write": true,
+			"read": false,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 0,
+			"binding": 1,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 0,
+			"binding": 0,
+			"write": true,
+			"read": false,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 0,
+			"binding": 1,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 0,
+			"binding": 0,
 			"write": true,
 			"read": false,
 			"mutate": false,

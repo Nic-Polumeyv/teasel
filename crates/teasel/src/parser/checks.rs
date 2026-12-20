@@ -759,10 +759,10 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 	}
 
 	pub(super) fn is_simple_assign_target(&self, id: NodeId) -> bool {
-		matches!(
-			self.ast.node(id).kind,
-			NodeKind::Identifier { .. } | NodeKind::MemberExpression { .. }
-		)
+		match self.ast.node(id).kind {
+			NodeKind::Identifier { .. } | NodeKind::MemberExpression { .. } => true,
+			_ => TS && self.ts_wrapped(id).is_some_and(|inner| self.is_simple_assign_target(inner)),
+		}
 	}
 
 	pub(super) fn check_yield_await_in_default_params(&mut self) {
