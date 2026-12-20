@@ -1,0 +1,1435 @@
+{
+	"node": {
+		"type": "Root",
+		"start": 0,
+		"end": 334,
+		"scope": 0,
+		"css": null,
+		"js": [],
+		"options": null,
+		"comments": [],
+		"instance": {
+			"type": "Script",
+			"start": 0,
+			"end": 64,
+			"context": "default",
+			"content": {
+				"type": "Program",
+				"start": 18,
+				"end": 55,
+				"scope": 1,
+				"root": 0,
+				"body": [
+					{
+						"type": "VariableDeclaration",
+						"start": 20,
+						"end": 36,
+						"declare": false,
+						"declarations": [
+							{
+								"type": "VariableDeclarator",
+								"start": 24,
+								"end": 35,
+								"defines": [
+									0
+								],
+								"definite": false,
+								"id": {
+									"type": "Identifier",
+									"start": 24,
+									"end": 30,
+									"declares": 0,
+									"typeAnnotation": {
+										"type": "TSTypeAnnotation",
+										"start": 25,
+										"end": 30,
+										"typeAnnotation": {
+											"type": "TSAnyKeyword",
+											"start": 27,
+											"end": 30
+										}
+									},
+									"decorators": [],
+									"optional": false,
+									"name": "x"
+								},
+								"init": {
+									"type": "ObjectExpression",
+									"start": 33,
+									"end": 35,
+									"properties": []
+								}
+							}
+						],
+						"kind": "let"
+					},
+					{
+						"type": "TSTypeAliasDeclaration",
+						"start": 38,
+						"end": 54,
+						"declare": false,
+						"id": {
+							"type": "Identifier",
+							"start": 43,
+							"end": 44,
+							"decorators": [],
+							"optional": false,
+							"name": "T"
+						},
+						"typeAnnotation": {
+							"type": "TSNumberKeyword",
+							"start": 47,
+							"end": 53
+						}
+					}
+				],
+				"sourceType": "module"
+			},
+			"attributes": [
+				{
+					"type": "Attribute",
+					"start": 8,
+					"end": 17,
+					"name": "lang",
+					"value": [
+						{
+							"type": "Text",
+							"start": 14,
+							"end": 16,
+							"raw": "ts",
+							"data": "ts"
+						}
+					]
+				}
+			]
+		},
+		"fragment": {
+			"type": "Fragment",
+			"scope": 2,
+			"nodes": [
+				{
+					"type": "Text",
+					"start": 64,
+					"end": 66,
+					"raw": "\n\n",
+					"data": "\n\n"
+				},
+				{
+					"type": "EachBlock",
+					"start": 66,
+					"end": 91,
+					"expression": {
+						"type": "TSInstantiationExpression",
+						"start": 73,
+						"end": 77,
+						"root": 1,
+						"expression": {
+							"type": "Identifier",
+							"start": 73,
+							"end": 74,
+							"reference": 0,
+							"decorators": [],
+							"optional": false,
+							"name": "x"
+						},
+						"typeArguments": {
+							"type": "TSTypeParameterInstantiation",
+							"start": 74,
+							"end": 77,
+							"params": [
+								{
+									"type": "TSTypeReference",
+									"start": 75,
+									"end": 76,
+									"typeName": {
+										"type": "Identifier",
+										"start": 75,
+										"end": 76,
+										"decorators": [],
+										"optional": false,
+										"name": "T"
+									}
+								}
+							]
+						}
+					},
+					"context": null,
+					"index": {
+						"type": "Identifier",
+						"start": 79,
+						"end": 80,
+						"declares": 1,
+						"root": 2,
+						"decorators": [],
+						"optional": false,
+						"name": "i"
+					},
+					"body": {
+						"type": "Fragment",
+						"scope": 3,
+						"nodes": [
+							{
+								"type": "ExpressionTag",
+								"start": 81,
+								"end": 84,
+								"expression": {
+									"type": "Identifier",
+									"start": 82,
+									"end": 83,
+									"reference": 1,
+									"root": 3,
+									"decorators": [],
+									"optional": false,
+									"name": "i"
+								}
+							}
+						]
+					}
+				},
+				{
+					"type": "Text",
+					"start": 91,
+					"end": 92,
+					"raw": "\n",
+					"data": "\n"
+				},
+				{
+					"type": "EachBlock",
+					"start": 92,
+					"end": 121,
+					"expression": {
+						"type": "TSInstantiationExpression",
+						"start": 99,
+						"end": 107,
+						"root": 4,
+						"expression": {
+							"type": "MemberExpression",
+							"start": 99,
+							"end": 104,
+							"object": {
+								"type": "Identifier",
+								"start": 99,
+								"end": 100,
+								"reference": 2,
+								"decorators": [],
+								"optional": false,
+								"name": "x"
+							},
+							"property": {
+								"type": "Identifier",
+								"start": 101,
+								"end": 104,
+								"decorators": [],
+								"optional": false,
+								"name": "foo"
+							},
+							"computed": false,
+							"optional": false
+						},
+						"typeArguments": {
+							"type": "TSTypeParameterInstantiation",
+							"start": 104,
+							"end": 107,
+							"params": [
+								{
+									"type": "TSTypeReference",
+									"start": 105,
+									"end": 106,
+									"typeName": {
+										"type": "Identifier",
+										"start": 105,
+										"end": 106,
+										"decorators": [],
+										"optional": false,
+										"name": "T"
+									}
+								}
+							]
+						}
+					},
+					"context": null,
+					"index": {
+						"type": "Identifier",
+						"start": 109,
+						"end": 110,
+						"declares": 2,
+						"root": 5,
+						"decorators": [],
+						"optional": false,
+						"name": "i"
+					},
+					"body": {
+						"type": "Fragment",
+						"scope": 4,
+						"nodes": [
+							{
+								"type": "ExpressionTag",
+								"start": 111,
+								"end": 114,
+								"expression": {
+									"type": "Identifier",
+									"start": 112,
+									"end": 113,
+									"reference": 3,
+									"root": 6,
+									"decorators": [],
+									"optional": false,
+									"name": "i"
+								}
+							}
+						]
+					}
+				},
+				{
+					"type": "Text",
+					"start": 121,
+					"end": 122,
+					"raw": "\n",
+					"data": "\n"
+				},
+				{
+					"type": "EachBlock",
+					"start": 122,
+					"end": 155,
+					"expression": {
+						"type": "TSInstantiationExpression",
+						"start": 129,
+						"end": 141,
+						"root": 7,
+						"expression": {
+							"type": "MemberExpression",
+							"start": 129,
+							"end": 138,
+							"object": {
+								"type": "Identifier",
+								"start": 129,
+								"end": 130,
+								"reference": 4,
+								"decorators": [],
+								"optional": false,
+								"name": "x"
+							},
+							"property": {
+								"type": "Identifier",
+								"start": 131,
+								"end": 138,
+								"decorators": [],
+								"optional": false,
+								"name": "default"
+							},
+							"computed": false,
+							"optional": false
+						},
+						"typeArguments": {
+							"type": "TSTypeParameterInstantiation",
+							"start": 138,
+							"end": 141,
+							"params": [
+								{
+									"type": "TSTypeReference",
+									"start": 139,
+									"end": 140,
+									"typeName": {
+										"type": "Identifier",
+										"start": 139,
+										"end": 140,
+										"decorators": [],
+										"optional": false,
+										"name": "T"
+									}
+								}
+							]
+						}
+					},
+					"context": null,
+					"index": {
+						"type": "Identifier",
+						"start": 143,
+						"end": 144,
+						"declares": 3,
+						"root": 8,
+						"decorators": [],
+						"optional": false,
+						"name": "i"
+					},
+					"body": {
+						"type": "Fragment",
+						"scope": 5,
+						"nodes": [
+							{
+								"type": "ExpressionTag",
+								"start": 145,
+								"end": 148,
+								"expression": {
+									"type": "Identifier",
+									"start": 146,
+									"end": 147,
+									"reference": 5,
+									"root": 9,
+									"decorators": [],
+									"optional": false,
+									"name": "i"
+								}
+							}
+						]
+					}
+				},
+				{
+					"type": "Text",
+					"start": 155,
+					"end": 156,
+					"raw": "\n",
+					"data": "\n"
+				},
+				{
+					"type": "EachBlock",
+					"start": 156,
+					"end": 191,
+					"expression": {
+						"type": "MemberExpression",
+						"start": 163,
+						"end": 172,
+						"root": 10,
+						"object": {
+							"type": "Identifier",
+							"start": 163,
+							"end": 164,
+							"reference": 6,
+							"decorators": [],
+							"optional": false,
+							"name": "x"
+						},
+						"property": {
+							"type": "Identifier",
+							"start": 165,
+							"end": 172,
+							"decorators": [],
+							"optional": false,
+							"name": "default"
+						},
+						"computed": false,
+						"optional": false
+					},
+					"context": {
+						"type": "Identifier",
+						"start": 176,
+						"end": 177,
+						"declares": 4,
+						"root": 11,
+						"decorators": [],
+						"optional": false,
+						"name": "T"
+					},
+					"index": {
+						"type": "Identifier",
+						"start": 179,
+						"end": 180,
+						"declares": 5,
+						"root": 12,
+						"decorators": [],
+						"optional": false,
+						"name": "i"
+					},
+					"body": {
+						"type": "Fragment",
+						"scope": 6,
+						"nodes": [
+							{
+								"type": "ExpressionTag",
+								"start": 181,
+								"end": 184,
+								"expression": {
+									"type": "Identifier",
+									"start": 182,
+									"end": 183,
+									"reference": 7,
+									"root": 13,
+									"decorators": [],
+									"optional": false,
+									"name": "i"
+								}
+							}
+						]
+					}
+				},
+				{
+					"type": "Text",
+					"start": 191,
+					"end": 192,
+					"raw": "\n",
+					"data": "\n"
+				},
+				{
+					"type": "EachBlock",
+					"start": 192,
+					"end": 234,
+					"expression": {
+						"type": "TSSatisfiesExpression",
+						"start": 199,
+						"end": 220,
+						"root": 14,
+						"expression": {
+							"type": "MemberExpression",
+							"start": 199,
+							"end": 208,
+							"object": {
+								"type": "Identifier",
+								"start": 199,
+								"end": 200,
+								"reference": 8,
+								"decorators": [],
+								"optional": false,
+								"name": "x"
+							},
+							"property": {
+								"type": "Identifier",
+								"start": 201,
+								"end": 208,
+								"decorators": [],
+								"optional": false,
+								"name": "default"
+							},
+							"computed": false,
+							"optional": false
+						},
+						"typeAnnotation": {
+							"type": "TSTypeReference",
+							"start": 219,
+							"end": 220,
+							"typeName": {
+								"type": "Identifier",
+								"start": 219,
+								"end": 220,
+								"decorators": [],
+								"optional": false,
+								"name": "T"
+							}
+						}
+					},
+					"context": null,
+					"index": {
+						"type": "Identifier",
+						"start": 222,
+						"end": 223,
+						"declares": 6,
+						"root": 15,
+						"decorators": [],
+						"optional": false,
+						"name": "i"
+					},
+					"body": {
+						"type": "Fragment",
+						"scope": 7,
+						"nodes": [
+							{
+								"type": "ExpressionTag",
+								"start": 224,
+								"end": 227,
+								"expression": {
+									"type": "Identifier",
+									"start": 225,
+									"end": 226,
+									"reference": 9,
+									"root": 16,
+									"decorators": [],
+									"optional": false,
+									"name": "i"
+								}
+							}
+						]
+					}
+				},
+				{
+					"type": "Text",
+					"start": 234,
+					"end": 235,
+					"raw": "\n",
+					"data": "\n"
+				},
+				{
+					"type": "EachBlock",
+					"start": 235,
+					"end": 280,
+					"expression": {
+						"type": "TSAsExpression",
+						"start": 242,
+						"end": 258,
+						"root": 17,
+						"expression": {
+							"type": "MemberExpression",
+							"start": 242,
+							"end": 251,
+							"object": {
+								"type": "Identifier",
+								"start": 242,
+								"end": 243,
+								"reference": 10,
+								"decorators": [],
+								"optional": false,
+								"name": "x"
+							},
+							"property": {
+								"type": "Identifier",
+								"start": 244,
+								"end": 251,
+								"decorators": [],
+								"optional": false,
+								"name": "default"
+							},
+							"computed": false,
+							"optional": false
+						},
+						"typeAnnotation": {
+							"type": "TSArrayType",
+							"start": 255,
+							"end": 258,
+							"elementType": {
+								"type": "TSTypeReference",
+								"start": 255,
+								"end": 256,
+								"typeName": {
+									"type": "Identifier",
+									"start": 255,
+									"end": 256,
+									"decorators": [],
+									"optional": false,
+									"name": "T"
+								}
+							}
+						}
+					},
+					"context": {
+						"type": "Identifier",
+						"start": 262,
+						"end": 263,
+						"declares": 7,
+						"root": 18,
+						"decorators": [],
+						"optional": false,
+						"name": "y"
+					},
+					"index": {
+						"type": "Identifier",
+						"start": 265,
+						"end": 266,
+						"declares": 8,
+						"root": 19,
+						"decorators": [],
+						"optional": false,
+						"name": "i"
+					},
+					"body": {
+						"type": "Fragment",
+						"scope": 8,
+						"nodes": [
+							{
+								"type": "ExpressionTag",
+								"start": 267,
+								"end": 270,
+								"expression": {
+									"type": "Identifier",
+									"start": 268,
+									"end": 269,
+									"reference": 11,
+									"root": 20,
+									"decorators": [],
+									"optional": false,
+									"name": "y"
+								}
+							},
+							{
+								"type": "ExpressionTag",
+								"start": 270,
+								"end": 273,
+								"expression": {
+									"type": "Identifier",
+									"start": 271,
+									"end": 272,
+									"reference": 12,
+									"root": 21,
+									"decorators": [],
+									"optional": false,
+									"name": "i"
+								}
+							}
+						]
+					}
+				},
+				{
+					"type": "Text",
+					"start": 280,
+					"end": 281,
+					"raw": "\n",
+					"data": "\n"
+				},
+				{
+					"type": "EachBlock",
+					"start": 281,
+					"end": 333,
+					"expression": {
+						"type": "TSSatisfiesExpression",
+						"start": 288,
+						"end": 311,
+						"root": 22,
+						"expression": {
+							"type": "MemberExpression",
+							"start": 288,
+							"end": 297,
+							"object": {
+								"type": "Identifier",
+								"start": 288,
+								"end": 289,
+								"reference": 13,
+								"decorators": [],
+								"optional": false,
+								"name": "x"
+							},
+							"property": {
+								"type": "Identifier",
+								"start": 290,
+								"end": 297,
+								"decorators": [],
+								"optional": false,
+								"name": "default"
+							},
+							"computed": false,
+							"optional": false
+						},
+						"typeAnnotation": {
+							"type": "TSArrayType",
+							"start": 308,
+							"end": 311,
+							"elementType": {
+								"type": "TSTypeReference",
+								"start": 308,
+								"end": 309,
+								"typeName": {
+									"type": "Identifier",
+									"start": 308,
+									"end": 309,
+									"decorators": [],
+									"optional": false,
+									"name": "T"
+								}
+							}
+						}
+					},
+					"context": {
+						"type": "Identifier",
+						"start": 315,
+						"end": 316,
+						"declares": 9,
+						"root": 23,
+						"decorators": [],
+						"optional": false,
+						"name": "y"
+					},
+					"index": {
+						"type": "Identifier",
+						"start": 318,
+						"end": 319,
+						"declares": 10,
+						"root": 24,
+						"decorators": [],
+						"optional": false,
+						"name": "i"
+					},
+					"body": {
+						"type": "Fragment",
+						"scope": 9,
+						"nodes": [
+							{
+								"type": "ExpressionTag",
+								"start": 320,
+								"end": 323,
+								"expression": {
+									"type": "Identifier",
+									"start": 321,
+									"end": 322,
+									"reference": 14,
+									"root": 25,
+									"decorators": [],
+									"optional": false,
+									"name": "y"
+								}
+							},
+							{
+								"type": "ExpressionTag",
+								"start": 323,
+								"end": 326,
+								"expression": {
+									"type": "Identifier",
+									"start": 324,
+									"end": 325,
+									"reference": 15,
+									"root": 26,
+									"decorators": [],
+									"optional": false,
+									"name": "i"
+								}
+							}
+						]
+					}
+				}
+			]
+		}
+	},
+	"comments": [],
+	"scopes": [
+		{
+			"kind": "module",
+			"parent": null,
+			"topLevelAwait": false
+		},
+		{
+			"kind": "script",
+			"parent": 0,
+			"topLevelAwait": false
+		},
+		{
+			"kind": "fragment",
+			"parent": 1,
+			"topLevelAwait": false
+		},
+		{
+			"kind": "fragment",
+			"parent": 2,
+			"topLevelAwait": false
+		},
+		{
+			"kind": "fragment",
+			"parent": 2,
+			"topLevelAwait": false
+		},
+		{
+			"kind": "fragment",
+			"parent": 2,
+			"topLevelAwait": false
+		},
+		{
+			"kind": "fragment",
+			"parent": 2,
+			"topLevelAwait": false
+		},
+		{
+			"kind": "fragment",
+			"parent": 2,
+			"topLevelAwait": false
+		},
+		{
+			"kind": "fragment",
+			"parent": 2,
+			"topLevelAwait": false
+		},
+		{
+			"kind": "fragment",
+			"parent": 2,
+			"topLevelAwait": false
+		}
+	],
+	"bindings": [
+		{
+			"name": "x",
+			"kind": "let",
+			"scope": 1,
+			"write": true
+		},
+		{
+			"name": "i",
+			"kind": "pattern",
+			"scope": 3,
+			"write": true
+		},
+		{
+			"name": "i",
+			"kind": "pattern",
+			"scope": 4,
+			"write": true
+		},
+		{
+			"name": "i",
+			"kind": "pattern",
+			"scope": 5,
+			"write": true
+		},
+		{
+			"name": "T",
+			"kind": "pattern",
+			"scope": 6,
+			"write": true
+		},
+		{
+			"name": "i",
+			"kind": "pattern",
+			"scope": 6,
+			"write": true
+		},
+		{
+			"name": "i",
+			"kind": "pattern",
+			"scope": 7,
+			"write": true
+		},
+		{
+			"name": "y",
+			"kind": "pattern",
+			"scope": 8,
+			"write": true
+		},
+		{
+			"name": "i",
+			"kind": "pattern",
+			"scope": 8,
+			"write": true
+		},
+		{
+			"name": "y",
+			"kind": "pattern",
+			"scope": 9,
+			"write": true
+		},
+		{
+			"name": "i",
+			"kind": "pattern",
+			"scope": 9,
+			"write": true
+		}
+	],
+	"references": [
+		{
+			"scope": 2,
+			"binding": 0,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 3,
+			"binding": 1,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 2,
+			"binding": 0,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 4,
+			"binding": 2,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 2,
+			"binding": 0,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 5,
+			"binding": 3,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 2,
+			"binding": 0,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 6,
+			"binding": 5,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 2,
+			"binding": 0,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 7,
+			"binding": 6,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 2,
+			"binding": 0,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 8,
+			"binding": 7,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 8,
+			"binding": 8,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 2,
+			"binding": 0,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 9,
+			"binding": 9,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 9,
+			"binding": 10,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		}
+	],
+	"roots": [
+		{
+			"scope": 1,
+			"scopes": [
+				2,
+				2
+			],
+			"bindings": [
+				0,
+				1
+			],
+			"references": [
+				0,
+				0
+			]
+		},
+		{
+			"scope": 2,
+			"scopes": [
+				3,
+				3
+			],
+			"bindings": [
+				1,
+				1
+			],
+			"references": [
+				0,
+				1
+			]
+		},
+		{
+			"scope": 3,
+			"scopes": [
+				4,
+				4
+			],
+			"bindings": [
+				1,
+				2
+			],
+			"references": [
+				1,
+				1
+			]
+		},
+		{
+			"scope": 3,
+			"scopes": [
+				4,
+				4
+			],
+			"bindings": [
+				2,
+				2
+			],
+			"references": [
+				1,
+				2
+			]
+		},
+		{
+			"scope": 2,
+			"scopes": [
+				4,
+				4
+			],
+			"bindings": [
+				2,
+				2
+			],
+			"references": [
+				2,
+				3
+			]
+		},
+		{
+			"scope": 4,
+			"scopes": [
+				5,
+				5
+			],
+			"bindings": [
+				2,
+				3
+			],
+			"references": [
+				3,
+				3
+			]
+		},
+		{
+			"scope": 4,
+			"scopes": [
+				5,
+				5
+			],
+			"bindings": [
+				3,
+				3
+			],
+			"references": [
+				3,
+				4
+			]
+		},
+		{
+			"scope": 2,
+			"scopes": [
+				5,
+				5
+			],
+			"bindings": [
+				3,
+				3
+			],
+			"references": [
+				4,
+				5
+			]
+		},
+		{
+			"scope": 5,
+			"scopes": [
+				6,
+				6
+			],
+			"bindings": [
+				3,
+				4
+			],
+			"references": [
+				5,
+				5
+			]
+		},
+		{
+			"scope": 5,
+			"scopes": [
+				6,
+				6
+			],
+			"bindings": [
+				4,
+				4
+			],
+			"references": [
+				5,
+				6
+			]
+		},
+		{
+			"scope": 2,
+			"scopes": [
+				6,
+				6
+			],
+			"bindings": [
+				4,
+				4
+			],
+			"references": [
+				6,
+				7
+			]
+		},
+		{
+			"scope": 6,
+			"scopes": [
+				7,
+				7
+			],
+			"bindings": [
+				4,
+				5
+			],
+			"references": [
+				7,
+				7
+			]
+		},
+		{
+			"scope": 6,
+			"scopes": [
+				7,
+				7
+			],
+			"bindings": [
+				5,
+				6
+			],
+			"references": [
+				7,
+				7
+			]
+		},
+		{
+			"scope": 6,
+			"scopes": [
+				7,
+				7
+			],
+			"bindings": [
+				6,
+				6
+			],
+			"references": [
+				7,
+				8
+			]
+		},
+		{
+			"scope": 2,
+			"scopes": [
+				7,
+				7
+			],
+			"bindings": [
+				6,
+				6
+			],
+			"references": [
+				8,
+				9
+			]
+		},
+		{
+			"scope": 7,
+			"scopes": [
+				8,
+				8
+			],
+			"bindings": [
+				6,
+				7
+			],
+			"references": [
+				9,
+				9
+			]
+		},
+		{
+			"scope": 7,
+			"scopes": [
+				8,
+				8
+			],
+			"bindings": [
+				7,
+				7
+			],
+			"references": [
+				9,
+				10
+			]
+		},
+		{
+			"scope": 2,
+			"scopes": [
+				8,
+				8
+			],
+			"bindings": [
+				7,
+				7
+			],
+			"references": [
+				10,
+				11
+			]
+		},
+		{
+			"scope": 8,
+			"scopes": [
+				9,
+				9
+			],
+			"bindings": [
+				7,
+				8
+			],
+			"references": [
+				11,
+				11
+			]
+		},
+		{
+			"scope": 8,
+			"scopes": [
+				9,
+				9
+			],
+			"bindings": [
+				8,
+				9
+			],
+			"references": [
+				11,
+				11
+			]
+		},
+		{
+			"scope": 8,
+			"scopes": [
+				9,
+				9
+			],
+			"bindings": [
+				9,
+				9
+			],
+			"references": [
+				11,
+				12
+			]
+		},
+		{
+			"scope": 8,
+			"scopes": [
+				9,
+				9
+			],
+			"bindings": [
+				9,
+				9
+			],
+			"references": [
+				12,
+				13
+			]
+		},
+		{
+			"scope": 2,
+			"scopes": [
+				9,
+				9
+			],
+			"bindings": [
+				9,
+				9
+			],
+			"references": [
+				13,
+				14
+			]
+		},
+		{
+			"scope": 9,
+			"scopes": [
+				10,
+				10
+			],
+			"bindings": [
+				9,
+				10
+			],
+			"references": [
+				14,
+				14
+			]
+		},
+		{
+			"scope": 9,
+			"scopes": [
+				10,
+				10
+			],
+			"bindings": [
+				10,
+				11
+			],
+			"references": [
+				14,
+				14
+			]
+		},
+		{
+			"scope": 9,
+			"scopes": [
+				10,
+				10
+			],
+			"bindings": [
+				11,
+				11
+			],
+			"references": [
+				14,
+				15
+			]
+		},
+		{
+			"scope": 9,
+			"scopes": [
+				10,
+				10
+			],
+			"bindings": [
+				11,
+				11
+			],
+			"references": [
+				15,
+				16
+			]
+		}
+	]
+}

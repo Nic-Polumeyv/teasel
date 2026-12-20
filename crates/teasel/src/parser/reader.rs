@@ -627,6 +627,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				)
 			}
 			Kind::Ident | Kind::PrivateName | Kind::Number | Kind::BigInt | Kind::String | Kind::RegExp => true,
+			Kind::Template | Kind::TemplateTail => true,
 			Kind::ParenR | Kind::BracketR | Kind::BraceR | Kind::PlusPlus | Kind::MinusMinus => true,
 			Kind::This | Kind::Null | Kind::True | Kind::False | Kind::Super => true,
 			_ => false,

@@ -475,13 +475,18 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		{
 			return None;
 		}
-		Some(self.add(
+		let node = self.add(
 			NodeKind::InstantiationExpression {
 				expression: base,
 				type_arguments,
 			},
 			start,
-		))
+		);
+		// a `>` ends an operand only here, so the token after it may be the host's
+		if self.track {
+			self.stop_after_operand();
+		}
+		Some(node)
 	}
 
 	/// The token at the cursor can start an expression.
