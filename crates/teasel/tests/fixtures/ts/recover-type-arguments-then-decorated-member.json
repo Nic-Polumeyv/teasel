@@ -1,0 +1,309 @@
+{
+	"node": {
+		"type": "Program",
+		"start": 0,
+		"end": 59,
+		"scope": 0,
+		"body": [
+			{
+				"type": "ClassDeclaration",
+				"start": 0,
+				"end": 30,
+				"scope": 1,
+				"defines": [
+					0
+				],
+				"implements": [],
+				"decorators": [],
+				"declare": false,
+				"abstract": false,
+				"id": {
+					"type": "Identifier",
+					"start": 6,
+					"end": 7,
+					"declares": 0,
+					"decorators": [],
+					"optional": false,
+					"name": "A"
+				},
+				"superClass": null,
+				"body": {
+					"type": "ClassBody",
+					"start": 8,
+					"end": 30,
+					"body": [
+						{
+							"type": "PropertyDefinition",
+							"start": 10,
+							"end": 18,
+							"decorators": [],
+							"optional": false,
+							"definite": false,
+							"declare": false,
+							"abstract": false,
+							"readonly": false,
+							"override": false,
+							"static": false,
+							"computed": false,
+							"key": {
+								"type": "Identifier",
+								"start": 10,
+								"end": 11,
+								"decorators": [],
+								"optional": false,
+								"name": "x"
+							},
+							"value": {
+								"type": "TSInstantiationExpression",
+								"start": 14,
+								"end": 18,
+								"expression": {
+									"type": "Identifier",
+									"start": 14,
+									"end": 15,
+									"reference": 0,
+									"decorators": [],
+									"optional": false,
+									"name": "f"
+								},
+								"typeArguments": {
+									"type": "TSTypeParameterInstantiation",
+									"start": 15,
+									"end": 18,
+									"params": [
+										{
+											"type": "TSTypeReference",
+											"start": 16,
+											"end": 17,
+											"typeName": {
+												"type": "Identifier",
+												"start": 16,
+												"end": 17,
+												"decorators": [],
+												"optional": false,
+												"name": "T"
+											}
+										}
+									]
+								}
+							}
+						},
+						{
+							"type": "MethodDefinition",
+							"start": 19,
+							"end": 28,
+							"decorators": [
+								{
+									"type": "Decorator",
+									"start": 19,
+									"end": 21,
+									"expression": {
+										"type": "Identifier",
+										"start": 20,
+										"end": 21,
+										"reference": 1,
+										"decorators": [],
+										"optional": false,
+										"name": "d"
+									}
+								}
+							],
+							"optional": false,
+							"abstract": false,
+							"override": false,
+							"static": false,
+							"computed": false,
+							"key": {
+								"type": "Identifier",
+								"start": 22,
+								"end": 23,
+								"decorators": [],
+								"optional": false,
+								"name": "m"
+							},
+							"kind": "method",
+							"value": {
+								"type": "FunctionExpression",
+								"start": 23,
+								"end": 28,
+								"scope": 2,
+								"declare": false,
+								"id": null,
+								"expression": false,
+								"generator": false,
+								"async": false,
+								"params": [],
+								"body": {
+									"type": "BlockStatement",
+									"start": 26,
+									"end": 28,
+									"body": []
+								}
+							}
+						}
+					]
+				}
+			},
+			{
+				"type": "VariableDeclaration",
+				"start": 31,
+				"end": 43,
+				"declare": false,
+				"declarations": [
+					{
+						"type": "VariableDeclarator",
+						"start": 35,
+						"end": 43,
+						"defines": [
+							1
+						],
+						"definite": false,
+						"id": {
+							"type": "Identifier",
+							"start": 35,
+							"end": 36,
+							"declares": 1,
+							"decorators": [],
+							"optional": false,
+							"name": "y"
+						},
+						"init": {
+							"type": "TSInstantiationExpression",
+							"start": 39,
+							"end": 43,
+							"expression": {
+								"type": "Identifier",
+								"start": 39,
+								"end": 40,
+								"reference": 2,
+								"decorators": [],
+								"optional": false,
+								"name": "f"
+							},
+							"typeArguments": {
+								"type": "TSTypeParameterInstantiation",
+								"start": 40,
+								"end": 43,
+								"params": [
+									{
+										"type": "TSTypeReference",
+										"start": 41,
+										"end": 42,
+										"typeName": {
+											"type": "Identifier",
+											"start": 41,
+											"end": 42,
+											"decorators": [],
+											"optional": false,
+											"name": "T"
+										}
+									}
+								]
+							}
+						}
+					}
+				],
+				"kind": "let"
+			},
+			{
+				"type": "VariableDeclaration",
+				"start": 48,
+				"end": 58,
+				"declare": false,
+				"declarations": [
+					{
+						"type": "VariableDeclarator",
+						"start": 52,
+						"end": 57,
+						"defines": [
+							2
+						],
+						"definite": false,
+						"id": {
+							"type": "Identifier",
+							"start": 52,
+							"end": 53,
+							"declares": 2,
+							"decorators": [],
+							"optional": false,
+							"name": "b"
+						},
+						"init": {
+							"type": "Literal",
+							"start": 56,
+							"end": 57,
+							"value": 2,
+							"raw": "2"
+						}
+					}
+				],
+				"kind": "let"
+			}
+		],
+		"sourceType": "module"
+	},
+	"comments": [],
+	"scopes": [
+		{
+			"kind": "module",
+			"parent": null,
+			"topLevelAwait": false
+		},
+		{
+			"kind": "class",
+			"parent": 0,
+			"topLevelAwait": false
+		},
+		{
+			"kind": "function",
+			"parent": 1,
+			"topLevelAwait": false
+		}
+	],
+	"bindings": [
+		{
+			"name": "A",
+			"kind": "class",
+			"scope": 0,
+			"write": true
+		},
+		{
+			"name": "y",
+			"kind": "let",
+			"scope": 0,
+			"write": true
+		},
+		{
+			"name": "b",
+			"kind": "let",
+			"scope": 0,
+			"write": true
+		}
+	],
+	"references": [
+		{
+			"scope": 1,
+			"binding": null,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 1,
+			"binding": null,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 0,
+			"binding": null,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		}
+	]
+}

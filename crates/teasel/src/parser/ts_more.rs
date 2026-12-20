@@ -206,6 +206,19 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		self.tok.kind == Kind::Class
 	}
 
+	/// Decorators at the cursor and `class` after them, the only decorated thing an expression reads.
+	fn decorated_class_expression_follows(&mut self) -> bool {
+		self.lookahead_soft(|p| {
+			while p.tok.kind == Kind::At {
+				p.parse_decorator();
+				if p.error {
+					return false;
+				}
+			}
+			p.tok.kind == Kind::Class
+		})
+	}
+
 	fn take_decorators(&mut self) -> Option<List> {
 		let pending = self.scratch.ts.state.decorators.last_mut()?;
 		if pending.is_empty() {
@@ -461,10 +474,14 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			}
 			return Some(node);
 		}
+		// `+` and `-` start an operand here on any line, as TypeScript reads them
 		if (Kind::Gt as u8..=Kind::GtEq as u8).contains(&(self.tok.kind as u8))
-			|| self.tok.kind == Kind::Lt
+			|| matches!(self.tok.kind, Kind::Lt | Kind::Plus | Kind::Minus)
 			|| self.src.as_bytes().get(self.prev_end as usize) == Some(&b'=')
-			|| (self.tok.kind != Kind::ParenL && self.starts_expression() && !self.newline())
+			|| (self.tok.kind != Kind::ParenL
+				&& self.starts_expression()
+				&& !self.newline()
+				&& (self.tok.kind != Kind::At || self.decorated_class_expression_follows()))
 		{
 			return None;
 		}
@@ -480,32 +497,6 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 			self.stop_after_operand();
 		}
 		Some(node)
-	}
-
-	/// The token at the cursor can start an expression.
-	fn starts_expression(&self) -> bool {
-		matches!(
-			self.tok.kind,
-			Kind::Ident
-				| Kind::PrivateName
-				| Kind::Number | Kind::BigInt
-				| Kind::String | Kind::RegExp
-				| Kind::ParenL | Kind::BracketL
-				| Kind::BraceL | Kind::Template
-				| Kind::TemplateHead
-				| Kind::Slash | Kind::SlashEq
-				| Kind::Bang | Kind::Tilde
-				| Kind::Plus | Kind::Minus
-				| Kind::PlusPlus
-				| Kind::MinusMinus
-				| Kind::This | Kind::Super
-				| Kind::Function
-				| Kind::Class | Kind::New
-				| Kind::Typeof | Kind::Void
-				| Kind::Delete | Kind::Import
-				| Kind::Null | Kind::True
-				| Kind::False
-		)
 	}
 
 	// ── statements and modules

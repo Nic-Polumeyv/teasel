@@ -2725,8 +2725,22 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		}
 		self.bump(true);
 		let kind = self.tok.kind;
-		let starts = matches!(
-			kind,
+		let (argument, delegate) = if self.newline() || (kind != Kind::Star && !self.starts_expression()) {
+			(None, false)
+		} else {
+			let delegate = kind == Kind::Star;
+			if delegate {
+				self.bump(true);
+			}
+			(Some(self.assign()), delegate)
+		};
+		self.add(NodeKind::YieldExpression { argument, delegate }, start)
+	}
+
+	/// The token at the cursor can start an expression.
+	pub(super) fn starts_expression(&self) -> bool {
+		matches!(
+			self.tok.kind,
 			Kind::Ident
 				| Kind::PrivateName
 				| Kind::Number | Kind::BigInt
@@ -2746,22 +2760,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 				| Kind::Delete | Kind::Import
 				| Kind::Null | Kind::True
 				| Kind::False
-		);
-		let (argument, delegate) = if kind == Kind::Semi
-			|| kind == Kind::Eof
-			|| kind == Kind::BraceR
-			|| self.newline()
-			|| (kind != Kind::Star && !starts)
-		{
-			(None, false)
-		} else {
-			let delegate = kind == Kind::Star;
-			if delegate {
-				self.bump(true);
-			}
-			(Some(self.assign()), delegate)
-		};
-		self.add(NodeKind::YieldExpression { argument, delegate }, start)
+		) || (TS && matches!(self.tok.kind, Kind::Lt | Kind::At))
 	}
 
 	/// `new` at the cursor: what it constructs takes members but no call, then its arguments.
