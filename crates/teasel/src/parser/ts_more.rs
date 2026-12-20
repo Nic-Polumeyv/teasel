@@ -213,6 +213,19 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		self.tok.kind == Kind::Class
 	}
 
+	/// Decorators at the cursor and `class` after them, the only decorated thing an expression reads.
+	fn decorated_class_expression_follows(&mut self) -> bool {
+		self.lookahead_soft(|p| {
+			while p.tok.kind == Kind::At {
+				p.parse_decorator();
+				if p.error {
+					return false;
+				}
+			}
+			p.tok.kind == Kind::Class
+		})
+	}
+
 	fn take_decorators(&mut self) -> Option<List> {
 		let pending = self.scratch.ts.state.decorators.last_mut()?;
 		if pending.is_empty() {
@@ -471,7 +484,10 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		if (Kind::Gt as u8..=Kind::GtEq as u8).contains(&(self.tok.kind as u8))
 			|| self.tok.kind == Kind::Lt
 			|| self.src.as_bytes().get(self.prev_end as usize) == Some(&b'=')
-			|| (self.tok.kind != Kind::ParenL && self.starts_expression() && !self.newline())
+			|| (self.tok.kind != Kind::ParenL
+				&& self.starts_expression()
+				&& !self.newline()
+				&& (self.tok.kind != Kind::At || self.decorated_class_expression_follows()))
 		{
 			return None;
 		}
