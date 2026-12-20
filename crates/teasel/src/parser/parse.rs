@@ -2694,13 +2694,7 @@ impl<'a, const TS: bool> Parser<'a, TS> {
 		}
 		self.bump(true);
 		let kind = self.tok.kind;
-		let starts = self.starts_expression();
-		let (argument, delegate) = if kind == Kind::Semi
-			|| kind == Kind::Eof
-			|| kind == Kind::BraceR
-			|| self.newline()
-			|| (kind != Kind::Star && !starts)
-		{
+		let (argument, delegate) = if self.newline() || (kind != Kind::Star && !self.starts_expression()) {
 			(None, false)
 		} else {
 			let delegate = kind == Kind::Star;
