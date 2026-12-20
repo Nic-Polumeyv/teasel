@@ -1,0 +1,15 @@
+let x: any, o: any;
+(x satisfies number) += 1;
+(x satisfies number)++;
+++(<number>x);
+(<number>x) -= 1;
+(x.y satisfies number) **= 2;
+[x satisfies number, <number>o] = o;
+[(x satisfies number)] = o;
+[...(x satisfies number)] = o;
+({a: (x satisfies number)} = o);
+[(x as number)] = o;
+[(x!)] = o;
+[(<number>x)] = o;
+({...(x as number)} = o);
+for ([(x as number)] of o);
