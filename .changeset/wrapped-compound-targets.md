@@ -2,4 +2,4 @@
 '@teasel/parser': patch
 ---
 
-`(x satisfies T) += 1`, `(<T>x)++` and `[x satisfies T] = o` parse, as the same targets written with `as` or `!` did
+A name or member inside `as`, `satisfies`, `!` or `<T>x`, in parentheses or not, is a target of any assignment or update: `(x satisfies T) += 1`, `(<T>x)++`, `[(x as T)] = o`
