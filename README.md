@@ -125,11 +125,7 @@ answer.error.pos;  // 12
 answer.locate(12); // { line: 1, column: 12 }
 ```
 
-An error has the code Svelte's compiler gives it, `args` in the order that error's message takes them, and `pos` and `end` as Svelte reports them, so Svelte raises it in one line:
-
-```js
-if (answer.node === null) e[answer.error.code]({ start: answer.error.pos, end: answer.error.end }, ...answer.error.args);
-```
+An error has the code Svelte's compiler gives it, `args` in the order that error's message takes them, and `pos` and `end` as Svelte reports them.
 
 Every error in JavaScript or TypeScript is `js_parse_error`, its one argument the sentence that says what is wrong, and `end` is `pos`. Every code is in the type `Code`.
 

@@ -130,11 +130,7 @@ export interface Kept extends Span {
 	type: string;
 }
 
-/**
- * What a parse that cannot answer returns: no node, and its error in the form Svelte's compiler
- * raises it, so `e[error.code]({ start: error.pos, end: error.end }, ...error.args)` over
- * Svelte's errors does.
- */
+/** What a parse that cannot answer returns: no node, and the error Svelte's compiler reports. */
 export interface Failed {
 	node: null;
 	error: {
