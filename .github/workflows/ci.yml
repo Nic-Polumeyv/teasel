@@ -55,7 +55,7 @@ jobs:
             glibc: '2.28'
           - os: macos-latest
             target: aarch64-apple-darwin
-          - os: macos-latest
+          - os: macos-26-intel
             target: x86_64-apple-darwin
           - os: windows-latest
             target: x86_64-pc-windows-msvc
@@ -79,6 +79,10 @@ jobs:
           newest=$(objdump -T dist/*.node | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)
           echo "$newest"
           [ "$(printf '%s\n' "$newest" GLIBC_${{ matrix.glibc }} | sort -V | tail -1)" = GLIBC_${{ matrix.glibc }} ]
+        working-directory: npm
+      # a build that does not load warns and leaves the parse to WebAssembly
+      - run: node --input-type=commonjs -e "process.on('warning', () => process.exit(1)); require('@teasel/parser').parse('<script>let x</script>{x}')"
+        shell: bash
         working-directory: npm
       - uses: actions/upload-artifact@v7
         with:
