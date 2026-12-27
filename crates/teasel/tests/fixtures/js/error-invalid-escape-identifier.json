@@ -2,9 +2,9 @@
 	"node": null,
 	"error": {
 		"code": "js_parse_error",
-		"args": [
-			"Invalid Unicode escape"
-		],
+		"values": {
+			"message": "Invalid Unicode escape"
+		},
 		"pos": 0,
 		"end": 0
 	}

@@ -2,9 +2,9 @@
 	"node": null,
 	"error": {
 		"code": "js_parse_error",
-		"args": [
-			"A 'set' accessor parameter cannot have an initializer"
-		],
+		"values": {
+			"message": "A 'set' accessor parameter cannot have an initializer"
+		},
 		"pos": 18,
 		"end": 18
 	}

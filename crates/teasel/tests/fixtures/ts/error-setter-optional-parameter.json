@@ -2,9 +2,9 @@
 	"node": null,
 	"error": {
 		"code": "js_parse_error",
-		"args": [
-			"A 'set' accessor cannot have an optional parameter"
-		],
+		"values": {
+			"message": "A 'set' accessor cannot have an optional parameter"
+		},
 		"pos": 16,
 		"end": 16
 	}

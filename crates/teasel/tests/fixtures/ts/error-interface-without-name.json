@@ -2,9 +2,9 @@
 	"node": null,
 	"error": {
 		"code": "js_parse_error",
-		"args": [
-			"'interface' declarations must be followed by an identifier"
-		],
+		"values": {
+			"message": "'interface' declarations must be followed by an identifier"
+		},
 		"pos": 10,
 		"end": 10
 	}

@@ -2,9 +2,9 @@
 	"node": null,
 	"error": {
 		"code": "js_parse_error",
-		"args": [
-			"Escape sequence in keyword string"
-		],
+		"values": {
+			"message": "Escape sequence in keyword string"
+		},
 		"pos": 7,
 		"end": 7
 	}

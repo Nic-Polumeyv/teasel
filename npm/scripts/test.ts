@@ -27,7 +27,7 @@ const { engine } = await import('#engine');
 const raw: (text: string, word: number) => Any = reader(engine);
 // a parse that could not answer returned its error, which is what `says`
 const refused = (answer: Any, says: object | ((error: Any) => boolean)) => {
-	assert.deepEqual([Object.keys(answer), Object.keys(answer.error)], [['node', 'error'], ['code', 'args', 'pos', 'end']]);
+	assert.deepEqual([Object.keys(answer), Object.keys(answer.error)], [['node', 'error'], ['code', 'values', 'pos', 'end']]);
 	assert.equal(answer.node, null);
 	if (typeof says === 'function') assert.ok(says(answer.error), JSON.stringify(answer.error));
 	else assert.partialDeepStrictEqual(answer.error, says);
@@ -72,7 +72,7 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 	assert.equal(text('{#await p.then(f) then r}{/await}', last('{#await p.then(f) then r}{/await}').expression), 'p.then(f)');
 	// after `.` a word is a property name
 	assert.deepEqual(each(`${TS}{#each x. then as y}{/each}`), ['x. then', 'y']);
-	refused(read('{#each obj. as item}{/each}'), (e: Any) => e.code === 'expected_token' && e.args[0] === '}' && e.pos === 15);
+	refused(read('{#each obj. as item}{/each}'), (e: Any) => e.code === 'expected_token' && e.values.token === '}' && e.pos === 15);
 
 	const loose = { errorRecovery: true };
 	const recovered = read('{obj.}', loose);
@@ -90,7 +90,7 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 	const sentence = (source: string, word = 0) => {
 		const { error } = raw(source, word);
 		assert.deepEqual([error.code, error.end], ['js_parse_error', error.pos]);
-		return error.args[0];
+		return error.values.message;
 	};
 	assert.equal(sentence('let a; let a;'), "Identifier 'a' has already been declared");
 	assert.equal(sentence('/a{2,1}/u;'), 'Invalid regular expression: Numbers out of order in quantifier');
@@ -105,7 +105,7 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 	const snippet = (source: string): Any => last(source);
 	assert.equal(snippet(`${TS}{#snippet foo<T extends () => void>(x: T)}{/snippet}`).typeParams, 'T extends () => void');
 	assert.equal(snippet(`${TS}{#snippet foo<T = '>'>()}{/snippet}`).typeParams, "T = '>'");
-	refused(read('{#snippet foo<T>()}{/snippet}'), { code: 'expected_token', args: ['('], pos: 13 });
+	refused(read('{#snippet foo<T>()}{/snippet}'), { code: 'expected_token', values: { token: '(' }, pos: 13 });
 	assert.equal(snippet('{#snippet s(a, b = 1)}{/snippet}').parameters.length, 2);
 	// a component marks what is written in parentheses, its scripts' too; a module does not
 	const tag = (source: string): Any => read(source).node.fragment.nodes[0].expression;
@@ -126,13 +126,13 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 	assert.equal('parenthesized' in last('{@debug (a)}').identifiers[0], false);
 	refused(read('{#if a}{@const x = a, b}{/if}'), (e: Any) => e.code === 'const_tag_invalid_expression');
 	// TypeScript without `lang="ts"`: the error's sentence, said with what Svelte adds
-	refused(read('<script>enum E { A }</script>'), { code: 'js_parse_error', args: ["The keyword 'enum' is reserved (did you forget to add `lang=\"ts\"`?)"], pos: 8, end: 8 });
-	refused(read('{x as r}'), { code: 'js_parse_error', args: ['Unexpected token (did you forget to add `lang="ts"`?)'], pos: 3, end: 3 });
+	refused(read('<script>enum E { A }</script>'), { code: 'js_parse_error', values: { message: "The keyword 'enum' is reserved (did you forget to add `lang=\"ts\"`?)" }, pos: 8, end: 8 });
+	refused(read('{x as r}'), { code: 'js_parse_error', values: { message: 'Unexpected token (did you forget to add `lang="ts"`?)' }, pos: 3, end: 3 });
 	assert.equal(read('{#if a}{@const x = (a, b)}{/if}').node.fragment.nodes[0].consequent.nodes[0].declaration.declarations[0].init.type, 'SequenceExpression');
 
-	refused(parse('x = ;'), (e: Any) => e.code === 'js_parse_error' && e.pos === 4 && e.end === 4 && e.args.length === 1);
-	refused(parse('x = '), (e: Any) => e.code === 'js_parse_error' && e.args[0] === 'Unexpected token' && e.pos === 4 && e.end === 4);
-	refused(parse('/a'), (e: Any) => e.code === 'js_parse_error' && e.args[0] === 'Unterminated regular expression' && e.pos === 1);
+	refused(parse('x = ;'), (e: Any) => e.code === 'js_parse_error' && e.pos === 4 && e.end === 4 && Object.keys(e.values).join() === 'message');
+	refused(parse('x = '), (e: Any) => e.code === 'js_parse_error' && e.values.message === 'Unexpected token' && e.pos === 4 && e.end === 4);
+	refused(parse('/a'), (e: Any) => e.code === 'js_parse_error' && e.values.message === 'Unterminated regular expression' && e.pos === 1);
 	assert.throws(() => read('x', { ranges: true } as Any), TypeError);
 	assert.throws(() => read('x', { typescript: true } as Any), TypeError);
 	assert.throws(() => read('x', { erase: 'yes' } as Any), TypeError);
@@ -437,7 +437,7 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 	assert.equal(scopeOf(root.fragment).parent, scopeOf(root.instance.content));
 	assert.equal(scopeOf(root.instance.content).parent, scopeOf(root));
 	assert.equal(scopeOf(each.fallback).parent, scopeOf(root.fragment));
-	refused(read('<div>'), { code: 'element_unclosed', args: ['div'], pos: 0, end: 1 });
+	refused(read('<div>'), { code: 'element_unclosed', values: { name: 'div' }, pos: 0, end: 1 });
 	// under recovery the tree is what could be read
 	const loose = read('<div>{#if }<Comp foo={bar}\n</div>', { errorRecovery: true });
 	const div = loose.node.fragment.nodes[0];
@@ -524,12 +524,20 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 }
 
 // a tag under `svelte:` needs a rule of its own; under any other prefix it reads as any other
-// a caller raises an error as Svelte's own: every code the package names is one of its compiler's
+// a caller raises an error as Svelte's own: every code the package names is one of its compiler's, and its values are what that error's message reads
 {
 	const { CODES } = await import('../src/codes.ts');
 	const catalog = await import(new URL('src/compiler/errors.js', import.meta.resolve('svelte/package.json')).href);
-	for (const [code, sentence] of CODES) if (sentence === undefined) assert.equal(typeof catalog[code], 'function', code);
-	assert.equal(typeof catalog.js_parse_error, 'function');
+	// on svelte's main and in no release of it yet
+	const unreleased = ['directive_invalid_shorthand', 'template_too_deep'];
+	for (const [code, says] of [...CODES, ['js_parse_error', ['message']] as const]) {
+		if (typeof says === 'string') continue;
+		assert.equal(code in catalog, !unreleased.includes(code), code);
+		if (!(code in catalog)) continue;
+		const read = new Set<string>();
+		assert.throws(() => catalog[code](null, new Proxy({}, { get: (_, name: string) => (read.add(name), name) })), { code });
+		assert.deepEqual([...read].sort(), [...says].sort(), code);
+	}
 }
 refused(read('<svelte:foo></svelte:foo>'), (e: Any) => e.code === 'svelte_meta_invalid_tag' && e.pos === 1 && e.end === 11);
 assert.equal(read('<svelte:head></svelte:head>').node.fragment.nodes[0].type, 'SvelteHead');
@@ -541,13 +549,13 @@ assert.equal(read('<x:foo></x:foo>').node.fragment.nodes[0].type, 'RegularElemen
 	assert.deepEqual(values("'\\ud83d'; '\\ude00x\\u{dbff}'; '\\ufffd'; '\\ud83d\\ude00'; `a\\ud83d${b}\\udc00`;"), ['\ud83d', '\ude00x\udbff', '�', '😀', 'a\ud83d|\udc00']);
 	assert.deepEqual(values("'\\ud83d'; '\\ufffd'; 'é\\udc00'; '\\ud83d';"), ['\ud83d', '�', 'é\udc00', '\ud83d']);
 	assert.deepEqual(values("'\\ud800😀\\ud800é\\udc00 \\udc00'; 'a\\ud800';"), ['\ud800😀\ud800é\udc00 \udc00', 'a\ud800']);
-	refused(js("export { x as '\\ud800' };"), { code: 'js_parse_error', args: ['An export name cannot include a lone surrogate'], pos: 14 });
-	refused(js("import { '\\udc00' as y } from 'm';"), { code: 'js_parse_error', args: ['An export name cannot include a lone surrogate'], pos: 9 });
+	refused(js("export { x as '\\ud800' };"), { code: 'js_parse_error', values: { message: 'An export name cannot include a lone surrogate' }, pos: 14 });
+	refused(js("import { '\\udc00' as y } from 'm';"), { code: 'js_parse_error', values: { message: 'An export name cannot include a lone surrogate' }, pos: 9 });
 }
 
 // a tree too deep for the parser or the decoder is a parse error on every backend, and the engine reads the next source
 {
-	const deep = { code: 'js_parse_error', args: ['Maximum nesting depth exceeded'] };
+	const deep = { code: 'js_parse_error', values: { message: 'Maximum nesting depth exceeded' } };
 	// chains are loops of the parser: in parentheses, they nest a tree deeper than the parser recursed, which the
 	// walks over it loop down and the decoder has no room for here
 	let chains = 'a /* c */';
@@ -557,7 +565,7 @@ assert.equal(read('<x:foo></x:foo>').node.fragment.nodes[0].type, 'RegularElemen
 	refused(js('x = ' + 'class extends '.repeat(40_000) + 'a' + ' {}'.repeat(40_000)), { ...deep, pos: 13962 });
 	refused(js('new '.repeat(9_999) + 'x'), deep);
 	refused(raw('type A = ' + 'B<'.repeat(999) + 'C' + '>'.repeat(999), WORD.typescript), deep);
-	refused(read('<a>'.repeat(40_000) + '</a>'.repeat(40_000)), { code: 'template_too_deep', args: ['64'], pos: 192 });
+	refused(read('<a>'.repeat(40_000) + '</a>'.repeat(40_000)), { code: 'template_too_deep', values: { limit: '64' }, pos: 192 });
 	assert.equal(js('x').node.body.length, 1);
 	// tried: 501 rules deep in each sheet, a tree the decoder without code generation holds only once V8 has optimized it
 	const sheets = `<style>${'a {'.repeat(1000)}</style><style>a {}</style>`;
@@ -594,7 +602,7 @@ if (name !== 'native') {
 	WebAssembly.Instance = Instance;
 	assert.ok(instances > 0, `${name} the engine started over`);
 	// the parse that overflowed the engine's stack answered as one too deep does
-	refused(overflowed, { code: 'js_parse_error', args: ['Maximum nesting depth exceeded'], pos: 0, end: 0 });
+	refused(overflowed, { code: 'js_parse_error', values: { message: 'Maximum nesting depth exceeded' }, pos: 0, end: 0 });
 	assert.equal(read('<a>{x}</a>').node.fragment.nodes[0].name, 'a');
 	assert.equal(css('a { b: c }').node.children[0].type, 'Rule');
 	// a source that grows the memory past 256 MiB leaves it to the instance the next parse replaces
@@ -750,7 +758,7 @@ function types(text: string) {
 	expect<Equal<typeof program.node, Program | null>>();
 	const sheet = m.parseCss(text);
 	// a parse that could not answer is told by its node, and has its error
-	if (doc.node === null) return expect<Equal<keyof typeof doc.error, 'code' | 'args' | 'pos' | 'end'>>();
+	if (doc.node === null) return expect<Equal<keyof typeof doc.error, 'code' | 'values' | 'pos' | 'end'>>();
 	if (program.node === null || sheet.node === null) return;
 	doc.node.fragment.nodes[0]?.type satisfies AST.FragmentNode['type'] | undefined;
 	expect<Equal<typeof sheet.node.type, 'StyleSheet'>>();

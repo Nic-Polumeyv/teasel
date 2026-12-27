@@ -2,9 +2,9 @@
 	"node": null,
 	"error": {
 		"code": "unexpected_reserved_word",
-		"args": [
-			"class"
-		],
+		"values": {
+			"word": "class"
+		},
 		"pos": 49,
 		"end": 49
 	}

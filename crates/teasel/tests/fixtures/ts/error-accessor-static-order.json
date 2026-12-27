@@ -2,9 +2,9 @@
 	"node": null,
 	"error": {
 		"code": "js_parse_error",
-		"args": [
-			"'static' modifier must precede 'accessor' modifier"
-		],
+		"values": {
+			"message": "'static' modifier must precede 'accessor' modifier"
+		},
 		"pos": 19,
 		"end": 19
 	}

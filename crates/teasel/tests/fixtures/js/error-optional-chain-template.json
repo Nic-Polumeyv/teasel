@@ -2,9 +2,9 @@
 	"node": null,
 	"error": {
 		"code": "js_parse_error",
-		"args": [
-			"Optional chaining cannot appear in the tag of tagged template expressions"
-		],
+		"values": {
+			"message": "Optional chaining cannot appear in the tag of tagged template expressions"
+		},
 		"pos": 3,
 		"end": 3
 	}

@@ -2,9 +2,9 @@
 	"node": null,
 	"error": {
 		"code": "js_parse_error",
-		"args": [
-			"Duplicate regular expression flag"
-		],
+		"values": {
+			"message": "Duplicate regular expression flag"
+		},
 		"pos": 4,
 		"end": 4
 	}

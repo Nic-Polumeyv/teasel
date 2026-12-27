@@ -2,9 +2,9 @@
 	"node": null,
 	"error": {
 		"code": "js_parse_error",
-		"args": [
-			"A required parameter or element cannot follow an optional one"
-		],
+		"values": {
+			"message": "A required parameter or element cannot follow an optional one"
+		},
 		"pos": 23,
 		"end": 23
 	}

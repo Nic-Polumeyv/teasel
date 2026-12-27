@@ -2,7 +2,7 @@
 	"node": null,
 	"error": {
 		"code": "tag_invalid_name",
-		"args": [],
+		"values": {},
 		"pos": 13,
 		"end": 16
 	}

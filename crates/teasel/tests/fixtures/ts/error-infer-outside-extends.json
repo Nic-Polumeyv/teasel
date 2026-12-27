@@ -2,9 +2,9 @@
 	"node": null,
 	"error": {
 		"code": "js_parse_error",
-		"args": [
-			"'infer' declarations are only permitted in the 'extends' clause of a conditional type"
-		],
+		"values": {
+			"message": "'infer' declarations are only permitted in the 'extends' clause of a conditional type"
+		},
 		"pos": 9,
 		"end": 9
 	}

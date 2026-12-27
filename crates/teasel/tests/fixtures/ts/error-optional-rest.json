@@ -2,9 +2,9 @@
 	"node": null,
 	"error": {
 		"code": "js_parse_error",
-		"args": [
-			"A rest parameter cannot be optional"
-		],
+		"values": {
+			"message": "A rest parameter cannot be optional"
+		},
 		"pos": 11,
 		"end": 11
 	}

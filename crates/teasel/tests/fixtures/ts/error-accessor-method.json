@@ -2,9 +2,9 @@
 	"node": null,
 	"error": {
 		"code": "js_parse_error",
-		"args": [
-			"'accessor' modifier can only appear on a property declaration, and not with 'readonly' or 'declare'"
-		],
+		"values": {
+			"message": "'accessor' modifier can only appear on a property declaration, and not with 'readonly' or 'declare'"
+		},
 		"pos": 10,
 		"end": 10
 	}

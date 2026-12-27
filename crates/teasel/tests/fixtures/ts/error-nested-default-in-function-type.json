@@ -2,9 +2,9 @@
 	"node": null,
 	"error": {
 		"code": "js_parse_error",
-		"args": [
-			"Name in a signature must be an Identifier, ObjectPattern or ArrayPattern, instead got AssignmentPattern"
-		],
+		"values": {
+			"message": "Name in a signature must be an Identifier, ObjectPattern or ArrayPattern, instead got AssignmentPattern"
+		},
 		"pos": 11,
 		"end": 11
 	}

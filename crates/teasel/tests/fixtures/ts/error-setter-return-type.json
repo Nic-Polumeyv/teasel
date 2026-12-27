@@ -2,9 +2,9 @@
 	"node": null,
 	"error": {
 		"code": "js_parse_error",
-		"args": [
-			"A 'set' accessor cannot have a return type annotation"
-		],
+		"values": {
+			"message": "A 'set' accessor cannot have a return type annotation"
+		},
 		"pos": 20,
 		"end": 20
 	}

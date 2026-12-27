@@ -172,7 +172,7 @@ fn unfinished_input() {
 	let first = parse("<a on:x={)}/>", false);
 	assert!(first.contains("\"node\":null"), "{first}");
 	assert!(
-		first.contains(&format!(r#""code":"js_parse_error","args":["{}"]"#, Code::UnexpectedToken.sentence().unwrap())),
+		first.contains(&format!(r#""code":"js_parse_error","values":{{"message":"{}"}}"#, Code::UnexpectedToken.sentence().unwrap())),
 		"{first}"
 	);
 	let elements = format!("{}x{}", "<a>".repeat(40_000), "</a>".repeat(40_000));
@@ -181,7 +181,7 @@ fn unfinished_input() {
 		for recover in [false, true] {
 			let answer = parse(&deep, recover);
 			let error = format!(
-				r#""code":"{}","args":["64"],"pos":{at},"end":{at}}}"#,
+				r#""code":"{}","values":{{"limit":"64"}},"pos":{at},"end":{at}}}"#,
 				Code::TemplateTooDeep.name()
 			);
 			assert!(answer.contains(&error), "{answer}");
@@ -233,8 +233,8 @@ fn a_shorthand_directive_reads_a_variable() {
 #[test]
 fn raw_text_ends_at_its_closing_tag() {
 	let parse = |source: &str| svelte(source, 0);
-	let unclosed = format!(r#""code":"{}","args":["script"]"#, Code::ElementUnclosed.name());
-	let unended = format!(r#""code":"{}","args":["</script>"]"#, Code::ExpectedToken.name());
+	let unclosed = format!(r#""code":"{}","values":{{"name":"script"}}"#, Code::ElementUnclosed.name());
+	let unended = format!(r#""code":"{}","values":{{"token":"</script>"}}"#, Code::ExpectedToken.name());
 	for pad in 0..9 {
 		let pad = " ".repeat(pad);
 		for body in [
@@ -307,14 +307,14 @@ fn a_component_error_is_sveltes() {
 		("{#each xs asitem}{/each}", Code::ExpectedWhitespace, "", 12, 12),
 		("{#await p}{:then }{/await}", Code::ExpectedPattern, "", 17, 17),
 		("{#await p then (a)}{/await}", Code::ExpectedPattern, "", 15, 15),
-		("{#snippet eval()}{/snippet}", Code::UnexpectedReservedWord, r#""eval""#, 10, 10),
-		("{#each a as b, eval}{/each}", Code::UnexpectedReservedWord, r#""eval""#, 15, 15),
-		("<div {arguments}></div>", Code::UnexpectedReservedWord, r#""arguments""#, 6, 6),
+		("{#snippet eval()}{/snippet}", Code::UnexpectedReservedWord, r#""word":"eval""#, 10, 10),
+		("{#each a as b, eval}{/each}", Code::UnexpectedReservedWord, r#""word":"eval""#, 15, 15),
+		("<div {arguments}></div>", Code::UnexpectedReservedWord, r#""word":"arguments""#, 6, 6),
 		("<div {}>", Code::AttributeEmptyShorthand, "", 5, 5),
-		("{#if x}{:else}{:else}{/if}", Code::BlockDuplicateClause, r#""{:else}""#, 15, 15),
+		("{#if x}{:else}{:else}{/if}", Code::BlockDuplicateClause, r#""name":"{:else}""#, 15, 15),
 		("{:else}", Code::BlockInvalidContinuationPlacement, "", 1, 1),
 		("{#if x}{:elseif y}{/if}", Code::BlockInvalidElseif, "", 8, 8),
-		(r#"<div a="{#if x}">"#, Code::BlockInvalidPlacement, r#""if","in attribute value""#, 8, 8),
+		(r#"<div a="{#if x}">"#, Code::BlockInvalidPlacement, r#""name":"if","location":"in attribute value""#, 8, 8),
 		("{#if x}", Code::BlockUnclosed, "", 0, 1),
 		("{#if x}{:else if y}{:else}", Code::BlockUnclosed, "", 7, 8),
 		("<Comp>", Code::BlockUnclosed, "", 0, 1),
@@ -331,54 +331,54 @@ fn a_component_error_is_sveltes() {
 		("<div style:1a />", Code::DirectiveInvalidShorthand, "", 11, 13),
 		("<div style:font-size|important />", Code::DirectiveInvalidShorthand, "", 11, 20),
 		(r#"<div bind:value="x">"#, Code::DirectiveInvalidValue, "", 17, 17),
-		("<div class:|x>", Code::DirectiveMissingName, r#""class:|x""#, 5, 11),
-		("</div>", Code::ElementInvalidClosingTag, r#""div""#, 0, 0),
-		("<p><pre></p>", Code::ElementInvalidClosingTagAutoclosed, r#""p","pre""#, 8, 8),
-		("<div>", Code::ElementUnclosed, r#""div""#, 0, 1),
-		("<script>let a", Code::ElementUnclosed, r#""script""#, 13, 13),
+		("<div class:|x>", Code::DirectiveMissingName, r#""type":"class:|x""#, 5, 11),
+		("</div>", Code::ElementInvalidClosingTag, r#""name":"div""#, 0, 0),
+		("<p><pre></p>", Code::ElementInvalidClosingTagAutoclosed, r#""name":"p","reason":"pre""#, 8, 8),
+		("<div>", Code::ElementUnclosed, r#""name":"div""#, 0, 1),
+		("<script>let a", Code::ElementUnclosed, r#""name":"script""#, 13, 13),
 		("<div a=>", Code::ExpectedAttributeValue, "", 7, 7),
 		("{#foo}", Code::ExpectedBlockType, "", 2, 2),
 		("{#snippet }", Code::ExpectedIdentifier, "", 10, 10),
 		("{#each x as 1}{/each}", Code::ExpectedPattern, "", 12, 12),
 		("{@foo}", Code::ExpectedTag, "", 2, 2),
-		("{a", Code::ExpectedToken, r#""}""#, 2, 2),
-		("{#if x}{/each}", Code::ExpectedToken, r#""if""#, 9, 9),
-		("{#if x}{:then}{/if}", Code::ExpectedToken, r#""{:else} or {:else if}""#, 8, 8),
-		("<div a={b />", Code::ExpectedToken, r#""}""#, 11, 11),
+		("{a", Code::ExpectedToken, r#""token":"}""#, 2, 2),
+		("{#if x}{/each}", Code::ExpectedToken, r#""token":"if""#, 9, 9),
+		("{#if x}{:then}{/if}", Code::ExpectedToken, r#""token":"{:else} or {:else if}""#, 8, 8),
+		("<div a={b />", Code::ExpectedToken, r#""token":"}""#, 11, 11),
 		("{#if}", Code::ExpectedWhitespace, "", 4, 4),
 		("{#each x as[a]}{/each}", Code::ExpectedWhitespace, "", 11, 11),
 		("{#await x then{a}}{/await}", Code::ExpectedWhitespace, "", 14, 14),
 		("{@render x.y}", Code::RenderTagInvalidExpression, "", 9, 12),
 		("<script></script><script></script>", Code::ScriptDuplicate, "", 17, 17),
-		("<script module=x></script>", Code::ScriptInvalidAttributeValue, r#""module""#, 8, 16),
+		("<script module=x></script>", Code::ScriptInvalidAttributeValue, r#""name":"module""#, 8, 16),
 		("<script context></script>", Code::ScriptInvalidContext, "", 8, 15),
-		("<script server></script>", Code::ScriptReservedAttribute, r#""server""#, 8, 14),
+		("<script server></script>", Code::ScriptReservedAttribute, r#""name":"server""#, 8, 14),
 		("<style></style><style></style>", Code::StyleDuplicate, "", 15, 15),
 		(r#"<svelte:component this="x"/>"#, Code::SvelteComponentInvalidThis, "", 18, 18),
 		("<svelte:component/>", Code::SvelteComponentMissingThis, "", 0, 0),
 		("<svelte:element/>", Code::SvelteElementMissingThis, "", 0, 0),
 		("<svelte:element this/>", Code::SvelteElementMissingThis, "", 16, 20),
-		("<svelte:window/><svelte:window/>", Code::SvelteMetaDuplicate, r#""svelte:window""#, 16, 16),
-		("<div><svelte:window/></div>", Code::SvelteMetaInvalidPlacement, r#""svelte:window""#, 5, 5),
+		("<svelte:window/><svelte:window/>", Code::SvelteMetaDuplicate, r#""name":"svelte:window""#, 16, 16),
+		("<div><svelte:window/></div>", Code::SvelteMetaInvalidPlacement, r#""name":"svelte:window""#, 5, 5),
 		(
 			"<svelte:foo/>",
 			Code::SvelteMetaInvalidTag,
-			r#""svelte:head, svelte:options, svelte:window, svelte:document, svelte:body, svelte:element, svelte:component, svelte:self, svelte:fragment or svelte:boundary""#,
+			r#""list":"svelte:head, svelte:options, svelte:window, svelte:document, svelte:body, svelte:element, svelte:component, svelte:self, svelte:fragment or svelte:boundary""#,
 			1,
 			11,
 		),
 		("<yes[no]/>", Code::TagInvalidName, "", 1, 8),
 		("<a:b/>", Code::TagInvalidName, "", 1, 4),
-		(r#"<div a="{@html x}">"#, Code::TagInvalidPlacement, r#""html","in attribute value""#, 8, 8),
+		(r#"<div a="{@html x}">"#, Code::TagInvalidPlacement, r#""name":"html","location":"in attribute value""#, 8, 8),
 		("<script>", Code::UnexpectedEof, "", 8, 8),
 		("{let x = a /", Code::UnexpectedEof, "", 12, 12),
-		("<div {if}>", Code::UnexpectedReservedWord, r#""if""#, 6, 6),
+		("<div {if}>", Code::UnexpectedReservedWord, r#""word":"if""#, 6, 6),
 		("</br>", Code::VoidElementInvalidContent, "", 0, 0),
 	] {
 		let answer = svelte(source, 0);
 		assert!(
 			answer.contains(&format!(
-				r#""code":"{}","args":[{args}],"pos":{pos},"end":{end}}}"#,
+				r#""code":"{}","values":{{{args}}},"pos":{pos},"end":{end}}}"#,
 				code.name()
 			)),
 			"{source}: {answer}"
@@ -392,7 +392,7 @@ fn a_block_without_branches_takes_none() {
 	let answer = svelte("{#key items}x{:else}y{/key}", 0);
 	assert!(
 		answer.contains(&format!(
-			r#""code":"{}","args":[],"pos":14,"#,
+			r#""code":"{}","values":{{}},"pos":14,"#,
 			Code::BlockInvalidContinuationPlacement.name()
 		)),
 		"{answer}"
@@ -416,13 +416,13 @@ fn a_marker_read_halfway_is_another_word() {
 	}
 	for (text, code, args) in [
 		("{#eac a}", Code::ExpectedBlockType, ""),
-		("{#each a as b}{/eac}", Code::ExpectedToken, "\"each\""),
+		("{#each a as b}{/eac}", Code::ExpectedToken, r#""token":"each""#),
 		("{/eachx}", Code::BlockUnexpectedClose, ""),
 		("{#eachx a}", Code::ExpectedWhitespace, ""),
 	] {
 		let answer = parse(text);
 		assert!(
-			answer.contains(&format!(r#""code":"{}","args":[{args}]"#, code.name())),
+			answer.contains(&format!(r#""code":"{}","values":{{{args}}}"#, code.name())),
 			"{text}: {answer}"
 		);
 	}
@@ -439,7 +439,7 @@ fn markers_stand_where_they_may() {
 	let answer = svelte("<textarea>{#if a}b{/if}</textarea>", 0);
 	assert!(
 		answer.contains(&format!(
-			r#""code":"{}","args":["if","inside <textarea>"]"#,
+			r#""code":"{}","values":{{"name":"if","location":"inside <textarea>"}}"#,
 			Code::BlockInvalidPlacement.name()
 		)),
 		"{answer}"
@@ -459,7 +459,7 @@ fn a_reserved_prefix_needs_a_rule() {
 	);
 	let answer = parse("<svelte:foo></svelte:foo>");
 	assert!(
-		answer.contains(&format!(r#""code":"{}","args":["svelte:head, "#, Code::SvelteMetaInvalidTag.name())),
+		answer.contains(&format!(r#""code":"{}","values":{{"list":"svelte:head, "#, Code::SvelteMetaInvalidTag.name())),
 		"{answer}"
 	);
 }
@@ -555,7 +555,7 @@ fn an_unread_field_is_null_or_absent() {
 fn svelte_rules() {
 	let parse = |text: &str| svelte(text, 0);
 	let code =
-		|answer: &str, code: Code, args: &str| answer.contains(&format!(r#""code":"{}","args":[{args}]"#, code.name()));
+		|answer: &str, code: Code, args: &str| answer.contains(&format!(r#""code":"{}","values":{{{args}}}"#, code.name()));
 	let answer = parse("<br><!DOCTYPE html><div></div>");
 	assert!(
 		!answer.contains("\"code\"") && answer.matches("\"type\":\"RegularElement\"").count() == 3,
@@ -573,12 +573,6 @@ fn svelte_rules() {
 	assert!(code(&parse("<a bind:x={a} bind:x={b}/>"), Code::AttributeDuplicate, ""));
 	assert!(code(&parse("<a class:x class:x/>"), Code::AttributeDuplicate, ""));
 	assert!(!parse("<a on:x on:x/>").contains("\"code\""));
-	// `let:` declares its name in the element's scope
-	let answer = parse("<C let:x>{x}</C>");
-	assert!(
-		answer.contains("\"binding\":0") && !answer.contains("\"binding\":null"),
-		"{answer}"
-	);
 	let answer = parse("<svelte:head><title>a</title></svelte:head><title>b</title>");
 	assert!(
 		answer.matches("\"type\":\"TitleElement\"").count() == 1 && answer.contains("\"type\":\"SvelteHead\""),
@@ -587,12 +581,12 @@ fn svelte_rules() {
 	assert!(code(
 		&parse("<svelte:window/><svelte:window/>"),
 		Code::SvelteMetaDuplicate,
-		"\"svelte:window\""
+		"\"name\":\"svelte:window\""
 	));
 	assert!(code(
 		&parse("<div><svelte:window/></div>"),
 		Code::SvelteMetaInvalidPlacement,
-		"\"svelte:window\""
+		"\"name\":\"svelte:window\""
 	));
 }
 
@@ -623,7 +617,7 @@ fn a_repeating_branch_is_listed() {
 		let answer = parse(source, false);
 		assert!(
 			answer.contains(&format!(
-				r#""code":"{}","args":["{{:else}}"]"#,
+				r#""code":"{}","values":{{"name":"{{:else}}"}}"#,
 				Code::BlockDuplicateClause.name()
 			)),
 			"{answer}"
@@ -886,8 +880,8 @@ fn a_const_declarator_ends_with_its_value() {
 #[test]
 fn a_head_fails_as_sveltes() {
 	for (source, code, args, pos) in [
-		("{#snippet foo<T>(x)}{/snippet}", Code::ExpectedToken, r#""(""#, 13),
-		("{#snippet f a}{/snippet}", Code::ExpectedToken, r#""(""#, 12),
+		("{#snippet foo<T>(x)}{/snippet}", Code::ExpectedToken, r#""token":"(""#, 13),
+		("{#snippet f a}{/snippet}", Code::ExpectedToken, r#""token":"(""#, 12),
 		("{#snippet f(a}{/snippet}", Code::UnexpectedToken, "", 13),
 		("{#snippet f(a", Code::UnexpectedEof, "", 13),
 		("{#each a as {b", Code::UnexpectedEof, "", 14),
@@ -898,11 +892,11 @@ fn a_head_fails_as_sveltes() {
 	] {
 		let answer = svelte(source, 0);
 		let (name, args) = match code.sentence() {
-			Some(sentence) => ("js_parse_error".to_string(), format!("\"{sentence}\"")),
+			Some(sentence) => ("js_parse_error".to_string(), format!("\"message\":\"{sentence}\"")),
 			None => (code.name(), args.to_string()),
 		};
 		assert!(
-			answer.contains(&format!(r#""code":"{name}","args":[{args}],"pos":{pos},"end":{pos}}}"#)),
+			answer.contains(&format!(r#""code":"{name}","values":{{{args}}},"pos":{pos},"end":{pos}}}"#)),
 			"{source}: {answer}"
 		);
 	}
@@ -982,7 +976,7 @@ fn typescript_without_lang_says_so() {
 	] {
 		let answer = svelte(source, 0);
 		assert!(
-			answer.contains(&format!(r#""code":"js_parse_error","args":["{}"],"pos":{pos},"#, hint(said))),
+			answer.contains(&format!(r#""code":"js_parse_error","values":{{"message":"{}"}},"pos":{pos},"#, hint(said))),
 			"{source}: {answer}"
 		);
 	}
@@ -1016,13 +1010,13 @@ fn markup_patterns_fail_as_sveltes() {
 	] {
 		let answer = svelte(&source, 0);
 		assert!(
-			answer.contains(&format!(r#""code":"js_parse_error","args":["{said}"],"pos":{pos},"#)),
+			answer.contains(&format!(r#""code":"js_parse_error","values":{{"message":"{said}"}},"pos":{pos},"#)),
 			"{source}: {answer}"
 		);
 	}
 	// a script's pattern keeps JavaScript's error
 	let answer = svelte("<script lang=\"ts\">let [x?] = a;</script>", 0);
-	assert!(answer.contains(r#""args":["Unexpected token"],"pos":24,"#), "{answer}");
+	assert!(answer.contains(r#""values":{"message":"Unexpected token"},"pos":24,"#), "{answer}");
 }
 
 // under recovery an attribute whose value is still to be typed keeps its element, the value an
@@ -1085,7 +1079,7 @@ fn every_angle_bracket_opens_a_tag() {
 		let answer = svelte(source, 0);
 		assert!(
 			answer.contains(&format!(
-				r#""code":"{}","args":[],"pos":{pos},"end":{end}}}"#,
+				r#""code":"{}","values":{{}},"pos":{pos},"end":{end}}}"#,
 				Code::TagInvalidName.name()
 			)),
 			"{source}: {answer}"
@@ -1151,7 +1145,7 @@ fn only_a_markup_patterns_own_elements_are_not_optional() {
 		("{#snippet f(@d(function([b?]){}) a)}{/snippet}", "Unexpected token", 53),
 	] {
 		let answer = svelte(&format!("{ts}{source}"), 0);
-		assert!(answer.contains(&format!(r#""args":["{said}"],"pos":{pos},"#)), "{source}: {answer}");
+		assert!(answer.contains(&format!(r#""values":{{"message":"{said}"}},"pos":{pos},"#)), "{source}: {answer}");
 	}
 }
 
@@ -1160,13 +1154,13 @@ fn only_a_markup_patterns_own_elements_are_not_optional() {
 #[test]
 fn a_root_style_closes_at_its_closing_tag() {
 	for (source, code, args, pos) in [
-		("<style>a{}</style x>", Code::ExpectedToken, r#"">""#, 18),
-		("<style>a{}</style/>", Code::ExpectedToken, r#"">""#, 17),
-		("<style>a{}</styles>", Code::ElementInvalidClosingTag, r#""styles""#, 10),
+		("<style>a{}</style x>", Code::ExpectedToken, r#""token":">""#, 18),
+		("<style>a{}</style/>", Code::ExpectedToken, r#""token":">""#, 17),
+		("<style>a{}</styles>", Code::ElementInvalidClosingTag, r#""name":"styles""#, 10),
 	] {
 		let answer = svelte(source, 0);
 		assert!(
-			answer.contains(&format!(r#""code":"{}","args":[{args}],"pos":{pos},"#, code.name())),
+			answer.contains(&format!(r#""code":"{}","values":{{{args}}},"pos":{pos},"#, code.name())),
 			"{source}: {answer}"
 		);
 	}

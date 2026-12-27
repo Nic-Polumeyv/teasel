@@ -2,9 +2,9 @@
 	"node": null,
 	"error": {
 		"code": "js_parse_error",
-		"args": [
-			"Unexpected character '𐀀'"
-		],
+		"values": {
+			"message": "Unexpected character '𐀀'"
+		},
 		"pos": 13,
 		"end": 13
 	}

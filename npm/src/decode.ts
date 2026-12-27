@@ -1075,7 +1075,7 @@ const lens = 2;
 export const WORD = { typescript: 1, erase: 2, errorRecovery: 4, css: 1 << 8, svelte: 1 << 9 } as const;
 const FAILED = 1 << 31;
 const FORGOT_LANG = 1 << 30;
-const [UNEXPECTED, FORGOT] = (['unexpected_token', 'forgot_lang'] as const).map((name) => CODES.find(([code]) => code === name)![1]!);
+const [UNEXPECTED, FORGOT] = (['unexpected_token', 'forgot_lang'] as const).map((name) => CODES.find(([code]) => code === name)![1] as string);
 
 function table(S: State, tree: Tree, words: Uint32Array, rows: Rows, at: number): Decoded[] {
 	const build = rows.build;
@@ -1097,12 +1097,12 @@ function failure(C: Compiled, tree: Tree, words: Uint32Array, at: At, source: st
 	return failed(CODES[words[e]], args, words[e + 1], words[e + 2], source, (words[lens - 1] & FORGOT_LANG) !== 0);
 }
 
-/** The answer of a parse that failed with `code`: one of Svelte's as it stands, a JavaScript one as `js_parse_error` at `pos`, its arguments in its sentence; `forgot`, in a sentence saying `lang="ts"` is missing. */
-export function failed([code, sentence]: (typeof CODES)[number], args: readonly string[], pos: number, end: number, text: string, forgot = false): Decoded {
+/** The answer of a parse that failed with `code`: one of Svelte's with its arguments by name, a JavaScript one as `js_parse_error` at `pos`, its arguments in its sentence; `forgot`, in a sentence saying `lang="ts"` is missing. */
+export function failed([code, says]: (typeof CODES)[number], args: readonly string[], pos: number, end: number, text: string, forgot = false): Decoded {
 	const answer: Decoded = new Answer(null, text);
 	let n = 0;
-	const said = forgot ? FORGOT.replace('{}', () => sentence ?? UNEXPECTED) : sentence;
-	answer.error = said === undefined ? { code, args, pos, end } : { code: 'js_parse_error', args: [said.replace(/\{\}/g, () => args[n++])], pos, end: pos };
+	const said = forgot ? FORGOT.replace('{}', () => (typeof says === 'string' ? says : UNEXPECTED)) : says;
+	answer.error = typeof said === 'string' ? { code: 'js_parse_error', values: { message: said.replace(/\{\}/g, () => args[n++]) }, pos, end: pos } : { code, values: Object.fromEntries(said.map((name, i) => [name, args[i]])), pos, end };
 	return answer;
 }
 
