@@ -2,7 +2,7 @@
 	"node": null,
 	"error": {
 		"code": "script_duplicate",
-		"args": [],
+		"values": {},
 		"pos": 18,
 		"end": 18
 	}

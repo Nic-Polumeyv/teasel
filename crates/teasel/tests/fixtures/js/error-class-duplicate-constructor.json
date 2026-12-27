@@ -2,9 +2,9 @@
 	"node": null,
 	"error": {
 		"code": "js_parse_error",
-		"args": [
-			"Duplicate constructor in the same class"
-		],
+		"values": {
+			"message": "Duplicate constructor in the same class"
+		},
 		"pos": 27,
 		"end": 27
 	}

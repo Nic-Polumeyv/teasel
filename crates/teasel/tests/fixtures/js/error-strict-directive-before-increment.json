@@ -2,9 +2,9 @@
 	"node": null,
 	"error": {
 		"code": "js_parse_error",
-		"args": [
-			"Illegal 'use strict' directive in function with non-simple parameter list"
-		],
+		"values": {
+			"message": "Illegal 'use strict' directive in function with non-simple parameter list"
+		},
 		"pos": 0,
 		"end": 0
 	}

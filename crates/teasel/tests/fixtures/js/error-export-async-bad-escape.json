@@ -2,9 +2,9 @@
 	"node": null,
 	"error": {
 		"code": "js_parse_error",
-		"args": [
-			"Expecting Unicode escape sequence \\uXXXX"
-		],
+		"values": {
+			"message": "Expecting Unicode escape sequence \\uXXXX"
+		},
 		"pos": 22,
 		"end": 22
 	}

@@ -2,9 +2,9 @@
 	"node": null,
 	"error": {
 		"code": "js_parse_error",
-		"args": [
-			"Export 'a' is not defined"
-		],
+		"values": {
+			"message": "Export 'a' is not defined"
+		},
 		"pos": 9,
 		"end": 9
 	}

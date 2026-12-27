@@ -2,9 +2,9 @@
 	"node": null,
 	"error": {
 		"code": "js_parse_error",
-		"args": [
-			"Declarations with initializers cannot also have definite assignment assertions"
-		],
+		"values": {
+			"message": "Declarations with initializers cannot also have definite assignment assertions"
+		},
 		"pos": 4,
 		"end": 4
 	}

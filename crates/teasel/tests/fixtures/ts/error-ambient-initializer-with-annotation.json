@@ -2,9 +2,9 @@
 	"node": null,
 	"error": {
 		"code": "js_parse_error",
-		"args": [
-			"Initializers are not allowed in ambient contexts"
-		],
+		"values": {
+			"message": "Initializers are not allowed in ambient contexts"
+		},
 		"pos": 23,
 		"end": 23
 	}

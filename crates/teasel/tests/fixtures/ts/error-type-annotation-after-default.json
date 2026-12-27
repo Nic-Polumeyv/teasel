@@ -2,9 +2,9 @@
 	"node": null,
 	"error": {
 		"code": "js_parse_error",
-		"args": [
-			"Type annotations must come before default assignments, e.g. instead of `age = 25: number` use `age: number = 25`"
-		],
+		"values": {
+			"message": "Type annotations must come before default assignments, e.g. instead of `age = 25: number` use `age: number = 25`"
+		},
 		"pos": 16,
 		"end": 16
 	}

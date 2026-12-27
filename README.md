@@ -114,24 +114,24 @@ What the markup declares, an `{#each}` context or a snippet's parameters, is a b
 
 ## Errors
 
-A parse that cannot answer returns its error where the node would be: a `code` to branch on, `args` naming what it is about, and `pos` and `end` saying where.
+A parse that cannot answer returns its error where the node would be: a `code` to branch on, `values` naming what it is about, and `pos` and `end` saying where.
 
 ```js
 const answer = parse('<div>{#if a}</div>');
-answer.node;       // null
-answer.error.code; // 'element_invalid_closing_tag'
-answer.error.args; // ['div']
-answer.error.pos;  // 12
-answer.locate(12); // { line: 1, column: 12 }
+answer.node;         // null
+answer.error.code;   // 'element_invalid_closing_tag'
+answer.error.values; // { name: 'div' }
+answer.error.pos;    // 12
+answer.locate(12);   // { line: 1, column: 12 }
 ```
 
-An error has the code Svelte's compiler gives it, `args` in the order that error's message takes them, and `pos` and `end` as Svelte reports them, so Svelte raises it in one line:
+An error has the code Svelte's compiler gives it, `values` by the names that error's message gives them, and `pos` and `end` as Svelte reports them, so Svelte raises it in one line:
 
 ```js
-if (answer.node === null) e[answer.error.code]({ start: answer.error.pos, end: answer.error.end }, ...answer.error.args);
+if (answer.node === null) e[answer.error.code]({ start: answer.error.pos, end: answer.error.end }, answer.error.values);
 ```
 
-Every error in JavaScript or TypeScript is `js_parse_error`, its one argument the sentence that says what is wrong, and `end` is `pos`. Every code is in the type `Code`.
+Every error in JavaScript or TypeScript is `js_parse_error`, its one value, `message`, the sentence that says what is wrong, and `end` is `pos`. Every code is in the type `Code`.
 
 With `errorRecovery` the parse reads on past an error: the tree holds what could be read, and nothing lists what was passed over. Something missing is an `Identifier` named `''` of no width where it was expected, so every node keeps the fields of its type.
 

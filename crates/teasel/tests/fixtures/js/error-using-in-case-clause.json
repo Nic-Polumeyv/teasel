@@ -2,9 +2,9 @@
 	"node": null,
 	"error": {
 		"code": "js_parse_error",
-		"args": [
-			"A using declaration at the top level of a script or in a case clause must be inside a block"
-		],
+		"values": {
+			"message": "A using declaration at the top level of a script or in a case clause must be inside a block"
+		},
 		"pos": 21,
 		"end": 21
 	}

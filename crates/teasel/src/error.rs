@@ -1,11 +1,11 @@
 use crate::interner::StrId;
 
 macro_rules! codes {
-	($($(#[$meta:meta])* $name:ident $(= $sentence:literal)?,)*) => {
+	($($(#[$meta:meta])* $name:ident $(($($value:ident),+))? $(= $sentence:literal)?,)*) => {
 		/// What went wrong, as the byte the engine reports; what each means is on its variant, with
-		/// what its `args` hold. A code of Svelte's compiler stands alone. Any other is JavaScript's
-		/// and has the sentence Svelte's `js_parse_error` carries for it, a `{}` where each of its
-		/// arguments goes.
+		/// what its `args` hold. A code of Svelte's compiler has the names its message gives them. Any
+		/// other is JavaScript's and has the sentence Svelte's `js_parse_error` carries for it, a `{}`
+		/// where each of its arguments goes.
 		#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 		#[non_exhaustive]
 		#[repr(u8)]
@@ -17,6 +17,8 @@ macro_rules! codes {
 			pub const ALL: &[Code] = &[$(Code::$name,)*];
 
 			const SENTENCES: &[Option<&str>] = &[$(codes!(@sentence $($sentence)?),)*];
+
+			const VALUES: &[&[&str]] = &[$(&[$($(stringify!($value)),+)?],)*];
 
 			/// The variant in snake case, which for one of Svelte's codes is Svelte's name for it.
 			pub fn name(self) -> String {
@@ -35,6 +37,11 @@ macro_rules! codes {
 				Self::SENTENCES[self as usize]
 			}
 
+			/// What Svelte's message for its own code calls each of the `args`, in their order.
+			pub fn values(self) -> &'static [&'static str] {
+				Self::VALUES[self as usize]
+			}
+
 			pub(crate) fn is_limit(self) -> bool {
 				matches!(self, Code::NestingDepth | Code::TreeSize)
 			}
@@ -50,7 +57,7 @@ codes! {
 	/// A token other than the one the grammar needs next; `args` names what was needed.
 	Expected = "Expected {}",
 	/// A token of a component other than the one needed next; `args` holds the token needed.
-	ExpectedToken,
+	ExpectedToken(token),
 	/// Something other than an identifier where a component needs one.
 	ExpectedIdentifier,
 	/// Something other than an identifier or a destructuring pattern where a block declares a name.
@@ -58,7 +65,7 @@ codes! {
 	/// No whitespace after a word of a block or tag that needs it.
 	ExpectedWhitespace,
 	/// A reserved word where a component declares or reads a name; `args` holds the word.
-	UnexpectedReservedWord,
+	UnexpectedReservedWord(word),
 	/// A character no token starts with; `args` holds it.
 	UnexpectedCharacter = "Unexpected character '{}'",
 	/// A keyword where a name or expression is needed; `args` names it.
@@ -415,13 +422,13 @@ codes! {
 	/// An attribute shorthand with no name in its braces.
 	AttributeEmptyShorthand,
 	/// A branch its block already has; `args` holds the branch.
-	BlockDuplicateClause,
+	BlockDuplicateClause(name),
 	/// A branch where no block that takes one is the innermost thing open.
 	BlockInvalidContinuationPlacement,
 	/// `{:elseif}` for `{:else if}`.
 	BlockInvalidElseif,
 	/// A block where only an expression can stand; `args` holds the block's word and the place.
-	BlockInvalidPlacement,
+	BlockInvalidPlacement(name, location),
 	/// A block, a component or one of Svelte's own elements the text ends inside.
 	BlockUnclosed,
 	/// A block's close with no block to close.
@@ -441,14 +448,14 @@ codes! {
 	/// A directive whose value is not one expression in braces.
 	DirectiveInvalidValue,
 	/// A directive with no name after its colon; `args` holds the attribute as written.
-	DirectiveMissingName,
+	DirectiveMissingName(type),
 	/// A closing tag for an element that is not open; `args` holds its name.
-	ElementInvalidClosingTag,
+	ElementInvalidClosingTag(name),
 	/// A closing tag for an element another tag's open had already closed; `args` holds its name
 	/// and the tag that closed it.
-	ElementInvalidClosingTagAutoclosed,
+	ElementInvalidClosingTagAutoclosed(name, reason),
 	/// An element the text ends inside; `args` holds its name.
-	ElementUnclosed,
+	ElementUnclosed(name),
 	/// Nothing after an attribute's `=`.
 	ExpectedAttributeValue,
 	/// Something other than a block's word after `{#`.
@@ -460,11 +467,11 @@ codes! {
 	/// A second instance script, or a second module script.
 	ScriptDuplicate,
 	/// A script attribute that takes no value given one; `args` holds its name.
-	ScriptInvalidAttributeValue,
+	ScriptInvalidAttributeValue(name),
 	/// A script's `context` that is not `"module"`.
 	ScriptInvalidContext,
 	/// A script attribute Svelte keeps for itself; `args` holds its name.
-	ScriptReservedAttribute,
+	ScriptReservedAttribute(name),
 	/// A second style element at the root.
 	StyleDuplicate,
 	/// A `svelte:component` whose `this` is not an expression.
@@ -474,15 +481,15 @@ codes! {
 	/// A `svelte:element` without `this`, or with one that has no value.
 	SvelteElementMissingThis,
 	/// One of Svelte's own root elements a second time; `args` holds its name.
-	SvelteMetaDuplicate,
+	SvelteMetaDuplicate(name),
 	/// One of Svelte's own root elements inside an element or a block; `args` holds its name.
-	SvelteMetaInvalidPlacement,
+	SvelteMetaInvalidPlacement(name),
 	/// A `svelte:` name Svelte does not have; `args` holds the names it has, as a sentence lists them.
-	SvelteMetaInvalidTag,
+	SvelteMetaInvalidTag(list),
 	/// A tag name that is neither an element's nor a component's.
 	TagInvalidName,
 	/// A tag where only an expression can stand; `args` holds the tag's word and the place.
-	TagInvalidPlacement,
+	TagInvalidPlacement(name, location),
 	/// A component's text ended inside a tag, a comment, a block's opening or a stylesheet.
 	UnexpectedEof,
 	/// A closing tag for an element that has none.

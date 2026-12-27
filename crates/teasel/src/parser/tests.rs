@@ -420,7 +420,7 @@ fn deep_trees() {
 		.stack_size(64 << 20)
 		.spawn(move || {
 			let sentence = Code::NestingDepth.sentence().unwrap();
-			let failed = format!(r#"{{"node":null,"error":{{"code":"js_parse_error","args":["{sentence}"],"pos":14,"end":14}}}}"#);
+			let failed = format!(r#"{{"node":null,"error":{{"code":"js_parse_error","values":{{"message":"{sentence}"}},"pos":14,"end":14}}}}"#);
 			assert_eq!(crate::estree::parse(&source, Options(0)), failed);
 			// the facts of an erased wrapper whose child the count left out go on no other node
 			let cut = format!("x = ((v = w as any){}){};", ".b".repeat(5_000), ".b".repeat(5_235));

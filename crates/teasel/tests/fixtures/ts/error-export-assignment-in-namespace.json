@@ -2,9 +2,9 @@
 	"node": null,
 	"error": {
 		"code": "js_parse_error",
-		"args": [
-			"An export assignment cannot be used in a namespace"
-		],
+		"values": {
+			"message": "An export assignment cannot be used in a namespace"
+		},
 		"pos": 14,
 		"end": 14
 	}

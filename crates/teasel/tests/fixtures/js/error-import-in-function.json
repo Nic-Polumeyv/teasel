@@ -2,9 +2,9 @@
 	"node": null,
 	"error": {
 		"code": "js_parse_error",
-		"args": [
-			"'import' and 'export' may only appear at the top level"
-		],
+		"values": {
+			"message": "'import' and 'export' may only appear at the top level"
+		},
 		"pos": 15,
 		"end": 15
 	}

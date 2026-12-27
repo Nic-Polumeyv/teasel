@@ -2,9 +2,9 @@
 	"node": null,
 	"error": {
 		"code": "js_parse_error",
-		"args": [
-			"Assigning to rvalue"
-		],
+		"values": {
+			"message": "Assigning to rvalue"
+		},
 		"pos": 4,
 		"end": 4
 	}

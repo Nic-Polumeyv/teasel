@@ -241,10 +241,11 @@ impl<'a> Writer<'a> {
 			Some(_) => self.json.text("js_parse_error"),
 			None => self.json.text(&error.code.name()),
 		}
-		self.key("args");
-		self.json.list();
+		self.key("values");
+		self.json.object();
 		match sentence {
 			Some(sentence) => {
+				self.key("message");
 				let mut args = error.args.iter().flatten();
 				let (before, after) = match forgot {
 					true => Code::ForgotLang.sentence().and_then(|hint| hint.split_once("{}")).unwrap_or_default(),
@@ -263,7 +264,14 @@ impl<'a> Writer<'a> {
 				self.json.part(after, &[]);
 				self.json.end_text();
 			}
-			None => error.args.iter().flatten().for_each(|&arg| self.str_of(arg)),
+			None => {
+				let names = error.code.values();
+				debug_assert_eq!(names.len(), error.args.iter().flatten().count(), "{:?}", error.code);
+				for (name, &arg) in names.iter().zip(error.args.iter().flatten()) {
+					self.key(name);
+					self.str_of(arg);
+				}
+			}
 		}
 		self.json.end();
 		self.key("pos");

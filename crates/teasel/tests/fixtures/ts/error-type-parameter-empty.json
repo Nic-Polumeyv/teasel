@@ -2,9 +2,9 @@
 	"node": null,
 	"error": {
 		"code": "js_parse_error",
-		"args": [
-			"Type parameter list cannot be empty"
-		],
+		"values": {
+			"message": "Type parameter list cannot be empty"
+		},
 		"pos": 12,
 		"end": 12
 	}
