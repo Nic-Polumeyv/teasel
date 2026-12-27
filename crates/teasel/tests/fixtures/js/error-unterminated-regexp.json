@@ -2,9 +2,9 @@
 	"node": null,
 	"error": {
 		"code": "js_parse_error",
-		"args": [
-			"Unterminated regular expression"
-		],
+		"values": {
+			"message": "Unterminated regular expression"
+		},
 		"pos": 1,
 		"end": 1
 	}

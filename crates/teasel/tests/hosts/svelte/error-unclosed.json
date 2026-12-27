@@ -2,9 +2,9 @@
 	"node": null,
 	"error": {
 		"code": "element_unclosed",
-		"args": [
-			"div"
-		],
+		"values": {
+			"name": "div"
+		},
 		"pos": 0,
 		"end": 1
 	}

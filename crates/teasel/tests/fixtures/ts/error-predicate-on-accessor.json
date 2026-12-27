@@ -2,9 +2,9 @@
 	"node": null,
 	"error": {
 		"code": "js_parse_error",
-		"args": [
-			"A type predicate is only allowed in return type position for functions and methods"
-		],
+		"values": {
+			"message": "A type predicate is only allowed in return type position for functions and methods"
+		},
 		"pos": 19,
 		"end": 19
 	}

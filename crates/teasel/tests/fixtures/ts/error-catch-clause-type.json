@@ -2,9 +2,9 @@
 	"node": null,
 	"error": {
 		"code": "js_parse_error",
-		"args": [
-			"Catch clause variable type annotation must be 'any' or 'unknown' if specified"
-		],
+		"values": {
+			"message": "Catch clause variable type annotation must be 'any' or 'unknown' if specified"
+		},
 		"pos": 17,
 		"end": 17
 	}

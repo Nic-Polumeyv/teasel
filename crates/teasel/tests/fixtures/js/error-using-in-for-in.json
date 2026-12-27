@@ -2,9 +2,9 @@
 	"node": null,
 	"error": {
 		"code": "js_parse_error",
-		"args": [
-			"The left-hand side of a for-in loop may not be a using declaration"
-		],
+		"values": {
+			"message": "The left-hand side of a for-in loop may not be a using declaration"
+		},
 		"pos": 5,
 		"end": 5
 	}

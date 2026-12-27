@@ -2,9 +2,9 @@
 	"node": null,
 	"error": {
 		"code": "js_parse_error",
-		"args": [
-			"super() call outside constructor of a subclass"
-		],
+		"values": {
+			"message": "super() call outside constructor of a subclass"
+		},
 		"pos": 26,
 		"end": 26
 	}

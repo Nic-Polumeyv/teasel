@@ -2,9 +2,9 @@
 	"node": null,
 	"error": {
 		"code": "js_parse_error",
-		"args": [
-			"Comma is not permitted after the rest element"
-		],
+		"values": {
+			"message": "Comma is not permitted after the rest element"
+		},
 		"pos": 15,
 		"end": 15
 	}

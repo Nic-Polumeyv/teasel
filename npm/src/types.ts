@@ -132,7 +132,7 @@ export interface Kept extends Span {
 
 /**
  * What a parse that cannot answer returns: no node, and its error in the form Svelte's compiler
- * raises it, so `e[error.code]({ start: error.pos, end: error.end }, ...error.args)` over
+ * raises it, so `e[error.code]({ start: error.pos, end: error.end }, error.values)` over
  * Svelte's errors does.
  */
 export interface Failed {
@@ -140,8 +140,8 @@ export interface Failed {
 	error: {
 		/** Which of Svelte's errors it is; `js_parse_error` for every error in JavaScript or TypeScript, and for a tree past the parser's limits. */
 		code: Code;
-		/** What the error's message takes, in the order it takes them; for `js_parse_error`, the sentence that says what is wrong. */
-		args: readonly string[];
+		/** What the error's message takes, by the names it gives them; for `js_parse_error`, `message`, the sentence that says what is wrong. */
+		values: Readonly<Record<string, string>>;
 		/** Where Svelte reports the error from; for `js_parse_error`, the start of the token the parser could not accept. */
 		pos: number;
 		/** Where Svelte reports the error to; for `js_parse_error`, `pos`. */
@@ -176,7 +176,7 @@ export interface Parsed<T> {
 }
 
 /** What a parse error names in `code`; what each means is at Error codes. */
-export type Code = Extract<(typeof CODES)[number], readonly [string]>[0] | 'js_parse_error';
+export type Code = Extract<(typeof CODES)[number], readonly [string, readonly string[]]>[0] | 'js_parse_error';
 
 // ── the engine
 

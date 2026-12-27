@@ -2,7 +2,7 @@
 	"node": null,
 	"error": {
 		"code": "css_expected_identifier",
-		"args": [],
+		"values": {},
 		"pos": 17,
 		"end": 17
 	}

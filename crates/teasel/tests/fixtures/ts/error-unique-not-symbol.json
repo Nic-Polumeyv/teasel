@@ -2,9 +2,9 @@
 	"node": null,
 	"error": {
 		"code": "js_parse_error",
-		"args": [
-			"Expected symbol"
-		],
+		"values": {
+			"message": "Expected symbol"
+		},
 		"pos": 14,
 		"end": 14
 	}

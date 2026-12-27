@@ -2,9 +2,9 @@
 	"node": null,
 	"error": {
 		"code": "js_parse_error",
-		"args": [
-			"A binding pattern parameter cannot be optional in an implementation signature"
-		],
+		"values": {
+			"message": "A binding pattern parameter cannot be optional in an implementation signature"
+		},
 		"pos": 11,
 		"end": 11
 	}

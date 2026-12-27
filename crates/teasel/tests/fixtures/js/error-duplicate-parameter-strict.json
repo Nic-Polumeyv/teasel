@@ -2,9 +2,9 @@
 	"node": null,
 	"error": {
 		"code": "js_parse_error",
-		"args": [
-			"Argument name clash"
-		],
+		"values": {
+			"message": "Argument name clash"
+		},
 		"pos": 14,
 		"end": 14
 	}

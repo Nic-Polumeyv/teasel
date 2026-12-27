@@ -37,11 +37,14 @@ fn codes() {
 				code.name(),
 				sentence.replace('\\', "\\\\").replace('\'', "\\'")
 			),
-			None => format!("\t['{}'],\n", code.name()),
+			None => {
+				let names: Vec<_> = code.values().iter().map(|name| format!("'{name}'")).collect();
+				format!("\t['{}', [{}]],\n", code.name(), names.join(", "))
+			}
 		})
 		.collect();
 	let file = format!(
-		"// written by `UPDATE=1 cargo test` from crates/teasel/src/error.rs\n\n/**\n * Every code the engine can report, by the byte it reports. One of Svelte's compiler stands alone\n * and is what `code` names. Any other is JavaScript's and comes with the sentence `js_parse_error`\n * carries for it, a `{{}}` where each of its arguments goes.\n */\nexport const CODES = [\n{rows}] as const;\n"
+		"// written by `UPDATE=1 cargo test` from crates/teasel/src/error.rs\n\n/**\n * Every code the engine can report, by the byte it reports. One of Svelte's compiler is\n * what `code` names and comes with the names its message gives its arguments. Any other is\n * JavaScript's and comes with the sentence `js_parse_error` carries for it, a `{{}}` where each of\n * its arguments goes.\n */\nexport const CODES = [\n{rows}] as const;\n"
 	);
 	let pin = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../npm/src/codes.ts");
 	assert!(

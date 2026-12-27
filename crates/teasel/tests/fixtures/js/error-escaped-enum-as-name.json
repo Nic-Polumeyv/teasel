@@ -2,9 +2,9 @@
 	"node": null,
 	"error": {
 		"code": "js_parse_error",
-		"args": [
-			"The keyword 'enum' is reserved"
-		],
+		"values": {
+			"message": "The keyword 'enum' is reserved"
+		},
 		"pos": 4,
 		"end": 4
 	}
