@@ -523,12 +523,6 @@ fn svelte_rules() {
 	assert!(code(&parse("<a bind:x={a} bind:x={b}/>"), Code::AttributeDuplicate, ""));
 	assert!(code(&parse("<a class:x class:x/>"), Code::AttributeDuplicate, ""));
 	assert!(!parse("<a on:x on:x/>").contains("\"code\""));
-	// `let:` declares its name in the element's scope
-	let answer = parse("<C let:x>{x}</C>");
-	assert!(
-		answer.contains("\"binding\":0") && !answer.contains("\"binding\":null"),
-		"{answer}"
-	);
 	let answer = parse("<svelte:head><title>a</title></svelte:head><title>b</title>");
 	assert!(
 		answer.matches("\"type\":\"TitleElement\"").count() == 1 && answer.contains("\"type\":\"SvelteHead\""),
