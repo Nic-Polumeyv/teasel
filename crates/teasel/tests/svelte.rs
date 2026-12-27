@@ -177,9 +177,54 @@ fn unfinished_input() {
 	);
 	let elements = format!("{}x{}", "<a>".repeat(40_000), "</a>".repeat(40_000));
 	let blocks = format!("{}{}", "{#if a}".repeat(40_000), "{/if}".repeat(40_000));
-	for deep in [elements, blocks] {
-		assert!(parse(&deep, false).contains(&format!(r#""args":["{}"]"#, Code::NestingDepth.sentence().unwrap())));
+	for (deep, at) in [(elements, 64 * 3), (blocks, 64 * 7)] {
+		for recover in [false, true] {
+			let answer = parse(&deep, recover);
+			let error = format!(
+				r#""code":"{}","args":["64"],"pos":{at},"end":{at}}}"#,
+				Code::TemplateTooDeep.name()
+			);
+			assert!(answer.contains(&error), "{answer}");
+		}
 	}
+}
+
+/// An element or a block is counted once its opening is read, and one that holds nothing never is.
+#[test]
+fn a_template_nests_as_deep_as_svelte_takes() {
+	let too_deep = |source: &str| svelte(source, 0).contains(&Code::TemplateTooDeep.name());
+	let inside = |inner: &str| format!("{}{inner}{}", "<div>".repeat(64), "</div>".repeat(64));
+	for fits in ["x", "<br>", "<A/>", "<textarea>x</textarea>", "<script>x</script>", "{@html x}"] {
+		assert!(!too_deep(&inside(fits)), "{fits}");
+	}
+	for more in ["<p></p>", "{#if a}{/if}", "{#key a}{/key}", "{#snippet s()}{/snippet}"] {
+		assert!(too_deep(&inside(more)), "{more}");
+	}
+	let branches = |count: usize| format!("{{#if a}}{}{{:else}}x{{/if}}", "{:else if b}".repeat(count));
+	assert!(!too_deep(&branches(63)));
+	assert!(too_deep(&branches(64)));
+	// each branch of a chain is one level under the last, and so is what its `{:else}` holds
+	for open in ["", "{:else}"] {
+		let source = format!("{{#if a}}{}{open}{}{}{{/if}}", "{:else if b}".repeat(60), "<i>".repeat(4), "</i>".repeat(4));
+		assert!(too_deep(&source), "{source}");
+		assert!(!too_deep(&source.replacen("<i>", "", 1).replacen("</i>", "", 1)), "{source}");
+	}
+	assert!(!too_deep(&format!("{}<i></i>", branches(63))));
+}
+
+/// A `class:` or `style:` without a value reads the variable of its name.
+#[test]
+fn a_shorthand_directive_reads_a_variable() {
+	for name in ["café", "𐊧", "a\u{200c}", "_2", "$x", "eval", "arguments"] {
+		for directive in ["class", "style"] {
+			let answer = svelte(&format!("<div {directive}:{name}></div>"), 0);
+			assert!(answer.contains(r#""type":"Root""#), "{directive}:{name}: {answer}");
+		}
+	}
+	for source in ["<div class:a-b={x} style:--c={x} />", "<div use:a-b />"] {
+		assert!(svelte(source, 0).contains(r#""type":"Root""#), "{source}");
+	}
+	assert!(svelte("<div class:a-b />", Options::ERROR_RECOVERY).contains(r#""name":"a-b""#));
 }
 
 /// A script, a style sheet and raw text end at the first closing tag, wherever the scan's eight
@@ -280,6 +325,11 @@ fn a_component_error_is_sveltes() {
 		("<style>a > {}</style>", Code::CssSelectorInvalid, "", 11, 11),
 		("{@debug a, 1}", Code::DebugTagInvalidArguments, "", 11, 11),
 		("{var x = 1}", Code::DeclarationTagInvalidType, "", 1, 4),
+		("<div class:a-b />", Code::DirectiveInvalidShorthand, "", 11, 14),
+		("<div class:a:b />", Code::DirectiveInvalidShorthand, "", 11, 14),
+		("<div class:await />", Code::DirectiveInvalidShorthand, "", 11, 16),
+		("<div style:1a />", Code::DirectiveInvalidShorthand, "", 11, 13),
+		("<div style:font-size|important />", Code::DirectiveInvalidShorthand, "", 11, 20),
 		(r#"<div bind:value="x">"#, Code::DirectiveInvalidValue, "", 17, 17),
 		("<div class:|x>", Code::DirectiveMissingName, r#""class:|x""#, 5, 11),
 		("</div>", Code::ElementInvalidClosingTag, r#""div""#, 0, 0),
@@ -596,25 +646,6 @@ fn a_repeating_branch_is_listed() {
 			&& answer.matches("\"type\":\"ElseIf\"").count() == 1
 			&& answer.contains("\"data\":\"w\""),
 		"{answer}"
-	);
-	// a branch whose node would stand too deep is refused before the body it follows closes
-	let deep = format!(
-		"{}x{{:else if b}}KEEP{{:else}}ALT{{/if}}{}",
-		"{#if a}".repeat(999),
-		"{/if}".repeat(999)
-	);
-	let answer = parse(&deep, true);
-	assert!(
-		!answer.contains("\"type\":\"ElseIf\"") && answer.contains(r#""raw":"KEEP","data":"KEEP"}]},"branches":[],"#),
-		"{answer}"
-	);
-	// a chain's length is no depth
-	let long = format!("{{#if a}}{}{{/if}}", "{:else if b}x".repeat(5000));
-	let answer = parse(&long, false);
-	assert!(
-		!answer.contains("\"code\"") && answer.matches("\"type\":\"ElseIf\"").count() == 5000,
-		"{}",
-		&answer[..200]
 	);
 }
 

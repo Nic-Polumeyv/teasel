@@ -202,6 +202,7 @@ export const CODES = [
 	['css_selector_invalid'],
 	['debug_tag_invalid_arguments'],
 	['declaration_tag_invalid_type'],
+	['directive_invalid_shorthand'],
 	['directive_invalid_value'],
 	['directive_missing_name'],
 	['element_invalid_closing_tag'],
@@ -224,6 +225,7 @@ export const CODES = [
 	['svelte_meta_invalid_tag'],
 	['tag_invalid_name'],
 	['tag_invalid_placement'],
+	['template_too_deep'],
 	['unexpected_eof'],
 	['void_element_invalid_content'],
 ] as const;

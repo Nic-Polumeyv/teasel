@@ -261,9 +261,9 @@ impl Attacher<'_> {
 	}
 
 	fn only_blanks_or_separators(&self, from: u32, to: u32) -> bool {
-		self.source.as_bytes()[from as usize..to as usize]
-			.iter()
-			.all(|b| matches!(b, b',' | b')' | b' ' | b'\t' | b'\n' | b'\r'))
+		self.source[from as usize..to as usize]
+			.chars()
+			.all(|c| matches!(c, ',' | ')') || is_space(c))
 	}
 
 	/// The list a block, program, array or object literal encloses in brackets.
@@ -344,6 +344,14 @@ mod tests {
 		let (roots, _) = parsed.unwrap();
 		super::attach(&mut ast, src, roots[0]);
 		attached(&ast, src)
+	}
+
+	#[test]
+	fn any_whitespace_lies_between_markup_javascript_and_its_comment() {
+		for gap in ["\u{b}", "\u{c}", "\u{a0}", "\u{3000}", "\u{feff}", "\u{2028}", "\u{2029}", "\n"] {
+			let answer = crate::estree::parse(&format!("{{(a){gap}/* a */}}"), Options(Options::SVELTE));
+			assert!(answer.contains("trailingComments"), "{gap:?}: {answer}");
+		}
 	}
 
 	#[test]

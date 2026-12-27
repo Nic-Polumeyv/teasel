@@ -20,6 +20,9 @@ use crate::parser::scan::{find, is_space};
 use crate::parser::reader::Reader;
 use crate::parser::{Options, Result};
 
+/// How deep elements and blocks nest, as Svelte limits them.
+const MAX_TEMPLATE_DEPTH: usize = 64;
+
 /// Parses a Svelte component into `ast`: its tree with the JavaScript inside it, positions of the
 /// whole source. Returns its root.
 // inlined into its caller, a JavaScript parse ran 47 more instructions (measured on `parse_at`, which
@@ -82,6 +85,7 @@ enum Frame {
 		nodes: Vec<NodeId>,
 		/// It carries `shadowrootmode`: a `slot` inside it is a plain element.
 		shadow: bool,
+		depth: usize,
 	},
 	Block(Open),
 }
@@ -306,6 +310,9 @@ impl<'a> Walker<'a> {
 				Ok(())
 			};
 			if let Err(error) = result {
+				if error.code == Code::TemplateTooDeep {
+					return Err(error);
+				}
 				self.report(|_| error)?;
 				// whatever could not be read, something is
 				if self.at == before {
@@ -340,11 +347,16 @@ impl<'a> Walker<'a> {
 		self.append(node);
 	}
 
-	fn within_depth(&mut self, at: u32) -> Result<()> {
-		if self.frames.len() as u32 >= crate::parser::MAX_DEPTH {
-			return self.fail(at, at + 1, Code::NestingDepth, &[]);
+	/// The depth of what opens at `at` inside what is on top.
+	fn depth_of_next(&mut self, at: u32) -> Result<usize> {
+		let depth = match self.frames.last() {
+			Some(Frame::Element { depth, .. } | Frame::Block(Open { depth, .. })) => depth + 1,
+			_ => 1,
+		};
+		if depth > MAX_TEMPLATE_DEPTH {
+			return self.fail(at, at, Code::TemplateTooDeep, &[&MAX_TEMPLATE_DEPTH.to_string()]);
 		}
-		Ok(())
+		Ok(depth)
 	}
 
 	/// Closes what is on top at `at` as unclosed: an `{:else if}` node stands unclosed for its
