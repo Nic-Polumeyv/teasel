@@ -1,6 +1,6 @@
 {
 	"name": "@teasel/parser",
-	"version": "0.0.24",
+	"version": "0.1.0",
 	"description": "A Svelte parser in Rust: a component's tree, its JavaScript and TypeScript in ESTree, and plain JavaScript and CSS too.",
 	"license": "MIT",
 	"repository": {
