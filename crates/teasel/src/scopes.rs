@@ -2,7 +2,7 @@
 //! identifier resolved to the binding it names. Names are declared first, in the environment each
 //! belongs to, and every reference is resolved after, so hoisting and merging need nothing special.
 
-use crate::ast::{Ast, Kind, List, NodeId, NodeKind, VariableKind};
+use crate::ast::{Ast, ElementType, Kind, List, NodeId, NodeKind, VariableKind};
 use crate::handed::{Handed, Raw};
 use crate::interner::{FastMap, StrId};
 
@@ -515,6 +515,7 @@ pub(crate) struct Binder<'a> {
 	owned: FastMap<BindingId, u32>,
 	arguments: Option<StrId>,
 	this_name: Option<StrId>,
+	slot: Option<StrId>,
 	/// Whether any node has decorators.
 	// looked up at every node of a tree that has none instead, a parse with scopes took 1 to 2% longer
 	decorated: bool,
@@ -568,6 +569,7 @@ impl<'a> Binder<'a> {
 			owned,
 			arguments: ast.strings.find("arguments"),
 			this_name: ast.strings.find("this"),
+			slot: ast.strings.find("slot"),
 			decorated: ast.extras.records().iter().any(|extras| extras.decorators.is_some()),
 			links,
 		}
@@ -1093,8 +1095,10 @@ impl<'a> Binder<'a> {
 	}
 
 	/// An element: what its `let:` directives name is declared in a scope over its attributes and
-	/// its fragment, and the fragment has a scope of its own.
-	fn element(&mut self, id: NodeId, this: Option<NodeId>, attributes: List, fragment: NodeId) {
+	/// its fragment, and the fragment has a scope of its own. A component's `let:` is for its
+	/// default slot: its attributes and a child in another slot are outside, though a component
+	/// that is in a slot itself has its attributes inside.
+	fn element(&mut self, id: NodeId, this: Option<NodeId>, attributes: List, fragment: NodeId, component: bool) {
 		if let Some(this) = this {
 			self.field_value(this);
 		}
@@ -1107,6 +1111,7 @@ impl<'a> Binder<'a> {
 			_ => None,
 		};
 		let declares = (0..attributes.len).any(|i| named(self, i).is_some());
+		let mut around = self.env();
 		if declares {
 			self.enter(ScopeKind::Block, Some(id), false);
 			for i in 0..attributes.len {
@@ -1115,17 +1120,51 @@ impl<'a> Binder<'a> {
 				}
 			}
 		}
-		for i in 0..attributes.len {
-			if let Some(attribute) = self.ast.nth(attributes, i) {
-				self.field_value(attribute);
-			}
+		if !component || self.in_slot(id) {
+			around = self.env();
 		}
+		self.within(around, |b| b.held_all(attributes));
 		self.enter(ScopeKind::Fragment, Some(fragment), false);
-		self.field_value(fragment);
+		match self.kind(fragment) {
+			NodeKind::Fragment { nodes } if component && self.slot.is_some() => {
+				for child in (0..nodes.len).filter_map(|i| self.ast.nth(nodes, i)) {
+					if self.in_slot(child) {
+						self.within(around, |b| b.field_value(child));
+					} else {
+						self.field_value(child);
+					}
+				}
+			}
+			_ => self.field_value(fragment),
+		}
 		self.exit();
 		if declares {
 			self.exit();
 		}
+	}
+
+	/// Visits what sits in an environment around this one.
+	fn within(&mut self, env: u32, f: impl FnOnce(&mut Self)) {
+		self.open.push(env);
+		f(self);
+		self.open.pop();
+	}
+
+	/// The element names the slot it goes in, `slot="a"`: text, as Svelte reads no other value here.
+	fn in_slot(&self, id: NodeId) -> bool {
+		use NodeKind::*;
+		let (Element { attributes, .. } | SvelteElement { attributes, .. } | SvelteComponent { attributes, .. }) =
+			self.kind(id)
+		else {
+			return false;
+		};
+		(0..attributes.len).any(|i| match self.ast.nth(attributes, i).map(|attribute| self.kind(attribute)) {
+			Some(Attribute { name, value }) if Some(name) == self.slot && value.len == 1 => {
+				let text = self.ast.nth(value, 0).map(|text| self.kind(text));
+				matches!(text, Some(Text | TextDecoded { .. }))
+			}
+			_ => false,
+		})
 	}
 
 	/// A body: its fragment's scope, where what its block names for it is declared.
@@ -1244,20 +1283,26 @@ impl<'a> Binder<'a> {
 				}
 			}
 			Element {
-				attributes, fragment, ..
-			} => self.element(id, None, attributes, fragment),
-			SvelteElement {
-				tag: this,
 				attributes,
 				fragment,
+				ty,
 				..
+			} => {
+				let component = matches!(ty, ElementType::Component | ElementType::SvelteSelf);
+				self.element(id, None, attributes, fragment, component);
 			}
-			| SvelteComponent {
-				expression: this,
+			SvelteElement {
+				tag,
 				attributes,
 				fragment,
 				..
-			} => self.element(id, Some(this), attributes, fragment),
+			} => self.element(id, Some(tag), attributes, fragment, false),
+			SvelteComponent {
+				expression,
+				attributes,
+				fragment,
+				..
+			} => self.element(id, Some(expression), attributes, fragment, true),
 			Script {
 				content, attributes, ..
 			} => {
