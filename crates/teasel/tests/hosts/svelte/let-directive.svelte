@@ -12,4 +12,6 @@
 	<C slot="d" title={x} let:x={y}>{x}{y}<p slot="a">{x}{y}</p></C>
 </C>
 <svelte:component this={x} {x} let:x>{x}<p slot="a">{x}</p></svelte:component>
+<C><svelte:component this={x} slot="a" let:x {x}>{x}</svelte:component></C>
+<C><svelte:element this={x} slot="a" let:x>{x}</svelte:element></C>
 <div let:x title={x}>{x}</div>

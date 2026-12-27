@@ -1094,14 +1094,11 @@ impl<'a> Binder<'a> {
 		self.visit_with(id, mode, true);
 	}
 
-	/// An element: what its `let:` directives name is declared in a scope over its attributes and
-	/// its fragment, and the fragment has a scope of its own. A component's `let:` is for its
-	/// default slot: its attributes and a child in another slot are outside, though a component
-	/// that is in a slot itself has its attributes inside.
-	fn element(&mut self, id: NodeId, this: Option<NodeId>, attributes: List, fragment: NodeId, component: bool) {
-		if let Some(this) = this {
-			self.field_value(this);
-		}
+	/// An element: what its `let:` directives name is declared in a scope over all it holds, and its
+	/// fragment has a scope of its own. A component's `let:` is for its default slot, so `this`, its
+	/// attributes and a child in another slot are outside; a component in a slot itself names what
+	/// that slot hands it, for them too.
+	fn element(&mut self, id: NodeId, this: Option<NodeId>, attributes: List, fragment: NodeId) {
 		let named = |b: &Self, i: u32| match b.ast.nth(attributes, i).map(|attribute| b.kind(attribute)) {
 			Some(NodeKind::Directive {
 				ty: crate::ast::DirectiveType::Let,
@@ -1111,6 +1108,15 @@ impl<'a> Binder<'a> {
 			_ => None,
 		};
 		let declares = (0..attributes.len).any(|i| named(self, i).is_some());
+		let component = matches!(
+			self.kind(id),
+			NodeKind::SvelteComponent { .. }
+				| NodeKind::Element {
+					ty: ElementType::Component | ElementType::SvelteSelf,
+					..
+				}
+		);
+		// where `this` and the attributes are, and a component's children in other slots
 		let mut around = self.env();
 		if declares {
 			self.enter(ScopeKind::Block, Some(id), false);
@@ -1123,10 +1129,15 @@ impl<'a> Binder<'a> {
 		if !component || self.in_slot(id) {
 			around = self.env();
 		}
-		self.within(around, |b| b.held_all(attributes));
+		self.within(around, |b| {
+			if let Some(this) = this {
+				b.field_value(this);
+			}
+			b.held_all(attributes);
+		});
 		self.enter(ScopeKind::Fragment, Some(fragment), false);
 		match self.kind(fragment) {
-			NodeKind::Fragment { nodes } if component && self.slot.is_some() => {
+			NodeKind::Fragment { nodes } if component => {
 				for child in (0..nodes.len).filter_map(|i| self.ast.nth(nodes, i)) {
 					if self.in_slot(child) {
 						self.within(around, |b| b.field_value(child));
@@ -1143,7 +1154,7 @@ impl<'a> Binder<'a> {
 		}
 	}
 
-	/// Visits what sits in an environment around this one.
+	/// Visits what sits in the environment given, this one or one around it.
 	fn within(&mut self, env: u32, f: impl FnOnce(&mut Self)) {
 		self.open.push(env);
 		f(self);
@@ -1283,26 +1294,20 @@ impl<'a> Binder<'a> {
 				}
 			}
 			Element {
-				attributes,
-				fragment,
-				ty,
-				..
-			} => {
-				let component = matches!(ty, ElementType::Component | ElementType::SvelteSelf);
-				self.element(id, None, attributes, fragment, component);
-			}
+				attributes, fragment, ..
+			} => self.element(id, None, attributes, fragment),
 			SvelteElement {
-				tag,
+				tag: this,
 				attributes,
 				fragment,
 				..
-			} => self.element(id, Some(tag), attributes, fragment, false),
-			SvelteComponent {
-				expression,
+			}
+			| SvelteComponent {
+				expression: this,
 				attributes,
 				fragment,
 				..
-			} => self.element(id, Some(expression), attributes, fragment, true),
+			} => self.element(id, Some(this), attributes, fragment),
 			Script {
 				content, attributes, ..
 			} => {

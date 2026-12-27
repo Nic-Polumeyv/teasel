@@ -647,7 +647,7 @@ migrate/samples/slot-non-identifier/input.svelte 6c366cc0456121f6
 migrate/samples/slot-non-identifier/output.svelte 42ed59f4ddfb9529
 migrate/samples/slot-shadow-props/input.svelte 268ba2774e8f5f8e
 migrate/samples/slot-shadow-props/output.svelte 2be8dfd857e2fa0d
-migrate/samples/slot-usages/input.svelte 2cebfeac791dc5cb
+migrate/samples/slot-usages/input.svelte 97be2ab448c29645
 migrate/samples/slot-usages/output.svelte c1910f62809d1683
 migrate/samples/slot-use_ts/input.svelte 00487c1bcc61a120
 migrate/samples/slot-use_ts/output.svelte 7fe854a4337f2ecb
@@ -671,7 +671,7 @@ migrate/samples/state-no-initial/input.svelte 4ba61d8b34689364
 migrate/samples/state-no-initial/output.svelte 28ec1a7b9ced312c
 migrate/samples/state-ts/input.svelte b99480edd1c68d6c
 migrate/samples/state-ts/output.svelte 49a543f4eeda5736
-migrate/samples/svelte-component/input.svelte d6cba57a9983db23
+migrate/samples/svelte-component/input.svelte c7a5b2f0ad8372a0
 migrate/samples/svelte-component/output.svelte 49de157c6abf1023
 migrate/samples/svelte-element/input.svelte 0409f21a253babd6
 migrate/samples/svelte-element/output.svelte 9570eb8f6854702a

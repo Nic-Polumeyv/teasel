@@ -2,7 +2,7 @@
 	"node": {
 		"type": "Root",
 		"start": 0,
-		"end": 415,
+		"end": 559,
 		"scope": 0,
 		"css": null,
 		"js": [],
@@ -637,7 +637,7 @@
 						"start": 329,
 						"end": 330,
 						"reference": 16,
-						"root": 20,
+						"root": 21,
 						"name": "x"
 					},
 					"attributes": [
@@ -670,7 +670,7 @@
 								"start": 340,
 								"end": 341,
 								"declares": 5,
-								"root": 21,
+								"root": 20,
 								"name": "x"
 							},
 							"modifiers": []
@@ -746,42 +746,233 @@
 					"data": "\n"
 				},
 				{
-					"type": "RegularElement",
+					"type": "Component",
 					"start": 384,
-					"end": 414,
-					"scope": 17,
+					"end": 459,
+					"name": "C",
+					"attributes": [],
+					"fragment": {
+						"type": "Fragment",
+						"scope": 17,
+						"nodes": [
+							{
+								"type": "SvelteComponent",
+								"start": 387,
+								"end": 455,
+								"scope": 18,
+								"name": "svelte:component",
+								"expression": {
+									"type": "Identifier",
+									"start": 411,
+									"end": 412,
+									"reference": 20,
+									"root": 26,
+									"name": "x"
+								},
+								"attributes": [
+									{
+										"type": "Attribute",
+										"start": 414,
+										"end": 422,
+										"name": "slot",
+										"value": [
+											{
+												"type": "Text",
+												"start": 420,
+												"end": 421,
+												"raw": "a",
+												"data": "a"
+											}
+										]
+									},
+									{
+										"type": "LetDirective",
+										"start": 423,
+										"end": 428,
+										"name": "x",
+										"expression": {
+											"type": "Identifier",
+											"start": 427,
+											"end": 428,
+											"declares": 6,
+											"root": 25,
+											"name": "x"
+										},
+										"modifiers": []
+									},
+									{
+										"type": "Attribute",
+										"start": 429,
+										"end": 432,
+										"name": "x",
+										"value": {
+											"type": "ExpressionTag",
+											"start": 430,
+											"end": 431,
+											"expression": {
+												"type": "Identifier",
+												"start": 430,
+												"end": 431,
+												"reference": 21,
+												"root": 27,
+												"name": "x"
+											}
+										}
+									}
+								],
+								"fragment": {
+									"type": "Fragment",
+									"scope": 19,
+									"nodes": [
+										{
+											"type": "ExpressionTag",
+											"start": 433,
+											"end": 436,
+											"expression": {
+												"type": "Identifier",
+												"start": 434,
+												"end": 435,
+												"reference": 22,
+												"root": 28,
+												"name": "x"
+											}
+										}
+									]
+								}
+							}
+						]
+					}
+				},
+				{
+					"type": "Text",
+					"start": 459,
+					"end": 460,
+					"raw": "\n",
+					"data": "\n"
+				},
+				{
+					"type": "Component",
+					"start": 460,
+					"end": 527,
+					"name": "C",
+					"attributes": [],
+					"fragment": {
+						"type": "Fragment",
+						"scope": 20,
+						"nodes": [
+							{
+								"type": "SvelteElement",
+								"start": 463,
+								"end": 523,
+								"scope": 21,
+								"name": "svelte:element",
+								"tag": {
+									"type": "Identifier",
+									"start": 485,
+									"end": 486,
+									"reference": 23,
+									"root": 30,
+									"name": "x"
+								},
+								"attributes": [
+									{
+										"type": "Attribute",
+										"start": 488,
+										"end": 496,
+										"name": "slot",
+										"value": [
+											{
+												"type": "Text",
+												"start": 494,
+												"end": 495,
+												"raw": "a",
+												"data": "a"
+											}
+										]
+									},
+									{
+										"type": "LetDirective",
+										"start": 497,
+										"end": 502,
+										"name": "x",
+										"expression": {
+											"type": "Identifier",
+											"start": 501,
+											"end": 502,
+											"declares": 7,
+											"root": 29,
+											"name": "x"
+										},
+										"modifiers": []
+									}
+								],
+								"fragment": {
+									"type": "Fragment",
+									"scope": 22,
+									"nodes": [
+										{
+											"type": "ExpressionTag",
+											"start": 503,
+											"end": 506,
+											"expression": {
+												"type": "Identifier",
+												"start": 504,
+												"end": 505,
+												"reference": 24,
+												"root": 31,
+												"name": "x"
+											}
+										}
+									]
+								}
+							}
+						]
+					}
+				},
+				{
+					"type": "Text",
+					"start": 527,
+					"end": 528,
+					"raw": "\n",
+					"data": "\n"
+				},
+				{
+					"type": "RegularElement",
+					"start": 528,
+					"end": 558,
+					"scope": 23,
 					"name": "div",
 					"attributes": [
 						{
 							"type": "LetDirective",
-							"start": 389,
-							"end": 394,
+							"start": 533,
+							"end": 538,
 							"name": "x",
 							"expression": {
 								"type": "Identifier",
-								"start": 393,
-								"end": 394,
-								"declares": 6,
-								"root": 25,
+								"start": 537,
+								"end": 538,
+								"declares": 8,
+								"root": 32,
 								"name": "x"
 							},
 							"modifiers": []
 						},
 						{
 							"type": "Attribute",
-							"start": 395,
-							"end": 404,
+							"start": 539,
+							"end": 548,
 							"name": "title",
 							"value": {
 								"type": "ExpressionTag",
-								"start": 401,
-								"end": 404,
+								"start": 545,
+								"end": 548,
 								"expression": {
 									"type": "Identifier",
-									"start": 402,
-									"end": 403,
-									"reference": 20,
-									"root": 26,
+									"start": 546,
+									"end": 547,
+									"reference": 25,
+									"root": 33,
 									"name": "x"
 								}
 							}
@@ -789,18 +980,18 @@
 					],
 					"fragment": {
 						"type": "Fragment",
-						"scope": 18,
+						"scope": 24,
 						"nodes": [
 							{
 								"type": "ExpressionTag",
-								"start": 405,
-								"end": 408,
+								"start": 549,
+								"end": 552,
 								"expression": {
 									"type": "Identifier",
-									"start": 406,
-									"end": 407,
-									"reference": 21,
-									"root": 27,
+									"start": 550,
+									"end": 551,
+									"reference": 26,
+									"root": 34,
 									"name": "x"
 								}
 							}
@@ -898,13 +1089,43 @@
 			"topLevelAwait": false
 		},
 		{
+			"kind": "fragment",
+			"parent": 2,
+			"topLevelAwait": false
+		},
+		{
 			"kind": "block",
 			"parent": 2,
 			"topLevelAwait": false
 		},
 		{
 			"kind": "fragment",
-			"parent": 17,
+			"parent": 18,
+			"topLevelAwait": false
+		},
+		{
+			"kind": "fragment",
+			"parent": 2,
+			"topLevelAwait": false
+		},
+		{
+			"kind": "block",
+			"parent": 2,
+			"topLevelAwait": false
+		},
+		{
+			"kind": "fragment",
+			"parent": 21,
+			"topLevelAwait": false
+		},
+		{
+			"kind": "block",
+			"parent": 2,
+			"topLevelAwait": false
+		},
+		{
+			"kind": "fragment",
+			"parent": 23,
 			"topLevelAwait": false
 		}
 	],
@@ -948,7 +1169,19 @@
 		{
 			"name": "x",
 			"kind": "pattern",
-			"scope": 17,
+			"scope": 18,
+			"write": true
+		},
+		{
+			"name": "x",
+			"kind": "pattern",
+			"scope": 21,
+			"write": true
+		},
+		{
+			"name": "x",
+			"kind": "pattern",
+			"scope": 23,
 			"write": true
 		}
 	],
@@ -1114,7 +1347,7 @@
 			"declares": false
 		},
 		{
-			"scope": 17,
+			"scope": 18,
 			"binding": 6,
 			"write": false,
 			"read": true,
@@ -1124,6 +1357,46 @@
 		{
 			"scope": 18,
 			"binding": 6,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 19,
+			"binding": 6,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 21,
+			"binding": 7,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 22,
+			"binding": 7,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 23,
+			"binding": 8,
+			"write": false,
+			"read": true,
+			"mutate": false,
+			"declares": false
+		},
+		{
+			"scope": 24,
+			"binding": 8,
 			"write": false,
 			"read": true,
 			"mutate": false,
@@ -1432,21 +1705,6 @@
 			]
 		},
 		{
-			"scope": 2,
-			"scopes": [
-				14,
-				14
-			],
-			"bindings": [
-				5,
-				5
-			],
-			"references": [
-				16,
-				17
-			]
-		},
-		{
 			"scope": 14,
 			"scopes": [
 				15,
@@ -1457,7 +1715,22 @@
 				6
 			],
 			"references": [
-				17,
+				16,
+				16
+			]
+		},
+		{
+			"scope": 2,
+			"scopes": [
+				15,
+				15
+			],
+			"bindings": [
+				6,
+				6
+			],
+			"references": [
+				16,
 				17
 			]
 		},
@@ -1507,10 +1780,10 @@
 			]
 		},
 		{
-			"scope": 17,
+			"scope": 18,
 			"scopes": [
-				18,
-				18
+				19,
+				19
 			],
 			"bindings": [
 				6,
@@ -1522,10 +1795,10 @@
 			]
 		},
 		{
-			"scope": 17,
+			"scope": 18,
 			"scopes": [
-				18,
-				18
+				19,
+				19
 			],
 			"bindings": [
 				7,
@@ -1549,6 +1822,111 @@
 			"references": [
 				21,
 				22
+			]
+		},
+		{
+			"scope": 19,
+			"scopes": [
+				20,
+				20
+			],
+			"bindings": [
+				7,
+				7
+			],
+			"references": [
+				22,
+				23
+			]
+		},
+		{
+			"scope": 21,
+			"scopes": [
+				22,
+				22
+			],
+			"bindings": [
+				7,
+				8
+			],
+			"references": [
+				23,
+				23
+			]
+		},
+		{
+			"scope": 21,
+			"scopes": [
+				22,
+				22
+			],
+			"bindings": [
+				8,
+				8
+			],
+			"references": [
+				23,
+				24
+			]
+		},
+		{
+			"scope": 22,
+			"scopes": [
+				23,
+				23
+			],
+			"bindings": [
+				8,
+				8
+			],
+			"references": [
+				24,
+				25
+			]
+		},
+		{
+			"scope": 23,
+			"scopes": [
+				24,
+				24
+			],
+			"bindings": [
+				8,
+				9
+			],
+			"references": [
+				25,
+				25
+			]
+		},
+		{
+			"scope": 23,
+			"scopes": [
+				24,
+				24
+			],
+			"bindings": [
+				9,
+				9
+			],
+			"references": [
+				25,
+				26
+			]
+		},
+		{
+			"scope": 24,
+			"scopes": [
+				25,
+				25
+			],
+			"bindings": [
+				9,
+				9
+			],
+			"references": [
+				26,
+				27
 			]
 		}
 	]
