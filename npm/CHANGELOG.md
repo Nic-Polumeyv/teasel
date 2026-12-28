@@ -1,5 +1,15 @@
 # @teasel/parser
 
+## 0.1.1
+
+### Patch Changes
+
+- [#324](https://github.com/Nic-Polumeyv/teasel/pull/324) [`07861ce`](https://github.com/Nic-Polumeyv/teasel/commit/07861ce1f91f86b580540f7c1bbe49a038c78080) Thanks [@Nic-Polumeyv](https://github.com/Nic-Polumeyv)! - A `class:` or `style:` without a value whose name is not a variable's, `<div class:a-b>`, is `directive_invalid_shorthand`, as to Svelte
+
+- [#324](https://github.com/Nic-Polumeyv/teasel/pull/324) [`07861ce`](https://github.com/Nic-Polumeyv/teasel/commit/07861ce1f91f86b580540f7c1bbe49a038c78080) Thanks [@Nic-Polumeyv](https://github.com/Nic-Polumeyv)! - Elements and blocks nested more than 64 deep are `template_too_deep`, as to Svelte, under `errorRecovery` too
+
+- [#324](https://github.com/Nic-Polumeyv/teasel/pull/324) [`07861ce`](https://github.com/Nic-Polumeyv/teasel/commit/07861ce1f91f86b580540f7c1bbe49a038c78080) Thanks [@Nic-Polumeyv](https://github.com/Nic-Polumeyv)! - A comment after an expression in the markup trails it past any whitespace, as to Svelte
+
 ## 0.1.0
 
 ### Minor Changes
