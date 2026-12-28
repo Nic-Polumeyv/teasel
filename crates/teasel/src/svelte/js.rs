@@ -97,6 +97,14 @@ pub(crate) fn tag_carries(src: &str, name: &str, wanted: &[(&str, Option<&str>)]
 	}
 }
 
+/// Whether a variable can be read by this name: `eval` and `arguments` can, though neither can be declared.
+pub(crate) fn names_variable(name: &str) -> bool {
+	let mut chars = name.chars();
+	chars.next().is_some_and(is_id_start)
+		&& chars.all(is_id_continue)
+		&& (!reserved(name) && name != "await" || matches!(name, "eval" | "arguments"))
+}
+
 /// A word that cannot name a binding.
 pub(crate) fn reserved(word: &str) -> bool {
 	use crate::parser::word::{ARGUMENTS, ENUM, EVAL, KEYWORD, STRICT, flags};

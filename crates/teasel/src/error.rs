@@ -43,7 +43,7 @@ macro_rules! codes {
 			}
 
 			pub(crate) fn is_limit(self) -> bool {
-				matches!(self, Code::NestingDepth | Code::TreeSize)
+				matches!(self, Code::NestingDepth | Code::TreeSize | Code::TemplateTooDeep)
 			}
 		}
 	};
@@ -445,6 +445,8 @@ codes! {
 	DebugTagInvalidArguments,
 	/// A declaration tag that is neither a `let` nor a `const` declaration.
 	DeclarationTagInvalidType,
+	/// A `class:` or `style:` without a value whose name no variable can have.
+	DirectiveInvalidShorthand,
 	/// A directive whose value is not one expression in braces.
 	DirectiveInvalidValue,
 	/// A directive with no name after its colon; `args` holds the attribute as written.
@@ -490,6 +492,8 @@ codes! {
 	TagInvalidName,
 	/// A tag where only an expression can stand; `args` holds the tag's word and the place.
 	TagInvalidPlacement(name, location),
+	/// Elements and blocks nested deeper than Svelte takes; `args` holds how deep it does.
+	TemplateTooDeep(limit),
 	/// A component's text ended inside a tag, a comment, a block's opening or a stylesheet.
 	UnexpectedEof,
 	/// A closing tag for an element that has none.

@@ -528,8 +528,12 @@ const text = (source: string, node: Any) => source.slice(node.start, node.end);
 {
 	const { CODES } = await import('../src/codes.ts');
 	const catalog = await import(new URL('src/compiler/errors.js', import.meta.resolve('svelte/package.json')).href);
+	// on svelte's main and in no release of it yet
+	const unreleased = ['directive_invalid_shorthand', 'template_too_deep'];
 	for (const [code, says] of [...CODES, ['js_parse_error', ['message']] as const]) {
 		if (typeof says === 'string') continue;
+		assert.equal(code in catalog, !unreleased.includes(code), code);
+		if (!(code in catalog)) continue;
 		const read = new Set<string>();
 		assert.throws(() => catalog[code](null, new Proxy({}, { get: (_, name: string) => (read.add(name), name) })), { code });
 		assert.deepEqual([...read].sort(), [...says].sort(), code);
@@ -561,7 +565,7 @@ assert.equal(read('<x:foo></x:foo>').node.fragment.nodes[0].type, 'RegularElemen
 	refused(js('x = ' + 'class extends '.repeat(40_000) + 'a' + ' {}'.repeat(40_000)), { ...deep, pos: 13962 });
 	refused(js('new '.repeat(9_999) + 'x'), deep);
 	refused(raw('type A = ' + 'B<'.repeat(999) + 'C' + '>'.repeat(999), WORD.typescript), deep);
-	refused(read('<a>'.repeat(40_000) + '</a>'.repeat(40_000)), deep);
+	refused(read('<a>'.repeat(40_000) + '</a>'.repeat(40_000)), { code: 'template_too_deep', values: { limit: '64' }, pos: 192 });
 	assert.equal(js('x').node.body.length, 1);
 	// tried: 501 rules deep in each sheet, a tree the decoder without code generation holds only once V8 has optimized it
 	const sheets = `<style>${'a {'.repeat(1000)}</style><style>a {}</style>`;

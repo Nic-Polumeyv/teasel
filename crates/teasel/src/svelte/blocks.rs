@@ -183,6 +183,8 @@ pub(super) struct Open {
 	pub(super) nodes: Vec<NodeId>,
 	/// How many bodies it has opened.
 	bodies: u8,
+	/// How deep it stands, an `{:else if}` being one level under what it follows.
+	pub(super) depth: usize,
 }
 
 impl Open {
@@ -745,6 +747,7 @@ impl<'a> Walker<'a> {
 			body: NONE,
 			nodes: Vec::new(),
 			bodies: 1,
+			depth: 0,
 		};
 		self.space();
 		let body = match block {
@@ -877,7 +880,7 @@ impl<'a> Walker<'a> {
 				FRAGMENT_OF_SNIPPET
 			}
 		};
-		self.within_depth(start)?;
+		open.depth = self.depth_of_next(start)?;
 		open.body = body;
 		open.nodes = self.nodes.take();
 		self.frames.push(Frame::Block(open));
@@ -905,8 +908,8 @@ impl<'a> Walker<'a> {
 		if duplicate {
 			return Err(self.marker_error(start));
 		}
-		// the head is read, and a node too deep refused, before anything closes: a branch that
-		// cannot open leaves what follows it in the body still open
+		// the head is read before anything closes: a branch that cannot open leaves what follows it
+		// in the body still open
 		if piece.space {
 			self.require_space()?;
 		}
@@ -929,9 +932,7 @@ impl<'a> Walker<'a> {
 			let pattern = slot != NONE && read.is_none();
 			self.report(|walker| walker.branch_end_error(pattern, false))?;
 		}
-		if elseif && !listed {
-			self.within_depth(start)?;
-		}
+		let depth = if elseif { self.depth_of_next(start)? } else { 0 };
 		if listed {
 			self.pop_block(start);
 		}
@@ -939,6 +940,10 @@ impl<'a> Walker<'a> {
 			if !listed {
 				self.finish_body(BRANCHES);
 			}
+			let Some(Frame::Block(chain)) = self.frames.last_mut() else {
+				unreachable!()
+			};
+			chain.depth = depth;
 			let mut open = Open {
 				start,
 				block,
@@ -947,6 +952,7 @@ impl<'a> Walker<'a> {
 				body,
 				nodes: self.nodes.take(),
 				bodies: 1,
+				depth,
 			};
 			open.set(TEST, Slot::Node(read.unwrap()));
 			self.frames.push(Frame::Block(open));

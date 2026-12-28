@@ -2,7 +2,7 @@
 //! directives, and attribute values with the expressions in them.
 
 use super::blocks::{Mark, Which};
-use super::js::reserved;
+use super::js::{names_variable, reserved};
 use super::{Frame, Walker};
 use crate::ast::{CommentKind, DirectiveType, ElementType, List, NodeId, NodeKind};
 use crate::error::{Code, SyntaxError};
@@ -753,7 +753,7 @@ impl<'a> Walker<'a> {
 			return Ok(());
 		}
 		let nodes = self.nodes.take();
-		self.within_depth(start)?;
+		let depth = self.depth_of_next(start)?;
 		self.frames.push(Frame::Element {
 			start,
 			name: name_span,
@@ -763,6 +763,7 @@ impl<'a> Walker<'a> {
 			this,
 			nodes,
 			shadow,
+			depth,
 		});
 		Ok(())
 	}
@@ -1023,6 +1024,14 @@ impl<'a> Walker<'a> {
 		}
 		if arg.is_empty() {
 			return self.fail(start, arg_start, Code::DirectiveMissingName, &[name]);
+		}
+		if matches!(value, Held::Flag)
+			&& matches!(kind, Directive::Class | Directive::Style)
+			&& !self.recovering()
+			&& !names_variable(arg)
+		{
+			let arg_end = arg_start + arg.len() as u32;
+			return self.fail(arg_start, arg_end, Code::DirectiveInvalidShorthand, &[]);
 		}
 		let name = self.intern(arg);
 		// a directive other than `style:` holds the one expression of its value
