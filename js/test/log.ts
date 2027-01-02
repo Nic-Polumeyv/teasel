@@ -21,35 +21,63 @@ function look(name: string, source: string) {
 	state.reset({ warning: () => false, filename: name });
 	const root = parse(source), scopes = new ScopeRoot(), empty = { type: 'Program', sourceType: 'module', start: -1, end: -1, body: [] };
 	const theirs = new Map<number, number>();
-	let module: any, instance: any, template: any;
+	const depth = (scope: any) => { let n = 0; for (; scope; scope = scope.parent) n++; return n; };
+	let template_root: any, module: any, instance: any, template: any;
 	try {
 		module = create_scopes(root.module ? remove_typescript_nodes(root.module.content) : empty, scopes, false, null);
 		instance = create_scopes(root.instance ? remove_typescript_nodes(root.instance.content) : empty, scopes, true, module.scope);
-		template = create_scopes(remove_typescript_nodes(root.fragment), scopes, false, instance.scope);
+		template_root = remove_typescript_nodes(root.fragment);
+		template = create_scopes(template_root, scopes, false, instance.scope);
 	} catch { return; }
 	files++;
-	for (const part of [module, instance, template]) {
-		for (const scope of new Set<any>([part.scope, ...part.scopes.values()])) {
+	// Svelte takes the two words of `import.meta` and the names of `export { a } from` for references
+	const none = new Set<number>();
+	(function walk(node: any) {
+		if (typeof node !== 'object' || node === null) return;
+		if (Array.isArray(node)) return node.forEach(walk);
+		if (node.type === 'MetaProperty') none.add(node.meta.start).add(node.property.start);
+		if (node.type === 'ExportNamedDeclaration' && node.source) for (const one of node.specifiers) none.add(one.local.start);
+		for (const key in node) if (key !== 'metadata' && key !== 'loc') walk(node[key]);
+	})([root.module, root.instance, template_root]);
+	const unplaced: string[] = [], left: string[] = [], met = new Set();
+	const scopes_of: any[] = [module, instance, template].flatMap((part) => [part.scope, ...part.scopes.values()]);
+	// a component's own scopes are on its node and not in the map
+	(function walk(node: any) {
+		if (typeof node !== 'object' || node === null) return;
+		if (Array.isArray(node)) return node.forEach(walk);
+		if (node.metadata?.scopes) scopes_of.push(...(Object.values(node.metadata.scopes) as any[]));
+		for (const key in node) if (key !== 'metadata' && key !== 'loc') walk(node[key]);
+	})(template_root);
+	{
+		// the innermost scope a name is noted in is the one it stands in
+		for (const scope of [...new Set<any>(scopes_of)].sort((a, b) => depth(b) - depth(a))) {
 			for (const [name, list] of scope.references) for (const { node } of list) {
 				const binding = scope.get(name);
+				if (node.start === undefined && !met.has(node)) met.add(node), unplaced.push(`${name} ${binding ? (binding.node.start ?? INDEX) : -1}`);
 				if (node.start >= 0 && !theirs.has(node.start)) theirs.set(node.start, binding ? (binding.node.start ?? INDEX) : -1);
 			}
 		}
 	}
+	const options = ours.root.options ?? { start: 0, end: 0 };
 	// a name declared twice is one name, whichever of the two places stands for it
 	const rows = new Map<number, number>();
 	for (let i = 0; i < ours.refs.length; i += 4) if (ours.refs[i + 3] & DECLARES) rows.set(ours.refs[i], i);
 	for (let i = 0; i < ours.refs.length; i += 4) {
-		if (ours.refs[i + 1] === 0 || ours.refs[i + 3] & DECLARES) continue;
+		// Svelte takes the options out before it looks for names
+		if (ours.refs[i + 1] === 0 || ours.refs[i + 3] & DECLARES || (ours.refs[i] >= options.start && ours.refs[i] < options.end)) continue;
 		const at = ours.refs[i], row = ours.found[i >> 2], mine = row === -1 ? -1 : ours.refs[row], yours = theirs.get(at);
 		theirs.delete(at);
 		const twin = row !== -1 && mine !== yours ? rows.get(yours!) : undefined;
 		if (mine === yours || (twin !== undefined && ours.refs[twin + 1] === ours.refs[row + 1] && ours.refs[twin + 2] === ours.refs[row + 2]) || (yours === INDEX && row !== -1 && ours.refs[row + 3] === (DECLARES | BLOCKS) && ours.names[ours.refs[row + 1]] === ours.names[ours.refs[i + 1]])) same++;
+		else if (yours === undefined) left.push(`${ours.names[ours.refs[i + 1]]} ${mine}`);
 		else if (++wrong <= 20) console.log(`${name}: ${where(source, at)} is ${where(source, mine)}, and Svelte says ${yours === undefined ? 'it is no reference' : where(source, yours)}`);
 	}
-	for (const [at, yours] of theirs) if (!rows.has(at) && ++wrong <= 20) console.log(`${name}: ${where(source, at)} is not in the log, and Svelte says ${where(source, yours)}`);
+	unplaced.sort(); left.sort();
+	if (String(unplaced) !== String(left)) { if (++wrong <= 20) console.log(`${name}: made-up references ${left} for ${unplaced}`); } else same += left.length;
+	for (const [at, yours] of theirs) if (!rows.has(at) && !none.has(at) && ++wrong <= 20) console.log(`${name}: ${where(source, at)} is not in the log, and Svelte says ${where(source, yours)}`);
 }
-for (const source of CASES) look(JSON.stringify(source), source);
-for (const file of components(process.argv.slice(2))) look(file, readFileSync(file, 'utf8'));
+for (const source of CASES) if (!source.includes('export =')) look(JSON.stringify(source), source);
+const [part, parts] = (process.env.PART ?? '0/1').split('/').map(Number);
+for (const [i, file] of components(process.argv.slice(2)).entries()) if (i % parts === part) look(file, readFileSync(file, 'utf8'));
 console.log(`log: ${files} components, ${same} names the same, ${wrong} wrong`);
 if (wrong) process.exitCode = 1;

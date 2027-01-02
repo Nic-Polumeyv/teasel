@@ -3,7 +3,7 @@
 	"private": true,
 	"type": "module",
 	"scripts": {
-		"test": "node test/tree.ts && node test/judge.ts && node --max-semi-space-size=128 test/rules.ts && node test/log.ts && node test/verdict.ts",
+		"test": "node test/tree.ts && node test/judge.ts && node test/style.ts && node --max-semi-space-size=128 test/rules.ts && node test/log.ts && node test/script.ts && node test/verdict.ts",
 		"types": "tsc -p tsconfig.json"
 	},
 	"devDependencies": {

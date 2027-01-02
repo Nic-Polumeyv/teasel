@@ -1,9 +1,11 @@
+import { declared_twice } from './scopes.ts';
+
 export const R = {
 	src: '', end: 0, pos: 0,
 	tk: 0, ts: 0, te: 0, nl: false, last: 0,
 	name: 0, value: '',
 	head: -1,
-	ts_on: false, tools: false, recover: false,
+	ts_on: false, tools: false, recover: false, lines_on: true,
 	trying: 0,
 	fault: null as Fault | null,
 	/** Where the last parenthesized expression ended, and the first `{ a = 1 }` that only a pattern can hold. */
@@ -11,6 +13,13 @@ export const R = {
 	/** In an `{#each}`: the `as` that is the block's own, and the last one read as a cast, with its end. */
 	stop: -1, cast: -1, cast_end: -1,
 	has: 0,
+	/** The first `await` or `yield` since the last parenthesis opened: an arrow's parameters cannot hold one. */
+	waited: -1,
+	/** [name, start of its statement, whether that is a loop], and where the function's own begin. */
+	labels: [] as number[], labels_from: 0,
+	klass: null as Klass | null,
+	/** TypeScript that is more than types, which a compiler would have to turn into something. */
+	feature: null as Fault | null,
 	refs: new Int32Array(1 << 12), refn: 0,
 	scopes: new Int32Array(1 << 10), scopen: 0, scope: 0,
 	/** Whether the source has line breaks other than `\n`: a comment ends at them, though no line is counted. */
@@ -21,6 +30,8 @@ export const R = {
 	busy: false
 };
 
+/** The private names a class declares, and those used in it: [name, position]. */
+export interface Klass { names: Map<number, string>; used: number[] }
 export interface Fault { code: string; start: number; end: number; value: string }
 export interface Position { line: number; column: number; character?: number }
 export interface Comment { type: 'Line' | 'Block'; value: string; start: number; end: number; loc?: { start: Position; end: Position } }
@@ -28,7 +39,10 @@ export interface Comment { type: 'Line' | 'Block'; value: string; start: number;
 export const FAULT = { toString: () => 'a fault' };
 
 export function note(code: string, start: number, end = start, value = '') {
-	if (R.trying === 0 && R.fault === null) R.fault = { code, start, end, value };
+	if (R.trying !== 0 || R.fault !== null) return;
+	// a name declared twice is told from the log, and it comes first if it stands first
+	const twice = declared_twice();
+	R.fault = twice !== null && twice.start < start ? twice : { code, start, end, value };
 }
 export function fault(code: string, start: number, end = start, value = ''): never {
 	note(code, start, end, value);
@@ -37,23 +51,22 @@ export function fault(code: string, start: number, end = start, value = ''): nev
 export function unexpected(at = R.ts): never {
 	return at >= R.end ? fault('unexpected_eof', R.end) : fault('js_parse_error', at, at, 'Unexpected token');
 }
-export function outside(what: string): never {
-	return fault('outside', R.ts, R.te, what);
-}
 
-const SOFT = 'abstract accessor as asserts async declare from get global infer is keyof module namespace of out override readonly satisfies set type unique';
+const SOFT = 'abstract accessor arguments as asserts async declare eval from get global infer is keyof module namespace of out override readonly satisfies set type unique';
 const HARD = 'let static implements interface package private protected public yield await break case catch class const continue debugger default delete do else enum export extends false finally for function if import in instanceof new null return super switch this throw true try typeof var void while with';
 const WORDS = ['', ...SOFT.split(' '), ...HARD.split(' ')];
 const word = (text: string) => WORDS.indexOf(text);
 export const LAST_SOFT = word('unique'), LAST_WORD = WORDS.length - 1;
-export const AS = word('as'), ASYNC = word('async'), FROM = word('from'), KEYOF = word('keyof'), READONLY = word('readonly'), SATISFIES = word('satisfies'), TYPE = word('type'), UNIQUE = word('unique'), INFER = word('infer'), IS = word('is'), ASSERTS = word('asserts');
+export const ARGUMENTS = word('arguments'), EVAL = word('eval'), GET = word('get'), OF = word('of'), SET = word('set'), AS = word('as'), ASYNC = word('async'), FROM = word('from'), KEYOF = word('keyof'), ABSTRACT = word('abstract'), DECLARE = word('declare'), ENUM = word('enum'), GLOBAL = word('global'), MODULE = word('module'), NAMESPACE = word('namespace'), OVERRIDE = word('override'), OUT = word('out'), IMPLEMENTS = word('implements'), HIDDEN = word('private'), PUBLIC = word('public'), PROTECTED = word('protected'), READONLY = word('readonly'), SATISFIES = word('satisfies'), TYPE = word('type'), UNIQUE = word('unique'), INFER = word('infer'), IS = word('is'), ASSERTS = word('asserts');
+export const BREAK = word('break'), CASE = word('case'), CATCH = word('catch'), CLASS = word('class'), CONTINUE = word('continue'), DEBUGGER = word('debugger'), DEFAULT = word('default'), DO = word('do'), FINALLY = word('finally'), FOR = word('for'), STATIC = word('static'), SUPER = word('super'), SWITCH = word('switch'), THROW = word('throw'), TRY = word('try'), WHILE = word('while'), WITH = word('with'), YIELD = word('yield');
 export const LET = word('let'), INTERFACE = word('interface'), AWAIT = word('await'), CONST = word('const'), DELETE = word('delete'), ELSE = word('else'), EXPORT = word('export'), EXTENDS = word('extends'), FALSE = word('false'), FUNCTION = word('function'), IF = word('if'), IMPORT = word('import'), IN = word('in'), INSTANCEOF = word('instanceof'), NEW = word('new'), NULL = word('null'), RETURN = word('return'), THIS = word('this'), TRUE = word('true'), TYPEOF = word('typeof'), VAR = word('var'), VOID = word('void');
 
-export const EOF = 0, NAME = 100;
-let kind = NAME + 1;
+/** `ESCAPED` is a keyword written with an escape: a property's name, and nothing else. */
+export const EOF = 0, NAME = 100, ESCAPED = 101;
+let kind = ESCAPED + 1;
 export const TEXT: string[] = [...WORDS];
 const sign = (text: string) => { TEXT[kind] = text; return kind++; };
-export const NUMBER = kind++, STRING = kind++, TEMPLATE = kind++;
+export const NUMBER = kind++, STRING = kind++, TEMPLATE = kind++, PRIVATE = kind++, AT = kind++;
 export const LBRACE = sign('{'), RBRACE = sign('}'), LPAREN = sign('('), RPAREN = sign(')'), LBRACK = sign('['), RBRACK = sign(']'), SEMI = sign(';'), COMMA = sign(','), COLON = sign(':'), QUESTION = sign('?'), QDOT = sign('?.'), DOT = sign('.'), ELLIPSIS = sign('...'), ARROW = sign('=>');
 export const EQ = sign('='), ADD_EQ = sign('+='), SUB_EQ = sign('-='), MUL_EQ = sign('*='), DIV_EQ = sign('/='), MOD_EQ = sign('%='), EXP_EQ = sign('**='), SHL_EQ = sign('<<='), SHR_EQ = sign('>>='), USHR_EQ = sign('>>>='), AND_EQ = sign('&='), OR_EQ = sign('|='), XOR_EQ = sign('^='), LAND_EQ = sign('&&='), LOR_EQ = sign('||='), NULLISH_EQ = sign('??=');
 export const NULLISH = sign('??'), LOR = sign('||'), LAND = sign('&&'), OR = sign('|'), XOR = sign('^'), AND = sign('&'), EQ2 = sign('=='), NE2 = sign('!='), EQ3 = sign('==='), NE3 = sign('!=='), LT = sign('<'), GT = sign('>'), LE = sign('<='), GE = sign('>='), SHL = sign('<<'), SHR = sign('>>'), USHR = sign('>>>'), PLUS = sign('+'), MINUS = sign('-'), STAR = sign('*'), SLASH = sign('/'), MOD = sign('%'), EXP = sign('**'), BANG = sign('!'), TILDE = sign('~'), INC = sign('++'), DEC = sign('--');
@@ -62,11 +75,11 @@ export const PREC = new Uint8Array(256);
 [[NULLISH, LOR], [LAND], [OR], [XOR], [AND], [EQ2, NE2, EQ3, NE3], [LT, GT, LE, GE, IN, INSTANCEOF, AS, SATISFIES], [SHL, SHR, USHR], [PLUS, MINUS], [STAR, SLASH, MOD], [EXP]].forEach((kinds, i) => kinds.forEach((k) => (PREC[k] = i + 1)));
 
 const START = 1, PART = 2, DIGIT = 4, HEX = 8;
-const CLASS = new Uint8Array(128);
+const LETTERS = new Uint8Array(128);
 const ONE = new Uint8Array(128);
 for (let c = 0; c < 128; c++) {
 	const char = String.fromCharCode(c);
-	CLASS[c] = (/[a-z$_]/i.test(char) ? START | PART : 0) | (/\d/.test(char) ? PART | DIGIT : 0) | (/[\da-f]/i.test(char) ? HEX : 0);
+	LETTERS[c] = (/[a-z$_]/i.test(char) ? START | PART : 0) | (/\d/.test(char) ? PART | DIGIT : 0) | (/[\da-f]/i.test(char) ? HEX : 0);
 }
 // `>` is read as itself here and widened where an operator can be: two of them can close two lists of types
 for (const k of [LBRACE, RBRACE, LPAREN, RPAREN, LBRACK, RBRACK, SEMI, COMMA, COLON, TILDE, GT]) ONE[TEXT[k].charCodeAt(0)] = k;
@@ -167,7 +180,11 @@ export function position(at: number): Position {
 	R.line = line;
 	return { line: line + 1, column: at - lines[line] };
 }
-export const loc = (start: number, end: number) => { const from = position(start); return { start: from, end: position(end) }; };
+export const loc = (start: number, end: number): { start: Position; end: Position } | undefined => {
+	if (!R.lines_on) return undefined;
+	const from = position(start);
+	return { start: from, end: position(end) };
+};
 export const with_character = (at: number): Position => { const p = position(at); return { line: p.line, column: p.column, character: at }; };
 
 export function line_end(at: number): number {
@@ -186,7 +203,11 @@ export function comment_end(at: number): number {
 }
 
 export const is_space = (c: number) => c === 32 || (c <= 13 && c >= 9) || (c >= 160 && space.test(String.fromCharCode(c)));
-export const starts_word = (c: number) => (c < 128 ? (CLASS[c] & START) !== 0 : c > 127);
+export const here = (text: string) => R.src.startsWith(text, R.pos) && R.pos + text.length <= R.end;
+export function skip(text: string): boolean { if (!here(text)) return false; R.pos += text.length; return true; }
+export function need(text: string) { if (!skip(text)) fault('expected_token', R.pos, R.pos, text); }
+export function spaces() { while (R.pos < R.end && is_space(R.src.charCodeAt(R.pos))) R.pos++; }
+export const starts_word = (c: number) => (c < 128 ? (LETTERS[c] & START) !== 0 : c > 127);
 
 function comment(type: 'Line' | 'Block', start: number, end: number) {
 	let value = R.src.slice(start + 2, type === 'Line' ? end : end - 2);
@@ -218,17 +239,17 @@ export function next() {
 			const stop = comment_end(pos + 2);
 			if (stop + 2 > end) fault('js_parse_error', pos, pos, 'Unterminated comment');
 			comment('Block', pos, stop + 2);
-			if (src.slice(pos, stop).includes('\n')) R.nl = true;
+			if (R.odd_breaks ? /[\n\r\u2028\u2029]/.test(src.slice(pos, stop)) : src.slice(pos, stop).includes('\n')) R.nl = true;
 			pos = stop + 2;
 		} else if ((c === 11 || c === 12 || c > 127) && is_space(c)) { if (c === 0x2028 || c === 0x2029) R.nl = true; pos++; }
 		else break;
 	}
 	R.ts = R.pos = pos;
 	if (c > 127 || c === 92) return slow_word();
-	const klass = CLASS[c];
+	const klass = LETTERS[c];
 	if (klass & START) {
 		let p = pos + 1, h = c;
-		while (p < end && (c = src.charCodeAt(p)) < 128 && CLASS[c] & PART) { h = (Math.imul(h, 31) + c) | 0; p++; }
+		while (p < end && (c = src.charCodeAt(p)) < 128 && LETTERS[c] & PART) { h = (Math.imul(h, 31) + c) | 0; p++; }
 		if (p < end && (c > 127 || c === 92)) return slow_word();
 		const id = number(pos, p, h);
 		R.name = id;
@@ -256,7 +277,14 @@ export function next() {
 		case 94: return d === 61 ? take(XOR_EQ, 2) : take(XOR, 1);
 		case 63: return d === 63 ? (e === 61 ? take(NULLISH_EQ, 3) : take(NULLISH, 2)) : d === 46 && !(e >= 48 && e <= 57) ? take(QDOT, 2) : take(QUESTION, 1);
 	}
-	if (c === 64 || c === 35) { R.te = pos + 1; outside(src[pos]); }
+	if (c === 35) {
+		const d = pos + 1 < end ? src.charCodeAt(pos + 1) : 0;
+		if (d !== 92 && !starts_word(d)) fault('js_parse_error', pos, pos, "Unexpected character '#'");
+		R.name = spelled_word(pos + 1);
+		R.tk = PRIVATE;
+		return;
+	}
+	if (c === 64 && R.ts_on) return take(AT, 1);
 	fault('js_parse_error', pos, pos, `Unexpected character '${src[pos]}'`);
 }
 function take(kind: number, length: number) { R.tk = kind; R.te = R.pos = R.ts + length; }
@@ -270,35 +298,85 @@ export function word_end(pos: number): number {
 	}
 	return pos === start ? -1 : pos;
 }
+/** The number of a word that does not stand in the source as it is spelled. */
+function number_of(text: string): number {
+	const src = R.src;
+	R.src = text;
+	try { return number_at(0, text.length); } finally { R.src = src; }
+}
 export function number_at(start: number, end: number): number {
 	let h = 0;
 	for (let i = start; i < end; i++) h = (Math.imul(h, 31) + R.src.charCodeAt(i)) | 0;
 	return number(start, end, h);
 }
+/** A word with letters beyond ASCII or with escapes in it. */
+function spelled_word(from: number): number {
+	const src = R.src;
+	let p = from, text = '', kept = from;
+	for (;;) {
+		const code = p < R.end ? src.codePointAt(p)! : 0;
+		if (code === 92) {
+			const at = p;
+			coded.lastIndex = p + 1;
+			const found = coded.exec(src), value = found === null || found[1] !== undefined ? -1 : parseInt(found[2] ?? found[3], 16);
+			if (value < 0 || value > 0x10ffff || !(at === from ? id_start : id_part).test(String.fromCodePoint(value))) fault('js_parse_error', at, at, 'Invalid Unicode escape');
+			text += src.slice(kept, p) + String.fromCodePoint(value);
+			p = kept = p + 1 + found![0].length;
+		} else if (code !== 0 && (p === from ? id_start : id_part).test(String.fromCodePoint(code))) p += code > 0xffff ? 2 : 1;
+		else break;
+	}
+	if (p === from) fault('js_parse_error', p, p, `Unexpected character '${String.fromCodePoint(src.codePointAt(p)!)}'`);
+	R.te = R.pos = p;
+	return kept === from ? number_at(from, p) : number_of(text + src.slice(kept, p));
+}
 function slow_word() {
-	const end = word_end(R.pos);
-	if (R.src.charCodeAt(end === -1 ? R.pos : end) === 92) { R.te = R.pos + 1; outside('\\'); }
-	if (end === -1) fault('js_parse_error', R.pos, R.pos, `Unexpected character '${String.fromCodePoint(R.src.codePointAt(R.pos)!)}'`);
-	R.name = number_at(R.pos, end);
-	R.tk = R.name <= LAST_WORD ? R.name : NAME;
-	R.te = R.pos = end;
+	R.name = spelled_word(R.pos);
+	const plain = R.te - R.ts === names[R.name].length;
+	R.tk = R.name > LAST_WORD ? NAME : plain ? R.name : R.name <= LAST_SOFT ? NAME : ESCAPED;
 }
 
-const whole_number = /0[xX][\da-fA-F]+|0[oO][0-7]+|0[bB][01]+|(?:(?:0|[1-9]\d*)(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/y;
+const whole_number = /0[xX][\da-fA-F]+(?:_[\da-fA-F]+)*n?|0[oO][0-7]+(?:_[0-7]+)*n?|0[bB][01]+(?:_[01]+)*n?|(?:0|[1-9]\d*(?:_\d+)*)n|(?:(?:0|[1-9]\d*(?:_\d+)*)(?:\.(?:\d+(?:_\d+)*)?)?|\.\d+(?:_\d+)*)(?:[eE][+-]?\d+(?:_\d+)*)?/y;
 function read_number(c: number) {
 	let p = R.pos + 1;
 	const src = R.src;
 	if (c !== 46 && c !== 48) while (p < R.end && src.charCodeAt(p) >= 48 && src.charCodeAt(p) <= 57) p++;
 	const d = p < R.end ? src.charCodeAt(p) : 0;
-	if (c === 46 || d === 46 || (d < 128 ? CLASS[d] & PART : id_start.test(src[p]))) {
+	if (c === 46 || d === 46 || (d < 128 ? LETTERS[d] & PART || d === 92 : id_start.test(src[p]))) {
 		whole_number.lastIndex = R.pos;
 		const found = whole_number.exec(src);
 		p = found ? R.pos + found[0].length : p;
-		if (src[p] === '_' || src[p] === 'n') outside(src[p]);
-		if (!found || (p < R.end && /[$_\d\p{ID_Start}]/u.test(String.fromCodePoint(src.codePointAt(p)!)))) fault('js_parse_error', p, p, 'Invalid number');
+		if (!found || (p < R.end && /[$_\d\\\p{ID_Start}]/u.test(String.fromCodePoint(src.codePointAt(p)!)))) fault('js_parse_error', p, p, 'Invalid number');
 	}
 	R.tk = NUMBER;
 	R.te = R.pos = p;
+}
+
+/** The token that began as a division is a regular expression after all. */
+export function read_regex(): { pattern: string; flags: string } {
+	const src = R.src, start = R.ts;
+	let p = start + 1;
+	for (let inside = false; ; p++) {
+		const c = p < R.end ? src.charCodeAt(p) : 10;
+		if (c === 10 || c === 13 || c === 0x2028 || c === 0x2029) fault('js_parse_error', start, start, 'Unterminated regular expression');
+		if (c === 92) { const d = src.charCodeAt(p + 1); if (d !== 10 && d !== 13 && d !== 0x2028 && d !== 0x2029) p++; }
+		else if (c === 91) inside = true;
+		else if (c === 93) inside = false;
+		else if (c === 47 && !inside) break;
+	}
+	const pattern = src.slice(start + 1, p), from = ++p;
+	while (p < R.end && (src.charCodeAt(p) < 128 ? LETTERS[src.charCodeAt(p)] & PART || src.charCodeAt(p) === 92 : id_part.test(src[p]))) p++;
+	const flags = src.slice(from, p);
+	if (!/^(?!.*(.).*\1)(?!.*u.*v|.*v.*u)[dgimsuvy]*$/.test(flags)) fault('js_parse_error', start, start, 'Invalid regular expression flag');
+	R.te = R.pos = p;
+	return { pattern, flags };
+}
+/** An engine that does not know all of the language cannot say what is wrong: its refusal counts for nothing. */
+const knows_all = ['(?<a>x)|(?<a>y)', '(?i:a)'].every((one) => { try { new RegExp(one); new RegExp('[a--b]', 'v'); return true; } catch { return false; } });
+export function regex(pattern: string, flags: string): RegExp | null {
+	try { return new RegExp(pattern, flags); } catch (error: any) {
+		if (knows_all) fault('js_parse_error', R.ts, R.ts, error.message);
+		return null;
+	}
 }
 
 function read_string(quote: number) {
@@ -316,20 +394,21 @@ function read_string(quote: number) {
 }
 const SIMPLE: Record<string, string> = { n: '\n', r: '\r', t: '\t', b: '\b', v: '\v', f: '\f', '\n': '', '\u2028': '', '\u2029': '' };
 const coded = /x([\da-fA-F]{2})|u(?:([\da-fA-F]{4})|\{([\da-fA-F]+)\})/y;
-function escape(): string {
+/** In a template under a tag a bad escape is no fault: null. */
+function escape(tagged = false): string | null {
 	const at = R.pos, char = R.src[at + 1] ?? '';
 	if (at + 1 >= R.end) { R.pos = R.end; return ''; }
 	if (char === 'x' || char === 'u') {
 		coded.lastIndex = at + 1;
 		const found = coded.exec(R.src);
 		const code = found ? parseInt(found[1] ?? found[2] ?? found[3], 16) : -1;
-		if (code < 0 || code > 0x10ffff) fault('js_parse_error', at, at, 'Bad character escape sequence');
+		if (code < 0 || code > 0x10ffff) { if (tagged) { R.pos = at + 2; return null; } fault('js_parse_error', at, at, 'Bad character escape sequence'); }
 		R.pos = at + 1 + found![0].length;
 		return String.fromCodePoint(code);
 	}
 	if (char === '\r') { R.pos = at + (R.src[at + 2] === '\n' ? 3 : 2); return ''; }
 	if (char >= '0' && char <= '9') {
-		if (char !== '0' || /\d/.test(R.src[at + 2] ?? '')) fault('js_parse_error', at, at, 'Octal literal in strict mode');
+		if (char !== '0' || /\d/.test(R.src[at + 2] ?? '')) { if (tagged) { R.pos = at + 2; return null; } fault('js_parse_error', at, at, 'Octal literal in strict mode'); }
 		R.pos = at + 2;
 		return '\0';
 	}
@@ -337,18 +416,20 @@ function escape(): string {
 	R.pos = at + 1 + whole.length;
 	return SIMPLE[char] ?? whole;
 }
-export function read_chunk(): { raw: string; cooked: string } {
+/** A template reads every line break as `\n`, but not one that is spelled as an escape. */
+const breaks = (text: string) => (R.odd_breaks && text.includes('\r') ? text.replace(/\r\n?/g, '\n') : text);
+export function read_chunk(tagged: boolean): { raw: string; cooked: string | null } {
 	const src = R.src, start = R.pos;
-	let from = start, out = '', p = start;
+	let from = start, out = '', p = start, bad = false;
 	for (; ; p++) {
 		if (p >= R.end) fault('js_parse_error', start, start, 'Unterminated template');
 		const c = src.charCodeAt(p);
 		if (c === 96 || (c === 36 && src.charCodeAt(p + 1) === 123)) break;
-		if (c === 92) { out += src.slice(from, p); R.pos = p; out += escape(); from = R.pos; p = from - 1; }
+		if (c === 92) { out += breaks(src.slice(from, p)); R.pos = p; const one = escape(tagged); if (one === null) bad = true; else out += one; from = R.pos; p = from - 1; }
 	}
 	R.pos = p;
-	const raw = src.slice(start, p), cooked = from === start ? raw : out + src.slice(from, p);
-	return raw.includes('\r') ? { raw: raw.replace(/\r\n?/g, '\n'), cooked: cooked.replace(/\r\n?/g, '\n') } : { raw, cooked };
+	const raw = breaks(src.slice(start, p));
+	return { raw, cooked: bad ? null : from === start ? raw : out + breaks(src.slice(from, p)) };
 }
 
 export function widen() {
@@ -379,11 +460,13 @@ export function follows(): number {
 	return p >= R.end || c === 10 || c === 13 || c === 0x2028 || c === 0x2029 ? 0 : c === 47 ? after() : c;
 }
 
-export interface Held { pos: number; tk: number; ts: number; te: number; nl: boolean; last: number; name: number; value: string; refn: number; scopen: number; scope: number; comments: number; group: number; cover: number; has: number }
-export const hold = (): Held => ({ pos: R.pos, tk: R.tk, ts: R.ts, te: R.te, nl: R.nl, last: R.last, name: R.name, value: R.value, refn: R.refn, scopen: R.scopen, scope: R.scope, comments: R.comments.length, group: R.group, cover: R.cover, has: R.has });
+export interface Held { pos: number; tk: number; ts: number; te: number; nl: boolean; last: number; name: number; value: string; refn: number; scopen: number; scope: number; comments: number; group: number; cover: number; has: number; waited: number; labels: number; labels_from: number; klass: Klass | null; used: number; feature: Fault | null }
+export const hold = (): Held => ({ pos: R.pos, tk: R.tk, ts: R.ts, te: R.te, nl: R.nl, last: R.last, name: R.name, value: R.value, refn: R.refn, scopen: R.scopen, scope: R.scope, comments: R.comments.length, group: R.group, cover: R.cover, has: R.has, waited: R.waited, labels: R.labels.length, labels_from: R.labels_from, klass: R.klass, used: R.klass === null ? 0 : R.klass.used.length, feature: R.feature });
 export function put_back(h: Held) {
 	R.pos = h.pos; R.tk = h.tk; R.ts = h.ts; R.te = h.te; R.nl = h.nl; R.last = h.last; R.name = h.name; R.value = h.value;
 	R.refn = h.refn; R.scopen = h.scopen; R.scope = h.scope; R.comments.length = h.comments; R.group = h.group; R.cover = h.cover; R.has = h.has;
+	R.waited = h.waited; R.labels.length = h.labels; R.labels_from = h.labels_from; R.klass = h.klass; R.feature = h.feature;
+	if (h.klass !== null) h.klass.used.length = h.used;
 }
 export function attempt<T>(read: () => T): T | null {
 	const held = hold();

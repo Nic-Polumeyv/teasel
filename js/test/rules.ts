@@ -7,25 +7,47 @@ import { type Answer, read } from '../src/index.ts';
 let wrong = 0;
 const say = (rule: string, source: string, what: string) => { if (++wrong <= 30) console.log(`${rule}: ${JSON.stringify(source.length > 160 ? source.slice(0, 160) + '…' : source)}\n    ${what}`); };
 
-// ---------- types out of a tree ----------
-const TYPES = ['typeAnnotation', 'typeParameters', 'typeArguments', 'returnType', 'importKind', 'exportKind'];
-function strip(node: any): any {
-	if (typeof node !== 'object' || node === null || node instanceof RegExp) return node;
-	if (Array.isArray(node)) return node.map(strip);
-	if (/^TS(As|Satisfies|NonNull)Expression$/.test(node.type)) return strip(node.expression);
-	if (/^TS(Interface|TypeAlias)Declaration$/.test(node.type) || (node.type === 'ImportDeclaration' && (node.importKind === 'type' || (node.specifiers.length > 0 && node.specifiers.every((s: any) => s.importKind === 'type'))))) {
-		const { start, end, loc, leadingComments, trailingComments } = node;
-		return { type: 'EmptyStatement', start, end, loc, leadingComments, trailingComments };
+// ---------- types out of a tree, by Svelte's own walk ----------
+const phases = new URL('../node_modules/svelte/src/compiler/phases/', import.meta.url);
+const state = await import(new URL('../state.js', phases).href);
+const { remove_typescript_nodes } = await import(phases + '1-parse/remove_typescript_nodes.js');
+/** The tree without its types, or the feature that stops it. */
+function strip(source: string, root: any, typescript: boolean): { root: any; feature: string } {
+	const copy = structuredClone(root);
+	state.reset({ warning: () => false, filename: 'a.svelte' });
+	state.set_source(source);
+	try {
+		if (typescript) {
+			for (const part of ['fragment', 'instance', 'module']) if (copy[part]) copy[part] = remove_typescript_nodes(copy[part]);
+			if (copy.options) copy.options.attributes = copy.options.attributes.map(remove_typescript_nodes);
+		}
+	} catch (error: any) {
+		if (error.code !== 'typescript_invalid_feature') throw error;
+		return { root: copy, feature: error.message };
 	}
+	return { root: even(copy), feature: '' };
+}
+/** What the walk makes up has no place, and what it takes off is missing in one tree and undefined in the other. */
+function even(node: any): any {
+	if (typeof node !== 'object' || node === null || node instanceof RegExp) return node;
+	if (Array.isArray(node)) return node.map(even);
+	if (node.type === 'EmptyStatement') return { type: 'EmptyStatement' };
 	const out: any = {};
-	for (const key in node) if (!TYPES.includes(key)) out[key] = strip(node[key]);
-	if (node.type === 'ImportDeclaration') out.specifiers = node.specifiers.filter((s: any) => s.importKind !== 'type').map(strip);
-	if (node.type === 'ImportDeclaration' || node.type === 'ExportNamedDeclaration') out.attributes ??= [];
+	for (const key in node) if (key !== 'importKind' && key !== 'exportKind') out[key] = even(node[key]);
+	if (/^(Import|ExportNamed|ExportAll)Declaration$/.test(node.type)) out.attributes ??= [];
 	if (node.type === 'CallExpression') out.optional ??= false;
-	else if (node.type !== 'MemberExpression') delete out.optional;
+	// with TypeScript what comes after the source has another name
+	if (node.type === 'ImportExpression') { out.options = out.arguments?.[0] ?? out.options ?? null; delete out.arguments; }
 	return out;
 }
-const without_list = ({ comments, ...root }: any) => root;
+const without_comments = (node: any): any => {
+	if (typeof node !== 'object' || node === null || node instanceof RegExp) return node;
+	if (Array.isArray(node)) return node.map(without_comments);
+	const out: any = {};
+	for (const key in node) if (key !== 'leadingComments' && key !== 'trailingComments' && !(key === 'loc' && nowhere)) out[key] = without_comments(node[key]);
+	return out;
+};
+let nowhere = false;
 const spelled = (e: Answer['error']) => (e === null ? 'nothing' : `${e.code} ${e.value} at ${e.start}`);
 
 function spans(node: any, from: number, to: number): string | null {
@@ -54,8 +76,19 @@ function check(source: string) {
 	if (strict.error !== null) return;
 	const same = differ(loose.root, strict.root);
 	if (same) return say('strict and recovery', source, same);
-	const types = differ(without_list(lean.root), without_list(strip(strict.root)));
+	let bare: { root: any; feature: string };
+	// it cannot walk `namespace a.b {}`
+	try { bare = strip(source, strict.root, strict.typescript); } catch (error: any) { if (/map is not a function/.test(error.message)) return; return say('a crash', source, `in Svelte: ${error.message}`); }
+	for (const { feature } of [strict, lean]) if ((bare.feature === '') !== (feature === null)) return say('features are found', source, `${feature?.value} for ${bare.feature.split('\n')[0]}`);
+	if (bare.feature !== '') return;
+	// it goes past what is exported by default
+	if (strict.typescript && /export\s*default/.test(source)) return;
+	const types = differ(even(lean.root), without_comments(bare.root));
 	if (types) return say('types built or not', source, types);
+	nowhere = true;
+	const unplaced = differ(without_comments(read(source, { loc: false }).root), without_comments(lean.root));
+	nowhere = false;
+	if (unplaced) return say('lines or none', source, unplaced);
 	const leaner = differ(lean_loose.root, lean.root);
 	if (leaner) return say('strict and recovery, without types', source, leaner);
 	for (const key of ['refs', 'found', 'scopes', 'expressions'] as const) if (String(strict[key]) !== String(lean[key])) return say('types built or not', source, `${key} differ`);
@@ -91,7 +124,10 @@ for (const source of CASES) check(source);
 const rounds = Number(process.env.ROUNDS ?? 300);
 let tried = 0, read_ = 0;
 for (const source of CASES) for (let i = 0; i < rounds; i++) { const text = damaged(source); check(text); tried++; if (read(text).error === null) read_++; }
-for (const file of components(process.argv.slice(2))) { const source = readFileSync(file, 'utf8'); check(source); tried++; if (source.length < 20000) for (let i = 0; i < 3; i++) { check(damaged(source)); tried++; } }
+const [part, parts] = (process.env.PART ?? '0/1').split('/').map(Number);
+for (const [i, file] of components(process.argv.slice(2)).entries()) {
+	if (i % parts !== part) continue;
+	 const source = readFileSync(file, 'utf8'); check(source); tried++; if (source.length < 20000) for (let i = 0; i < 3; i++) { check(damaged(source)); tried++; } }
 console.log(`rules: ${tried} damaged or real inputs (${read_} damaged ones still valid), ${wrong} breaks, ${((performance.now() - t0) / 1000).toFixed(1)} s`);
 
 for (const name in DEEP) { try { read(DEEP[name](20), { types: true }); grows(name, DEEP[name], SLOW.has(name) ? [30, 120] : [60, 240]); } catch (e: any) { say('a crash', name, String(e.stack).slice(0, 200)); } }
