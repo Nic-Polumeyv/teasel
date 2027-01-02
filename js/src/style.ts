@@ -1,4 +1,4 @@
-import { comment_end, FAULT, fault, here, is_space, need, note, R, skip, spaces } from './reader.ts';
+import { comment_end, FAULT, fault, here, is_space, margin, need, note, R, skip, spaces } from './reader.ts';
 import type { Node } from './tree.ts';
 
 const MATCHER = /[~^$*|]?=/y, FLAGS = /[a-zA-Z]+/y, COMBINATOR = /\+|~|>|\|\|/y, PERCENTAGE = /\d+(\.\d+)?%/y;
@@ -7,6 +7,8 @@ const NTH = /(even|odd|[+-]?(\d+|\d*[nN](\s*[+-]\s*\d+)?))((?=\s*[,)])|\s+of(\s+
 const PROPERTY_END = /[\s:]/g, CODE = /\\([0-9a-fA-F]{1,6})(\r\n|\s)?/y;
 
 let comments: Node[] = [];
+/** How much was read again after a fault, which has to end. */
+let spent = 0;
 
 function match(pattern: RegExp): string | null {
 	pattern.lastIndex = R.pos;
@@ -22,6 +24,7 @@ function read(pattern: RegExp): string | null {
 export function style(start: number, attributes: Node[]): Node {
 	const from = R.pos, children: Node[] = [];
 	comments = [];
+	spent = 0;
 	try { rules(children, true); } catch (error) {
 		if (error !== FAULT || !R.recover) throw error;
 		const close = R.src.indexOf('</style', from);
@@ -48,11 +51,36 @@ export function stylesheet(): Node {
 	} finally { comments = []; }
 }
 
+/** Whether the line here is indented no deeper than the one a block opened on, and so is outside of it. */
+function left(open: number): boolean {
+	const deep = margin(R.pos);
+	return R.src.lastIndexOf('\n', R.pos - 1) >= open && R.src.slice(R.lines[R.line], R.pos).trim() === '' && deep <= margin(open);
+}
+/** One rule or declaration. When recovering, one that cannot be read is left out, and the next line indented no deeper goes on. */
+function sound(into: Node[], read: () => Node) {
+	if (!R.recover) { into.push(read()); return; }
+	const start = R.pos, kept = comments.length;
+	try { into.push(read()); } catch (error) {
+		if (error !== FAULT) throw error;
+		const stop = R.pos, deep = margin(start);
+		comments.length = kept;
+		if (spent > 4 * R.src.length) margin(Math.max(start, stop - 1));
+		for (let line = R.line + 1; line < R.lines.length && R.lines[line] < R.end; line++) {
+			const at = R.lines[line] + margin(R.lines[line]);
+			if (at - R.lines[line] > deep || is_space(R.src.charCodeAt(at)) || (at - R.lines[line] === deep && R.src[at] === '}')) continue;
+			if (stop > at) spent += stop - at;
+			R.pos = at;
+			return;
+		}
+		R.pos = R.end;
+	}
+}
+
 function rules(into: Node[], inside: boolean) {
 	for (;;) {
 		blanks(true, true);
 		if (R.pos >= R.end || (inside && here('</style'))) return;
-		into.push(here('@') ? at_rule() : rule());
+		sound(into, () => (here('@') ? at_rule() : rule()));
 	}
 }
 function at_rule(): Node {
@@ -72,9 +100,10 @@ function block(): Node {
 	while (R.pos < R.end) {
 		blanks(true, false);
 		if (here('}')) break;
-		children.push(here('@') ? at_rule() : holds_rule() ? rule() : declaration());
+		if (R.recover && R.fault !== null && left(start)) break;
+		sound(children, () => (here('@') ? at_rule() : holds_rule() ? rule() : declaration()));
 	}
-	need('}');
+	if (!skip('}')) { note('expected_token', R.pos, R.pos, '}'); if (!R.recover) throw FAULT; }
 	return { type: 'Block', start, end: R.pos, children };
 }
 function holds_rule(): boolean {
@@ -130,6 +159,7 @@ function value(keep: boolean): string {
 			p = from - 1;
 		}
 	}
+	R.pos = R.end;
 	return fault('unexpected_eof', R.end);
 }
 function comment(): Node {

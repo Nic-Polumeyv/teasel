@@ -7,6 +7,8 @@ export const R = {
 	head: -1,
 	ts_on: false, tools: false, recover: false, lines_on: true,
 	trying: 0,
+	/** A statement that could not be read is read again with this on: what is missing counts as there, and a block ends where its lines do. */
+	mend: false, missed: -1, misses: 0,
 	fault: null as Fault | null,
 	/** Where the last parenthesized expression ended, and the first `{ a = 1 }` that only a pattern can hold. */
 	group: -1, cover: -1,
@@ -47,6 +49,13 @@ export function note(code: string, start: number, end = start, value = '') {
 export function fault(code: string, start: number, end = start, value = ''): never {
 	note(code, start, end, value);
 	throw FAULT;
+}
+/** Comes back only while mending, as if nothing were wrong, and not for ever at one place. */
+export function complain(code: string, start: number, end = start, value = '') {
+	note(code, start, end, value);
+	if (!R.mend || R.trying !== 0) throw FAULT;
+	if (R.missed !== R.pos) { R.missed = R.pos; R.misses = 0; }
+	if (++R.misses > 32) throw FAULT;
 }
 export function unexpected(at = R.ts): never {
 	return at >= R.end ? fault('unexpected_eof', R.end) : fault('js_parse_error', at, at, 'Unexpected token');
@@ -200,6 +209,15 @@ export function comment_end(at: number): number {
 		R.close_at = found === -1 ? Infinity : found;
 	}
 	return R.close_at;
+}
+
+/** How far the line of a place is indented. */
+export function margin(at: number): number {
+	position(at);
+	const from = R.lines[R.line], most = from + 400;
+	let p = from, c = 0;
+	while (p < most && ((c = R.src.charCodeAt(p)) === 32 || c === 9)) p++;
+	return p - from;
 }
 
 export const is_space = (c: number) => c === 32 || (c <= 13 && c >= 9) || (c >= 160 && space.test(String.fromCharCode(c)));
@@ -385,12 +403,12 @@ function read_string(quote: number) {
 	for (; ; p++) {
 		const c = p < end ? src.charCodeAt(p) : 10;
 		if (c === quote) break;
-		if (c === 10 || c === 13) fault('js_parse_error', R.ts, R.ts, 'Unterminated string constant');
+		if (c === 10 || c === 13) { complain('js_parse_error', R.ts, R.ts, 'Unterminated string constant'); break; }
 		if (c === 92) { out += src.slice(from, p); R.pos = p; out += escape(); from = R.pos; p = from - 1; }
 	}
 	R.value = out === '' ? src.slice(from, p) : out + src.slice(from, p);
 	R.tk = STRING;
-	R.te = R.pos = p + 1;
+	R.te = R.pos = Math.min(p + 1, src.charCodeAt(p) === quote ? end : p);
 }
 const SIMPLE: Record<string, string> = { n: '\n', r: '\r', t: '\t', b: '\b', v: '\v', f: '\f', '\n': '', '\u2028': '', '\u2029': '' };
 const coded = /x([\da-fA-F]{2})|u(?:([\da-fA-F]{4})|\{([\da-fA-F]+)\})/y;

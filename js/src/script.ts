@@ -1,8 +1,8 @@
-import type { Node } from './tree.ts';
+import { CHILDREN, type Node } from './tree.ts';
 import {
-	ABSTRACT, after, AND, ARGUMENTS, ARROW, AS, ASSERTS, ASYNC, AT, attempt, AWAIT, BANG, BREAK, CASE, CATCH, CLASS, COLON, COMMA, CONST, CONTINUE, DEBUGGER, DEC, DECLARE, DEFAULT, DELETE, DIV_EQ, DO, DOT, ELLIPSIS, ELSE, ENUM, EOF,
-	EQ, ESCAPED, EVAL, EXP, EXPORT, EXTENDS, FALSE, fault, FINALLY, follows, FOR, FROM, FUNCTION, GET, GLOBAL, GT, type Held, HIDDEN, hold, IF, IMPLEMENTS, IMPORT, IN, INC, INFER, INSTANCEOF, INTERFACE, IS, KEYOF, type Klass, LAND,
-	LAST_SOFT, LAST_WORD, LBRACE, LBRACK, LET, loc, LOR, LPAREN, LT, MINUS, MODULE, NAME, names, NAMESPACE, NEW, next, NULL, NULLISH, NULLISH_EQ, NUMBER, OF, OR, OUT, OVERRIDE, PLUS, PREC, PRIVATE, PROTECTED, PUBLIC, put_back, QDOT,
+	ABSTRACT, after, AND, ARGUMENTS, ARROW, AS, ASSERTS, ASYNC, AT, attempt, AWAIT, BANG, BREAK, CASE, CATCH, CLASS, COLON, COMMA, complain, CONST, CONTINUE, DEBUGGER, DEC, DECLARE, DEFAULT, DELETE, DIV_EQ, DO, DOT, ELLIPSIS, ELSE, ENUM, EOF,
+	EQ, ESCAPED, EVAL, EXP, EXPORT, EXTENDS, FALSE, FAULT, fault, FINALLY, follows, FOR, FROM, FUNCTION, GET, GLOBAL, GT, type Held, HIDDEN, hold, IF, IMPLEMENTS, IMPORT, IN, INC, INFER, INSTANCEOF, INTERFACE, IS, is_space, KEYOF, type Klass, LAND,
+	LAST_SOFT, LAST_WORD, LBRACE, LBRACK, LET, loc, LOR, LPAREN, LT, margin, MINUS, MODULE, NAME, names, NAMESPACE, NEW, next, NULL, NULLISH, NULLISH_EQ, NUMBER, OF, OR, OUT, OVERRIDE, PLUS, position, PREC, PRIVATE, PROTECTED, PUBLIC, put_back, QDOT,
 	QUESTION, R, RBRACE, RBRACK, read_chunk, READONLY, read_regex, regex, RETURN, RPAREN, SATISFIES, SEMI, SET, SLASH, STAR, starts_word, STATIC, STRING, SUPER, SWITCH, TEMPLATE, TEXT, THIS, THROW, TILDE, TRUE, TRY, TYPE, TYPEOF, unexpected,
 	UNIQUE, VAR, VOID, WHILE, widen, WITH, YIELD
 } from './reader.ts';
@@ -22,8 +22,20 @@ const built = (type: string, start: number): Node => ({ type, start, end: R.last
 const is_name = (kind: number) => kind === NAME || (kind > 0 && kind <= LAST_SOFT);
 const is_word = (kind: number) => kind === NAME || kind === ESCAPED || (kind > 0 && kind <= LAST_WORD);
 function eat(kind: number): boolean { if (R.tk !== kind) return false; next(); return true; }
-function expect(kind: number) { if (R.tk === kind) next(); else unexpected(); }
-function semicolon() { if (!eat(SEMI) && R.tk !== RBRACE && R.tk !== EOF && !R.nl) unexpected(); }
+function expect(kind: number) { if (R.tk === kind) next(); else missing(); }
+function semicolon() { if (!eat(SEMI) && R.tk !== RBRACE && R.tk !== EOF && !R.nl) missing(); }
+function missing() { if (R.ts >= R.end) complain('unexpected_eof', R.end); else complain('js_parse_error', R.ts, R.ts, 'Unexpected token'); }
+/** Past the comma after an item. While mending, a list with its items on lines goes on at the next line that begins one. */
+function another(start: number): boolean {
+	if (eat(COMMA)) return true;
+	missing();
+	const deep = margin(start);
+	if (R.src.slice(R.lines[R.line], start).trim() !== '') return false;
+	if (!R.nl || R.ts <= start || margin(R.ts) > deep) resume(start);
+	return R.nl && R.tk !== EOF && margin(R.ts) === deep;
+}
+/** What stands for a name or an expression that is not there yet. */
+function hole(): Node { missing(); return Identifier(R.last, R.last, ''); }
 
 export const Identifier = (start: number, end: number, name: string): Node => ({ type: 'Identifier', start, end, loc: loc(start, end), name });
 const Literal = (start: number, end: number, value: unknown): Node => ({ type: 'Literal', start, end, loc: loc(start, end), value, raw: R.src.slice(start, end) });
@@ -38,7 +50,7 @@ const Func = (type: string, start: number, id: Node | null, is_async: boolean, p
 };
 
 function word(): Node {
-	if (!is_word(R.tk)) unexpected();
+	if (!is_word(R.tk)) return hole();
 	const node = Identifier(R.ts, R.te, names[R.name]);
 	next();
 	return node;
@@ -61,7 +73,7 @@ export function assign(ctx: number): Node {
 	if (op === EQ) {
 		target(left, WRITE, -1);
 	} else if (bare(left).type === 'Identifier') target(bare(left), READ | WRITE, -1);
-	else if (bare(left).type !== 'MemberExpression') fault('js_parse_error', start, start, 'Assigning to rvalue');
+	else if (bare(left).type !== 'MemberExpression') complain('js_parse_error', start, start, 'Assigning to rvalue');
 	R.has |= HAS_ASSIGNMENT;
 	next();
 	const right = assign(ctx);
@@ -81,13 +93,13 @@ function yielded(ctx: number): Node {
 let grouped = new Map<Node, number>();
 
 function target(node: Node, flags: number, scope: number): Node {
-	if (scope !== -1 ? grouped.has(node) : node.type !== 'Identifier' && node.type !== 'MemberExpression' && grouped.has(node)) fault('js_parse_error', grouped.get(node)!, undefined, 'Parenthesized pattern');
-	if (scope !== -1 && casts.has(node)) fault('js_parse_error', casts.get(node)!, undefined, 'Binding rvalue');
-	if (fixed.has(node)) fault('js_parse_error', start_of(node), undefined, 'Assigning to rvalue');
+	if (scope !== -1 ? grouped.has(node) : node.type !== 'Identifier' && node.type !== 'MemberExpression' && grouped.has(node)) complain('js_parse_error', grouped.get(node)!, undefined, 'Parenthesized pattern');
+	if (scope !== -1 && casts.has(node)) complain('js_parse_error', casts.get(node)!, undefined, 'Binding rvalue');
+	if (fixed.has(node)) complain('js_parse_error', start_of(node), undefined, 'Assigning to rvalue');
 	switch (node.type) {
 		case 'TSAsExpression': case 'TSSatisfiesExpression': case 'TSNonNullExpression': case 'TSTypeAssertion': if (scope === -1) { target(node.expression, flags, scope); return node; } break;
 		case 'Identifier':
-			if (node.name === 'eval' || node.name === 'arguments') fault('js_parse_error', node.start, undefined, `${scope === -1 ? 'Assigning to' : 'Binding'} ${node.name} in strict mode`);
+			if (node.name === 'eval' || node.name === 'arguments') complain('js_parse_error', node.start, undefined, `${scope === -1 ? 'Assigning to' : 'Binding'} ${node.name} in strict mode`);
 			becomes(node.start, flags, scope);
 			return node;
 		case 'MemberExpression': if (scope === -1) return node; break;
@@ -98,8 +110,8 @@ function target(node: Node, flags: number, scope: number): Node {
 			for (let i = 0; i < items.length; i++) {
 				const item = items[i];
 				if (item === null) continue;
-				if (item.type === 'SpreadElement' && i !== items.length - 1) fault('js_parse_error', item.end, item.end, 'Comma is not permitted after the rest element');
-				if (item.type === 'SpreadElement' && commas.has(item)) fault('js_parse_error', commas.get(item)!, undefined, 'Comma is not permitted after the rest element');
+				if (item.type === 'SpreadElement' && i !== items.length - 1) complain('js_parse_error', item.end, item.end, 'Comma is not permitted after the rest element');
+				if (item.type === 'SpreadElement' && commas.has(item)) complain('js_parse_error', commas.get(item)!, undefined, 'Comma is not permitted after the rest element');
 				items[i] = target(item, flags, scope);
 			}
 			return node;
@@ -108,8 +120,8 @@ function target(node: Node, flags: number, scope: number): Node {
 			if (scope !== -1) for (const item of node.elements ?? node.properties) if (item !== null) target(item, flags, scope);
 			return node;
 		case 'Property':
-			if (node.kind !== 'init') fault('js_parse_error', node.key.start, undefined, "Object pattern can't contain getter or setter");
-			if (node.method) fault('js_parse_error', node.value.start, undefined, scope === -1 ? 'Assigning to rvalue' : 'Binding rvalue');
+			if (node.kind !== 'init') complain('js_parse_error', node.key.start, undefined, "Object pattern can't contain getter or setter");
+			if (node.method) complain('js_parse_error', node.value.start, undefined, scope === -1 ? 'Assigning to rvalue' : 'Binding rvalue');
 			node.value = target(node.value, flags, scope); return node;
 		case 'SpreadElement': node.type = 'RestElement'; node.argument = target(node.argument, flags, scope); return node;
 		case 'RestElement': node.argument = target(node.argument, flags, scope); return node;
@@ -118,7 +130,8 @@ function target(node: Node, flags: number, scope: number): Node {
 			if (node.operator !== '=') break;
 			return { type: 'AssignmentPattern', start: node.start, end: node.end, loc: node.loc, left: target(node.left, flags, scope), right: node.right };
 	}
-	return fault('js_parse_error', node.start, node.start, scope === -1 ? 'Assigning to rvalue' : 'Binding rvalue');
+	complain('js_parse_error', node.start, node.start, scope === -1 ? 'Assigning to rvalue' : 'Binding rvalue');
+	return node;
 }
 
 /** `(a?: T)` and `(a?)`: a mark after a parameter, not a question. */
@@ -161,9 +174,9 @@ function binary(ctx: number, above: number): Node {
 		}
 		next();
 		const right = binary(ctx, op === EXP ? tight - 1 : op === NULLISH ? PREC[LAND] : tight);
-		if (right.type === 'PrivateIdentifier') fault('js_parse_error', right.start, undefined, 'Private identifier can only be left side of binary expression');
+		if (right.type === 'PrivateIdentifier') complain('js_parse_error', right.start, undefined, 'Private identifier can only be left side of binary expression');
 		left = Binary(op === LAND || op === LOR || op === NULLISH ? 'LogicalExpression' : 'BinaryExpression', start, left, TEXT[op], right);
-		if (op === NULLISH ? R.tk === LOR || R.tk === LAND : (op === LOR || op === LAND) && R.tk === NULLISH) fault('js_parse_error', R.ts, undefined, 'Logical expressions and coalesce expressions cannot be mixed');
+		if (op === NULLISH ? R.tk === LOR || R.tk === LAND : (op === LOR || op === LAND) && R.tk === NULLISH) complain('js_parse_error', R.ts, undefined, 'Logical expressions and coalesce expressions cannot be mixed');
 	}
 }
 
@@ -198,8 +211,8 @@ function unary(ctx: number): Node {
 		if (R.tk === EXP) unexpected();
 		if (op === DELETE) {
 			const of = bare(argument);
-			if (of.type === 'Identifier') fault('js_parse_error', start, undefined, 'Deleting local variable in strict mode');
-			if ((of.type === 'ChainExpression' ? of.expression : of).property?.type === 'PrivateIdentifier') fault('js_parse_error', start, undefined, 'Private fields can not be deleted');
+			if (of.type === 'Identifier') complain('js_parse_error', start, undefined, 'Deleting local variable in strict mode');
+			if ((of.type === 'ChainExpression' ? of.expression : of).property?.type === 'PrivateIdentifier') complain('js_parse_error', start, undefined, 'Private fields can not be deleted');
 		}
 		return { type: 'UnaryExpression', start, end: R.last, loc: loc(start, R.last), operator: TEXT[op], prefix: true, argument };
 	}
@@ -269,7 +282,7 @@ function generic(start: number, node: Node, params: Node): Node {
 function update(start: number, operator: string, prefix: boolean, argument: Node): Node {
 	const to = bare(argument);
 	if (to.type === 'Identifier') target(to, READ | WRITE, -1);
-	else if (to.type !== 'MemberExpression') fault('js_parse_error', prefix ? to.start : start, undefined, 'Assigning to rvalue');
+	else if (to.type !== 'MemberExpression') complain('js_parse_error', prefix ? to.start : start, undefined, 'Assigning to rvalue');
 	R.has |= HAS_ASSIGNMENT;
 	return { type: 'UpdateExpression', start, end: R.last, loc: loc(start, R.last), operator, prefix, argument };
 }
@@ -304,7 +317,7 @@ function postfix(ctx: number, node: Node, start: number, calls: boolean): Node {
 				const quasi = template(ctx, true);
 				node = { type: 'TaggedTemplateExpression', start, end: R.last, loc: loc(start, R.last), tag: node, quasi };
 				if (R.tools) node.typeArguments = types;
-			} else if (R.tk === DOT) fault('js_parse_error', R.ts, undefined, 'An instantiation expression cannot be followed by a property access.');
+			} else if (R.tk === DOT) complain('js_parse_error', R.ts, undefined, 'An instantiation expression cannot be followed by a property access.');
 			else if (!R.tools) { cast(node, start); fixed.add(node); }
 			else node = { ...built('TSInstantiationExpression', start), expression: node, typeArguments: types };
 		} else if (R.tk === TEMPLATE) {
@@ -321,8 +334,8 @@ function postfix(ctx: number, node: Node, start: number, calls: boolean): Node {
 }
 function private_name(): Node {
 	const start = R.ts, end = R.te, name = R.name;
-	if (R.klass === null) fault('js_parse_error', start, start, `Private field '#${names[name]}' must be declared in an enclosing class`);
-	R.klass!.used.push(name, start);
+	if (R.klass === null) complain('js_parse_error', start, start, `Private field '#${names[name]}' must be declared in an enclosing class`);
+	else R.klass.used.push(name, start);
 	next();
 	return { type: 'PrivateIdentifier', start, end, loc: loc(start, end), name: names[name] };
 }
@@ -339,9 +352,9 @@ function Call(start: number, callee: Node, args: Node[], optional: boolean, type
 
 /** Commas after a spread, which are fine until it turns out to be a pattern's rest. */
 let commas = new Map<Node, number>();
-function comma_after(item: Node) {
+function comma_after(item: Node): boolean {
 	if (item.type === 'SpreadElement') commas.set(item, R.ts);
-	expect(COMMA);
+	return another(item.start);
 }
 function list(ctx: number, closing: number): any[] {
 	const items: (Node | null)[] = [];
@@ -350,9 +363,9 @@ function list(ctx: number, closing: number): any[] {
 		if (R.tk === COMMA && closing === RBRACK) { next(); items.push(null); continue; }
 		const item = R.tk === ELLIPSIS ? spread(ctx) : assign(ctx & KEPT);
 		items.push(item);
-		if (R.tk !== closing) comma_after(item);
+		if (R.tk !== closing && !comma_after(item)) break;
 	}
-	next();
+	expect(closing);
 	return items;
 }
 function spread(ctx: number): Node {
@@ -383,7 +396,7 @@ function primary(ctx: number): Node {
 			}
 		} else next();
 		if (head && R.tk === ARROW && !R.nl) return arrow_from(ctx, start, name, end);
-		if (name === ARGUMENTS && ctx & FIELD) fault('js_parse_error', start, undefined, "Cannot use 'arguments' in class field initializer");
+		if (name === ARGUMENTS && ctx & FIELD) complain('js_parse_error', start, undefined, "Cannot use 'arguments' in class field initializer");
 		refer(start, name);
 		return Identifier(start, end, names[name]);
 	}
@@ -405,9 +418,9 @@ function primary(ctx: number): Node {
 		case CLASS: return class_('ClassExpression', start, ctx, true);
 		case AT: { const decorators = decorators_here(ctx); if (R.tk !== CLASS) unexpected(); return class_('ClassExpression', start, ctx, true, false, decorators); }
 		case SUPER:
-			if (!(ctx & SUPERS)) fault('js_parse_error', start, undefined, "'super' keyword outside a method");
+			if (!(ctx & SUPERS)) complain('js_parse_error', start, undefined, "'super' keyword outside a method");
 			next();
-			if (R.tk === LPAREN ? !(ctx & SUPER_CALLS) : false) fault('js_parse_error', start, undefined, 'super() call outside constructor of a subclass');
+			if (R.tk === LPAREN ? !(ctx & SUPER_CALLS) : false) complain('js_parse_error', start, undefined, 'super() call outside constructor of a subclass');
 			if (R.tk !== LPAREN && R.tk !== DOT && R.tk !== LBRACK) unexpected();
 			return { type: 'Super', start, end, loc: loc(start, end) };
 		case IMPORT: return imported_(ctx);
@@ -425,9 +438,9 @@ function primary(ctx: number): Node {
 		case FUNCTION: return func('FunctionExpression', start, false);
 		case NEW: return construct(ctx);
 	}
-	if (kind === AWAIT) fault('js_parse_error', start, undefined, "Cannot use keyword 'await' outside an async function");
-	if (kind >= LET && kind <= YIELD) fault('js_parse_error', start, undefined, `The keyword '${TEXT[kind]}' is reserved`);
-	return unexpected();
+	if (kind === AWAIT) complain('js_parse_error', start, undefined, "Cannot use keyword 'await' outside an async function");
+	if (kind >= LET && kind <= YIELD) complain('js_parse_error', start, undefined, `The keyword '${TEXT[kind]}' is reserved`);
+	return hole();
 }
 
 function construct(ctx: number): Node {
@@ -436,7 +449,7 @@ function construct(ctx: number): Node {
 	if (R.tk === DOT) {
 		next();
 		if (!is_word(R.tk) || names[R.name] !== 'target' || R.te - R.ts !== 6) unexpected();
-		if (!(ctx & TARGETS)) fault('js_parse_error', start, undefined, "'new.target' can only be used in functions and class static block");
+		if (!(ctx & TARGETS)) complain('js_parse_error', start, undefined, "'new.target' can only be used in functions and class static block");
 		const property = word();
 		return { type: 'MetaProperty', start, end: R.last, loc: loc(start, R.last), meta: Identifier(start, start + 3, 'new'), property };
 	}
@@ -458,7 +471,7 @@ function construct(ctx: number): Node {
 		if (!dot) expect(RBRACK);
 		callee = Member(from, callee, property, !dot, false);
 	}
-	if (callee.type === 'Super') fault('js_parse_error', start, undefined, "Invalid use of 'super'");
+	if (callee.type === 'Super') complain('js_parse_error', start, undefined, "Invalid use of 'super'");
 	if (R.tk === QDOT) unexpected();
 	const args = R.tk === LPAREN ? list(ctx, RPAREN) : [];
 	const node: Node = { type: 'NewExpression', start, end: R.last, loc: loc(start, R.last), callee, arguments: args };
@@ -521,9 +534,9 @@ function object(ctx: number): Node {
 			if (proto && R.cover === -1) R.cover = from;
 			proto = true;
 		}
-		if (R.tk !== RBRACE) comma_after(item);
+		if (R.tk !== RBRACE && !comma_after(item)) break;
 	}
-	next();
+	expect(RBRACE);
 	return { type: 'ObjectExpression', start, end: R.last, loc: loc(start, R.last), properties };
 }
 /** What can follow `get`, `set`, `async` or `static` when it says something of the member and is not its name. */
@@ -543,10 +556,10 @@ function property(ctx: number): Node {
 	if (R.tk === LPAREN || R.tk === LT) return Property(start, true, false, computed, node, func_rest('FunctionExpression', R.ts, null, is_async, generator, SUPERS));
 	if (is_async || generator) unexpected();
 	if (eat(COLON)) return Property(start, false, false, computed, node, assign(ctx & KEPT));
-	if (name === 0) unexpected();
-	if (name === ARGUMENTS && ctx & FIELD) fault('js_parse_error', start, undefined, "Cannot use 'arguments' in class field initializer");
-	refer(start, name);
-	let value = Identifier(start, node.end, node.name);
+	if (name === 0) missing();
+	if (name === ARGUMENTS && ctx & FIELD) complain('js_parse_error', start, undefined, "Cannot use 'arguments' in class field initializer");
+	if (name !== 0) refer(start, name);
+	let value = Identifier(start, node.end, node.name ?? '');
 	if (R.tk === EQ) {
 		if (R.cover === -1) R.cover = R.ts;
 		next();
@@ -560,8 +573,8 @@ function accessor(kind: string, extra: number): Node {
 }
 function accesses(kind: string, value: Node): Node {
 	const params: Node[] = value.params;
-	if (kind === 'get' ? params.length !== 0 : params.length !== 1) fault('js_parse_error', value.start, undefined, kind === 'get' ? 'getter should have no params' : 'setter should have exactly one param');
-	if (kind === 'set' && params[0].type === 'RestElement') fault('js_parse_error', params[0].start, undefined, 'Setter cannot use rest params');
+	if (kind === 'get' ? params.length !== 0 : params.length !== 1) complain('js_parse_error', value.start, undefined, kind === 'get' ? 'getter should have no params' : 'setter should have exactly one param');
+	if (kind === 'set' && params[0]?.type === 'RestElement') complain('js_parse_error', params[0].start, undefined, 'Setter cannot use rest params');
 	return value;
 }
 
@@ -603,11 +616,11 @@ function in_parentheses(ctx: number, start: number, called: number): Node {
 			items.push(item);
 		}
 		comma = R.tk === COMMA ? R.ts : -1;
-		if (comma !== -1 && items[items.length - 1].type === 'RestElement') fault('js_parse_error', comma, comma, 'Comma is not permitted after the rest element');
-		if (R.tk !== RPAREN) expect(COMMA);
+		if (comma !== -1 && items[items.length - 1].type === 'RestElement') complain('js_parse_error', comma, comma, 'Comma is not permitted after the rest element');
+		if (R.tk !== RPAREN && !another(items[items.length - 1].start)) break;
 	}
 	const to = R.te, from = R.ts, last = R.last;
-	next();
+	expect(RPAREN);
 	const forgo = () => { if (called !== 0) R.refs[callee + 1] = R.refs[callee + 3] = 0; };
 	if (head && R.tk === ARROW && !R.nl) { forgo(); return arrow(ctx, start, scope, items, called !== 0, null); }
 	if (head && R.tk === COLON && R.ts_on) {
@@ -617,7 +630,7 @@ function in_parentheses(ctx: number, start: number, called: number): Node {
 	close(scope);
 	if (must !== -1) unexpected(must);
 	if (called !== 0) return Call(start, Identifier(start, start + 5, 'async'), items, false, null);
-	if (items.length === 0) unexpected(from);
+	if (items.length === 0) { if (!R.mend || R.trying !== 0) unexpected(from); return Identifier(last, last, ''); }
 	if (comma !== -1) unexpected(comma);
 	R.group = to;
 	if (items.length === 1) {
@@ -690,7 +703,7 @@ function finish_arrow(start: number, scope: number, items: Node[], is_async: boo
 
 function arrow(ctx: number, start: number, scope: number, items: Node[], is_async: boolean, returns: Node | null): Node {
 	R.scopes[scope * 2 + 1] = FUNCTION_SCOPE;
-	if (R.waited !== -1) fault('js_parse_error', R.waited, undefined, 'Await or yield expression cannot be a default value');
+	if (R.waited !== -1) complain('js_parse_error', R.waited, undefined, 'Await or yield expression cannot be a default value');
 	for (let i = 0; i < items.length; i++) items[i] = target(items[i], PARAM, scope);
 	const body = arrow_body(ctx, is_async);
 	close(scope);
@@ -734,11 +747,11 @@ function simple(start: number, params: Node[], body: Node) {
 	if (body.type !== 'BlockStatement' || params.every((param) => param.type === 'Identifier')) return;
 	for (const node of body.body) {
 		if (node.directive === undefined) return;
-		if (node.directive === 'use strict') fault('js_parse_error', start, undefined, "Illegal 'use strict' directive in function with non-simple parameter list");
+		if (node.directive === 'use strict') complain('js_parse_error', start, undefined, "Illegal 'use strict' directive in function with non-simple parameter list");
 	}
 }
 function bind(position: number, name: number, kind: number) {
-	if (name === ARGUMENTS || name === EVAL) fault('js_parse_error', position, undefined, `Binding ${names[name]} in strict mode`);
+	if (name === ARGUMENTS || name === EVAL) complain('js_parse_error', position, undefined, `Binding ${names[name]} in strict mode`);
 	declare(position, name, kind);
 }
 
@@ -777,8 +790,7 @@ function func_rest(type: string, start: number, id: Node | null, is_async: boole
 		node = Func(bodiless, from, id, is_async, params, NONE, returns, generator);
 		node.body = undefined;
 	} else {
-		if (R.tk !== LBRACE) unexpected();
-		if (extra & AMBIENT) fault('js_parse_error', start, undefined, 'An implementation cannot be declared in ambient contexts.');
+		if (extra & AMBIENT) complain('js_parse_error', start, undefined, 'An implementation cannot be declared in ambient contexts.');
 		const body = body_of((is_async ? AWAITS : 0) | (generator ? YIELDS : 0) | IN_FUNCTION | TARGETS | extra);
 		simple(start, params, body);
 		node = Func(type, from, id, is_async, params, body, returns, generator);
@@ -819,7 +831,7 @@ export function parameters(ctx = 0, modifiers = false): Node[] {
 			if (decorators && R.tools) node.decorators = decorators;
 			if (!accessibility && !readonly && !override) params.push(node);
 			else {
-				if (bare_pattern(node)) fault('js_parse_error', from, undefined, 'A parameter property may not be declared using a binding pattern.');
+				if (bare_pattern(node)) complain('js_parse_error', from, undefined, 'A parameter property may not be declared using a binding pattern.');
 				if ((accessibility || readonly) && modifiers) feature(start, R.last, 'accessibility modifiers on constructor parameters');
 				if (!R.tools) params.push(node);
 				else {
@@ -832,9 +844,9 @@ export function parameters(ctx = 0, modifiers = false): Node[] {
 				}
 			}
 		}
-		if (R.tk !== RPAREN) expect(COMMA);
+		if (R.tk !== RPAREN && !another(start)) break;
 	}
-	next();
+	expect(RPAREN);
 	return params;
 }
 const begins_pattern = (c: number) => starts_word(c) || c === 91 || c === 123;
@@ -874,13 +886,14 @@ export function binding(kind: number, ctx = TOP): Node {
 		while (R.tk !== RBRACK) {
 			if (eat(COMMA)) { elements.push(null); continue; }
 			if (R.tk === ELLIPSIS) { elements.push(rest(kind, ctx)); if (R.tk !== RBRACK) unexpected(); break; }
+			const from = R.ts;
 			elements.push(with_default(binding(kind, ctx), ctx));
-			if (R.tk !== RBRACK) expect(COMMA);
+			if (R.tk !== RBRACK && !another(from)) break;
 		}
-		next();
+		expect(RBRACK);
 		return { type: 'ArrayPattern', start, end: R.last, loc: loc(start, R.last), elements };
 	}
-	if (R.tk !== LBRACE) unexpected();
+	if (R.tk !== LBRACE) return hole();
 	const properties: Node[] = [];
 	next();
 	while (R.tk !== RBRACE) {
@@ -888,13 +901,13 @@ export function binding(kind: number, ctx = TOP): Node {
 		const from = R.ts, { node, computed, name } = key(ctx);
 		if (eat(COLON)) properties.push(Property(from, false, false, computed, node, with_default(binding(kind, ctx), ctx)));
 		else {
-			if (name === 0) unexpected();
-			bind(from, name, kind);
-			properties.push(Property(from, false, true, false, node, with_default(Identifier(from, node.end, node.name), ctx)));
+			if (name === 0) missing();
+			else bind(from, name, kind);
+			properties.push(Property(from, false, true, false, node, with_default(Identifier(from, node.end, node.name ?? ''), ctx)));
 		}
-		if (R.tk !== RBRACE) expect(COMMA);
+		if (R.tk !== RBRACE && !another(from)) break;
 	}
-	next();
+	expect(RBRACE);
 	return { type: 'ObjectPattern', start, end: R.last, loc: loc(start, R.last), properties };
 }
 function rest(kind: number, ctx: number): Node {
@@ -908,7 +921,7 @@ const with_default = (left: Node, ctx: number): Node => (eat(EQ) ? Default(left.
 function annotated(node: Node, ambient = false): Node {
 	if (!R.ts_on) return node;
 	if (R.tk === QUESTION) {
-		if (node.type !== 'Identifier' && !ambient && R.scopes[R.scope * 2 + 1] === FUNCTION_SCOPE) fault('js_parse_error', node.start, undefined, 'A binding pattern parameter cannot be optional in an implementation signature.');
+		if (node.type !== 'Identifier' && !ambient && R.scopes[R.scope * 2 + 1] === FUNCTION_SCOPE) complain('js_parse_error', node.start, undefined, 'A binding pattern parameter cannot be optional in an implementation signature.');
 		next();
 		if (R.tools) node.optional = true;
 		stretch(node);
@@ -986,8 +999,8 @@ function signature(kind: string, start: number, sign: number, takes = -1): Node 
 	const typed = R.tk === LT ? type_parameters('const') : undefined;
 	const logged = R.refn, before = R.scopen, scope = open(MARKUP);
 	const from = R.ts, list = parameters();
-	if (takes !== -1 && list.length !== takes) fault('js_parse_error', from, undefined, takes === 0 ? 'getter should have no params' : 'setter should have exactly one param');
-	for (const one of list) if (one.type === 'AssignmentPattern') fault('js_parse_error', one.start, undefined, 'A parameter initializer is only allowed in a function or constructor implementation.');
+	if (takes !== -1 && list.length !== takes) complain('js_parse_error', from, undefined, takes === 0 ? 'getter should have no params' : 'setter should have exactly one param');
+	for (const one of list) if (one.type === 'AssignmentPattern') complain('js_parse_error', one.start, undefined, 'A parameter initializer is only allowed in a function or constructor implementation.');
 	let typeAnnotation: Node | undefined;
 	if (R.tk === sign || sign === ARROW) {
 		const from = R.ts;
@@ -1015,7 +1028,7 @@ function postfix_type(): Node {
 		const operator = TEXT[R.tk];
 		next();
 		const typeAnnotation = postfix_type();
-		if (operator === 'readonly' && !indexed) fault('js_parse_error', start, undefined, "'readonly' type modifier is only permitted on array and tuple literal types.");
+		if (operator === 'readonly' && !indexed) complain('js_parse_error', start, undefined, "'readonly' type modifier is only permitted on array and tuple literal types.");
 		indexed = false;
 		return R.tools ? { ...built('TSTypeOperator', start), operator, typeAnnotation } : NONE;
 	}
@@ -1092,10 +1105,10 @@ function primary_type(): Node {
 			while (R.tk !== RBRACK) {
 				const at = R.ts;
 				elementTypes.push(tuple_element());
-				if (some && element === NEEDED) fault('js_parse_error', at, undefined, 'A required element cannot follow an optional element.');
+				if (some && element === NEEDED) complain('js_parse_error', at, undefined, 'A required element cannot follow an optional element.');
 				some ||= element === OPTIONAL;
-			 if (R.tk !== RBRACK) expect(COMMA); }
-			next();
+			 if (R.tk !== RBRACK && !another(at)) break; }
+			expect(RBRACK);
 			return R.tools ? { ...built('TSTupleType', start), elementTypes } : NONE;
 		}
 		case IMPORT: return import_type();
@@ -1109,7 +1122,8 @@ function primary_type(): Node {
 			return node;
 		}
 	}
-	return unexpected();
+	const typeName = hole();
+	return R.tools ? { ...built('TSTypeReference', typeName.start), typeName } : NONE;
 }
 function import_type(): Node {
 	const start = R.ts;
@@ -1231,9 +1245,9 @@ function type_arguments(): Node {
 	const start = R.ts, params: Node[] = [];
 	opened.push(start);
 	next();
-	while (R.tk !== GT) { params.push(inside(type)); if (R.tk !== GT) expect(COMMA); }
+	while (R.tk !== GT) { const from = R.ts; params.push(inside(type)); if (R.tk !== GT && !another(from)) break; }
 	if (params.length === 0) unexpected();
-	next();
+	expect(GT);
 	opened.pop();
 	return R.tools ? { ...built('TSTypeParameterInstantiation', start), params } : NONE;
 }
@@ -1291,7 +1305,7 @@ function index_signature(start: number): Node {
 	parameter.typeAnnotation = typed;
 	return { ...built('TSIndexSignature', start), parameters: [parameter], typeAnnotation };
 }
-function separator() { if (!eat(SEMI) && !eat(COMMA) && R.tk !== RBRACE && !R.nl) unexpected(); }
+function separator() { if (!eat(SEMI) && !eat(COMMA) && R.tk !== RBRACE && !R.nl) missing(); }
 /** With what ends the member. */
 function member_signature(kind: string, start: number, takes = -1): Node {
 	const node = signature(kind, start, COLON, takes);
@@ -1302,9 +1316,7 @@ function member_signature(kind: string, start: number, takes = -1): Node {
 
 function members(): Node[] {
 	const list: Node[] = [];
-	expect(LBRACE);
-	while (R.tk !== RBRACE) { const node = type_member(); if (R.tools) list.push(node); }
-	next();
+	braced(() => { const node = type_member(); if (R.tools) list.push(node); });
 	return list;
 }
 function type_member(): Node {
@@ -1319,7 +1331,7 @@ function type_member(): Node {
 	R.refn = logged;
 	let node: Node;
 	if (R.tk === LPAREN || R.tk === LT) {
-		if (readonly) fault('js_parse_error', start, undefined, "'readonly' modifier can only appear on a property declaration or index signature.");
+		if (readonly) complain('js_parse_error', start, undefined, "'readonly' modifier can only appear on a property declaration or index signature.");
 		node = member_signature('TSMethodSignature', start, kind === 'get' ? 0 : kind === 'set' ? 1 : -1);
 		if (!R.tools) return NONE;
 		node.kind = kind || 'method';
@@ -1341,6 +1353,103 @@ function type_member(): Node {
 let exported = new Map<string, number>();
 export let exported_names: number[] = [];
 
+/** Leaves what began at `start` and goes on at the first line after it that is indented no deeper and begins something. */
+function resume(start: number) {
+	const stop = R.pos, deep = margin(start), { lines, src } = R;
+	// reading the same text over and over has to end
+	position(spent > 4 * src.length ? Math.max(start, stop - 1) : start);
+	for (let line = R.line + 1; line < lines.length && lines[line] < R.end; line++) {
+		const from = lines[line];
+		let at = from;
+		while (at < R.end && is_space(src.charCodeAt(at)) && src.charCodeAt(at) !== 10) at++;
+		if (at >= R.end || src.charCodeAt(at) === 10 || at - from > deep || (at - from === deep && GOES_ON.test(src.slice(at, at + 8)))) continue;
+		if (stop > at) spent += stop - at;
+		move(from - 1, at);
+		try { next(); return; } catch (error) { if (error !== FAULT) throw error; }
+	}
+	move(R.end, R.end);
+	next();
+}
+const GOES_ON = /^([)\]}.,?:=;&|+*%<>-]|(else|catch|finally)\b)/;
+function move(to: number, at: number) {
+	R.refn = Math.min(R.refn, find(at));
+	while (R.comments.length && R.comments[R.comments.length - 1].start >= at) R.comments.pop();
+	R.pos = R.te = to;
+}
+let spent = 0, began = 0, tagged = -1;
+function mend(from: number) {
+	R.mend = true;
+	if (tagged !== -1) R.end = markup_after(from, tagged);
+}
+/** Where the lines look like markup again. A script that is not closed ends there. */
+export function markup_after(from: number, tag: number): number {
+	const deep = margin(tag), { lines, src } = R;
+	position(from);
+	for (let line = R.line + 1; line < lines.length && lines[line] < R.end; line++) {
+		const at = lines[line] + margin(lines[line]);
+		if (at - lines[line] <= deep && at < R.end && MARKUP_LINE.test(src.slice(at, at + 9))) return at;
+	}
+	return R.end;
+}
+const MARKUP_LINE = /^(<[a-z!/]|\{[#@/])/i;
+/** One of a list of statements or members. While mending, one that cannot be read is left out. */
+function sound<T>(read: () => T): T | null {
+	if (!R.mend) return read();
+	const start = R.ts, { scope, labels, labels_from, klass, waited } = R, count = labels.length, around = began;
+	began = start;
+	try {
+		const found = read();
+		if (R.ts !== start) return found;
+		throw FAULT;
+	} catch (error) {
+		if (error !== FAULT || R.trying !== 0) throw error;
+		R.scope = scope; labels.length = count; R.labels_from = labels_from; R.klass = klass; R.waited = waited;
+		R.cover = R.group = -1;
+		resume(start);
+		return null;
+	} finally { began = around; }
+}
+/** All that stands between two braces. Where one of them is missing, the lines say what is inside. */
+function braced(each: () => void) {
+	const at = R.ts, edge = R.mend ? margin(at) : 0, outer = R.mend ? Math.min(edge, margin(began)) : 0;
+	if (R.tk !== LBRACE) return missing();
+	next();
+	for (;;) {
+		if (R.mend && R.nl && R.tk !== EOF) {
+			const here = margin(R.ts);
+			if (R.tk === RBRACE || R.tk === CASE || R.tk === DEFAULT ? here < outer : here <= outer) return missing();
+			if (R.tk === RBRACE && here > edge) { resume(R.ts); continue; }
+		}
+		if (R.tk === RBRACE) return next();
+		if (R.tk === EOF) return missing();
+		sound(each);
+	}
+}
+
+/** All of a program. The first statement with a fault is read twice: once as it stands, and once to make the best of it. */
+export function program(ctx: number, body: Node[], tag = -1) {
+	R.mend = false;
+	spent = began = 0;
+	tagged = tag;
+	try { next(); } catch (error) {
+		if (error !== FAULT || !R.recover) throw error;
+		mend(R.ts = R.pos);
+		resume(R.ts);
+	}
+	try { statements(ctx, body); } finally {
+		if (R.mend) body.forEach(straighten);
+		R.mend = false;
+	}
+}
+/** What stands for nothing ends where the last token did, which is before it starts. */
+function straighten(node: Node) {
+	if (node.end < node.start) { node.start = node.end; node.loc = loc(node.end, node.end); }
+	for (const field of CHILDREN[node.type] ?? []) {
+		const child = node[field];
+		if (Array.isArray(child)) { for (const one of child) if (one) straighten(one); }
+		else if (child && typeof child === 'object') straighten(child);
+	}
+}
 export function statements(ctx: number, body: Node[], one = false) {
 	let prologue = true;
 	R.labels.length = R.labels_from = 0;
@@ -1349,7 +1458,20 @@ export function statements(ctx: number, body: Node[], one = false) {
 	exported = new Map();
 	exported_names.length = 0;
 	while (R.tk !== EOF) {
-		const node = statement(ctx, true, prologue);
+		let node: Node | null;
+		if (one || !R.recover) node = statement(ctx, true, prologue);
+		else if (R.mend) node = sound(() => statement(ctx, true, prologue));
+		else {
+			const held = hold();
+			try { node = statement(ctx, true, prologue); } catch (error) {
+				if (error !== FAULT) throw error;
+				put_back(held);
+				mend(R.ts);
+				R.cover = R.group = typed_at = -1;
+				continue;
+			}
+		}
+		if (node === null) continue;
 		prologue = node.directive !== undefined;
 		body.push(node);
 		if (one) return;
@@ -1359,19 +1481,16 @@ export function statements(ctx: number, body: Node[], one = false) {
 /** A function's body is a block of its own too: its names are not seen from the parameters' defaults. */
 function block(ctx: number, prologue: boolean, kind = BLOCK): Node {
 	const start = R.ts, scope = open(kind), body: Node[] = [];
-	expect(LBRACE);
 	listed(ctx, prologue, body);
 	close(scope);
 	return { type: 'BlockStatement', start, end: R.last, loc: loc(start, R.last), body };
 }
 function listed(ctx: number, prologue: boolean, body: Node[]) {
-	while (R.tk !== RBRACE) {
-		if (R.tk === EOF) unexpected();
+	braced(() => {
 		const node = statement(ctx, false, prologue);
 		prologue = node.directive !== undefined;
 		body.push(node);
-	}
-	next();
+	});
 }
 
 function grouped_test(ctx: number): Node {
@@ -1418,7 +1537,7 @@ function statement(ctx: number, top: boolean, prologue: boolean): Node {
 		case TRY: return try_(ctx);
 		case THROW: {
 			next();
-			if (R.nl) fault('js_parse_error', R.last, undefined, 'Illegal newline after throw');
+			if (R.nl) complain('js_parse_error', R.last, undefined, 'Illegal newline after throw');
 			const argument = expression(ctx & KEPT);
 			semicolon();
 			return Wrapped('ThrowStatement', start, argument);
@@ -1426,7 +1545,7 @@ function statement(ctx: number, top: boolean, prologue: boolean): Node {
 		case DEBUGGER: next(); semicolon(); return { type: 'DebuggerStatement', start, end: R.last, loc: loc(start, R.last) };
 		case WITH: return fault('js_parse_error', start, undefined, "'with' in strict mode");
 		case RETURN: {
-			if (!(ctx & IN_FUNCTION)) fault('js_parse_error', start, start, "'return' outside of function");
+			if (!(ctx & IN_FUNCTION)) complain('js_parse_error', start, start, "'return' outside of function");
 			next();
 			const argument = R.tk === SEMI || R.tk === RBRACE || R.tk === EOF || R.nl ? null : expression(ctx & KEPT);
 			semicolon();
@@ -1465,7 +1584,7 @@ export function each_name(pattern: Node | null, found: (at: number, name: string
 function labeled(ctx: number, label: Node, top: boolean): Node {
 	const { start, name } = label, { labels } = R, entry = find(start), id = R.refs[entry + 1];
 	R.refs[entry + 1] = R.refs[entry + 3] = 0;
-	for (let i = R.labels_from; i < labels.length; i += 3) if (labels[i] === id) fault('js_parse_error', start, undefined, `Label '${name}' is already declared`);
+	for (let i = R.labels_from; i < labels.length; i += 3) if (labels[i] === id) complain('js_parse_error', start, undefined, `Label '${name}' is already declared`);
 	next();
 	const is_loop = R.tk === FOR || R.tk === WHILE || R.tk === DO ? 1 : 0, at = labels.length;
 	for (let i = at - 3; i >= R.labels_from && labels[i + 1] === start; i -= 3) { labels[i + 1] = R.ts; labels[i + 2] = is_loop; }
@@ -1487,7 +1606,7 @@ function jump(ctx: number, kind: number): Node {
 		label = word();
 	}
 	semicolon();
-	if (!known) fault('js_parse_error', start, undefined, `Unsyntactic ${TEXT[kind]}`);
+	if (!known) complain('js_parse_error', start, undefined, `Unsyntactic ${TEXT[kind]}`);
 	return { type: kind === BREAK ? 'BreakStatement' : 'ContinueStatement', start, end: R.last, loc: loc(start, R.last), label };
 }
 
@@ -1508,7 +1627,7 @@ function loop(ctx: number): Node {
 			if (of && at === -1 && kind === ASYNC && init.type === 'Identifier' && init.start === from) unexpected();
 			init = target(init, WRITE, -1);
 			settle();
-		} else if (init.declarations[0].init !== null) fault('js_parse_error', from, undefined, 'for-in or for-of loop variable declaration may not have an initializer');
+		} else if (init.declarations[0].init !== null) complain('js_parse_error', from, undefined, 'for-in or for-of loop variable declaration may not have an initializer');
 		next();
 		const right = of ? assign(ctx & KEPT) : expression(ctx & KEPT);
 		expect(RPAREN);
@@ -1535,21 +1654,23 @@ function switch_(ctx: number): Node {
 	next();
 	const discriminant = grouped_test(ctx), scope = open(BLOCK);
 	let standard = false;
-	expect(LBRACE);
-	while (R.tk !== RBRACE) {
+	braced(() => {
 		const from = R.ts, consequent: Node[] = [];
 		let test: Node | null = null;
 		if (eat(CASE)) test = expression(ctx & KEPT);
 		else {
 			expect(DEFAULT);
-			if (standard) fault('js_parse_error', from, undefined, 'Multiple default clauses');
+			if (standard) complain('js_parse_error', from, undefined, 'Multiple default clauses');
 			standard = true;
 		}
 		expect(COLON);
-		while (R.tk !== CASE && R.tk !== DEFAULT && R.tk !== RBRACE) { if (R.tk === EOF) unexpected(); consequent.push(statement(ctx | BREAKS, false, false)); }
+		while (R.tk !== CASE && R.tk !== DEFAULT && R.tk !== RBRACE && !(R.mend && (R.tk === EOF || (R.nl && margin(R.ts) < margin(from))))) {
+			if (R.tk === EOF) unexpected();
+			const node = sound(() => statement(ctx | BREAKS, false, false));
+			if (node !== null) consequent.push(node);
+		}
 		cases.push({ type: 'SwitchCase', start: from, end: R.last, loc: loc(from, R.last), consequent, test });
-	}
-	next();
+	});
 	close(scope);
 	return { type: 'SwitchStatement', start, end: R.last, loc: loc(start, R.last), discriminant, cases };
 }
@@ -1572,7 +1693,7 @@ function try_(ctx: number): Node {
 		handler = { type: 'CatchClause', start: from, end: R.last, loc: loc(from, R.last), param, body };
 	}
 	const finalizer = eat(FINALLY) ? block(ctx, false) : null;
-	if (handler === null && finalizer === null) fault('js_parse_error', start, undefined, 'Missing catch or finally clause');
+	if (handler === null && finalizer === null) complain('js_parse_error', start, undefined, 'Missing catch or finally clause');
 	return { type: 'TryStatement', start, end: R.last, loc: loc(start, R.last), block: tries, handler, finalizer };
 }
 
@@ -1595,26 +1716,24 @@ function class_(type: string, start: number, ctx: number, named: boolean, abstra
 	const around = R.klass, klass: Klass = (R.klass = { names: new Map(), used: [] });
 	const from = R.ts, list: Node[] = [];
 	let constructor = false;
-	expect(LBRACE);
-	while (R.tk !== RBRACE) {
-		if (eat(SEMI)) continue;
+	braced(() => {
+		if (eat(SEMI)) return;
 		const marks = R.tk === AT ? decorators_here(ctx) : null, node = class_member(ctx, superClass !== null, abstract);
-		if (node === null) continue;
+		if (node === null) return;
 		if (marks !== null && R.tools) { node.decorators = marks; node.start = marks[0].start; node.loc = loc(node.start, node.end); }
 		if (node.kind === 'constructor' && node.value.type === 'FunctionExpression') {
-			if (constructor) fault('js_parse_error', node.start, undefined, 'Duplicate constructor in the same class');
+			if (constructor) complain('js_parse_error', node.start, undefined, 'Duplicate constructor in the same class');
 			constructor = true;
 		}
 		list.push(node);
-	}
-	next();
+	});
 	const body: Node = { type: 'ClassBody', start: from, end: R.last, loc: loc(from, R.last), body: list };
 	R.klass = around;
 	for (let i = 0; i < klass.used.length; i += 2) {
 		const name = klass.used[i], at = klass.used[i + 1];
 		if (klass.names.has(name)) continue;
-		if (around === null) fault('js_parse_error', at, undefined, `Private field '#${names[name]}' must be declared in an enclosing class`);
-		around!.used.push(name, at);
+		if (around === null) complain('js_parse_error', at, undefined, `Private field '#${names[name]}' must be declared in an enclosing class`);
+		else around.used.push(name, at);
 	}
 	if (own !== -1) close(own);
 	const node: Node = { type, start, end: R.last, loc: loc(start, R.last), id, superClass, body };
@@ -1644,9 +1763,9 @@ function class_member(ctx: number, derived: boolean, abstract_class: boolean): N
 		}
 		if (!names_member(c) && c !== 42) break;
 		const access = ACCESS(R.tk), key = access ? 'accessibility' : word, sort = access ? 'access' : word;
-		if (key in marks || (word === 'static' && fixed)) fault('js_parse_error', R.ts, undefined, `Duplicate modifier: '${word}'.`);
+		if (key in marks || (word === 'static' && fixed)) complain('js_parse_error', R.ts, undefined, `Duplicate modifier: '${word}'.`);
 		for (const other of Object.keys(marks).map((one) => (one === 'accessibility' ? 'access' : one)).concat(fixed ? 'static' : [])) {
-			if (ORDER.includes(`${sort} ${other}`) || APART.includes(`${sort} ${other}`) || APART.includes(`${other} ${sort}`)) fault('js_parse_error', R.ts, undefined, `'${word}' modifier cannot be used with or after '${other}'.`);
+			if (ORDER.includes(`${sort} ${other}`) || APART.includes(`${sort} ${other}`) || APART.includes(`${other} ${sort}`)) complain('js_parse_error', R.ts, undefined, `'${word}' modifier cannot be used with or after '${other}'.`);
 		}
 		if (word === 'static') fixed = true;
 		else { marks[key] = access ? word : true; marked = true; }
@@ -1723,7 +1842,6 @@ function hides(name: number, at: number, kind: string) {
 function static_block(start: number): Node {
 	const scope = open(FUNCTION_SCOPE), from = R.labels_from, body: Node[] = [];
 	R.labels_from = R.labels.length;
-	expect(LBRACE);
 	listed(SUPERS | TARGETS | FIELD, false, body);
 	R.labels_from = from;
 	close(scope);
@@ -1744,10 +1862,10 @@ export function variables(ctx: number, kind: number, head = false): Node {
 		const named = id.end;
 		annotated(id);
 		const init = eat(EQ) ? assign((ctx & KEPT) | (head ? NO_IN : 0)) : null;
-		if (ctx & AMBIENT && init !== null && (kind !== CONST || id.end !== named)) fault('js_parse_error', init.start, undefined, 'Initializers are not allowed in ambient contexts.');
+		if (ctx & AMBIENT && init !== null && (kind !== CONST || id.end !== named)) complain('js_parse_error', init.start, undefined, 'Initializers are not allowed in ambient contexts.');
 		settle();
 		const taken = head && (R.tk === OF || R.tk === IN);
-		if (!taken && init === null && !(ctx & AMBIENT) && (kind === CONST || id.type !== 'Identifier')) unexpected();
+		if (!taken && init === null && !(ctx & AMBIENT) && (kind === CONST || id.type !== 'Identifier')) missing();
 		const node: Node = { type: 'VariableDeclarator', start: from, end: R.last, loc: loc(from, R.last), id, init };
 		if (definite && R.tools) node.definite = true;
 		declarations.push(node);
@@ -1810,13 +1928,13 @@ function imports(): Node {
 				if (R.ts_on && R.tools) node.importKind = kind;
 				specifiers.push(node);
 			} else gone = true;
-			if (R.tk !== RBRACE) expect(COMMA);
+			if (R.tk !== RBRACE && !another(at)) break;
 		}
-		next();
+		expect(RBRACE);
 	}
 	if (importKind === 'type') {
 		R.refn = logged;
-		if (specifiers.length > 1 && specifiers[0].type === 'ImportDefaultSpecifier') fault('js_parse_error', start, undefined, 'A type-only import can specify a default import or named bindings, but not both.');
+		if (specifiers.length > 1 && specifiers[0].type === 'ImportDefaultSpecifier') complain('js_parse_error', start, undefined, 'A type-only import can specify a default import or named bindings, but not both.');
 	}
 	expect(FROM);
 	return finish_import(start, importKind, specifiers, gone);
@@ -1872,7 +1990,7 @@ function import_equals(start: number, importKind: string, isExport: boolean): No
 function module_name(): Node {
 	if (R.tk !== STRING) return word();
 	const node = primary(0);
-	if (/\p{Surrogate}/u.test(node.value)) fault('js_parse_error', node.start, undefined, 'An export name cannot include a lone surrogate');
+	if (/\p{Surrogate}/u.test(node.value)) complain('js_parse_error', node.start, undefined, 'An export name cannot include a lone surrogate');
 	return node;
 }
 function import_attributes(): Node[] {
@@ -1884,16 +2002,16 @@ function import_attributes(): Node[] {
 		expect(COLON);
 		if (R.tk !== STRING) unexpected();
 		const value = primary(0);
-		if (seen.has(name)) fault('js_parse_error', start, undefined, `Duplicate attribute key '${name}'`);
+		if (seen.has(name)) complain('js_parse_error', start, undefined, `Duplicate attribute key '${name}'`);
 		seen.add(name);
 		list.push({ type: 'ImportAttribute', start, end: R.last, loc: loc(start, R.last), key, value });
-		if (R.tk !== RBRACE) expect(COMMA);
+		if (R.tk !== RBRACE && !another(start)) break;
 	}
-	next();
+	expect(RBRACE);
 	return list;
 }
 function exports_name(name: string, at: number) {
-	if (exported.has(name)) fault('js_parse_error', at, undefined, `Duplicate export '${name}'`);
+	if (exported.has(name)) complain('js_parse_error', at, undefined, `Duplicate export '${name}'`);
 	exported.set(name, at);
 }
 
@@ -1953,9 +2071,9 @@ function exports_(ctx: number, decorators: Node[] | null = null): Node {
 			if (!types) exports_name(named.name ?? named.value, named.start);
 			if (!types || R.tools) specifiers.push({ type: 'ExportSpecifier', start: from, end: R.last, loc: loc(from, R.last), local, exported: named });
 			if (R.ts_on && R.tools) specifiers[specifiers.length - 1].exportKind = typed ? 'type' : 'value';
-			if (R.tk !== RBRACE) expect(COMMA);
+			if (R.tk !== RBRACE && !another(at)) break;
 		}
-		next();
+		expect(RBRACE);
 		if (eat(FROM)) {
 			if (R.tk !== STRING) unexpected();
 			R.refn = logged;
@@ -2059,9 +2177,9 @@ function enum_(ctx: number, start: number, constant: boolean): Node {
 		const member: Node = { ...built('TSEnumMember', from), id: name };
 		if (initializer) member.initializer = initializer;
 		list.push(member);
-		if (R.tk !== RBRACE) expect(COMMA);
+		if (R.tk !== RBRACE && !another(from)) break;
 	}
-	next();
+	expect(RBRACE);
 	R.refn = logged;
 	feature(start, R.last, 'enums');
 	const node: Node = { ...built('TSEnumDeclaration', start), id, members: list };
@@ -2078,14 +2196,11 @@ function namespace(ctx: number, start: number): Node {
 	else {
 		const from = R.ts, scope = open(FUNCTION_SCOPE), list: Node[] = [], around = exported;
 		exported = new Map();
-		expect(LBRACE);
-		while (R.tk !== RBRACE) {
-			if (R.tk === EOF) unexpected();
+		braced(() => {
 			const node = statement(ctx & (KEPT | AMBIENT), true, false);
 			if (typed_at !== node.start) value = true;
 			list.push(node);
-		}
-		next();
+		});
 		close(scope);
 		exported = around;
 		body = { ...built('TSModuleBlock', from), body: list };

@@ -61,7 +61,7 @@ export const TREE = {
 	ImportAttribute: 'key* value*',
 	ImportDeclaration: 'importKind? specifiers* source* attributes?*',
 	ImportDefaultSpecifier: 'local*',
-	ImportExpression: 'source* options? arguments?*',
+	ImportExpression: 'source* options?* arguments?*',
 	ImportNamespaceSpecifier: 'local*',
 	ImportSpecifier: 'imported* local* importKind?',
 	KeyBlock: 'expression* fragment*',

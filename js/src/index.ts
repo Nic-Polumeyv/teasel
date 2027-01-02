@@ -1,6 +1,6 @@
 import type { Node } from './tree.ts';
-import { type Comment, FAULT, type Fault, names, next, note, park_names, R, read_lines, reset_names, skip } from './reader.ts';
-import { exported_names, park_script, reset_script, statements, TOP } from './script.ts';
+import { type Comment, FAULT, type Fault, names, note, park_names, R, read_lines, reset_names, skip } from './reader.ts';
+import { exported_names, park_script, program, reset_script, TOP } from './script.ts';
 import { declared_twice, FUNCTION_SCOPE, MARKUP, open, resolve } from './scopes.ts';
 import { stylesheet } from './style.ts';
 import { expressions, park_markup, reset_markup, speaks_typescript, template } from './markup.ts';
@@ -41,13 +41,22 @@ export function read_script(source: string, options: ScriptOptions = {}): Answer
 		open(FUNCTION_SCOPE);
 		return [root, () => {
 			if (skip('#!')) { while (R.pos < R.end && !/[\n\r\u2028\u2029]/.test(R.src[R.pos])) R.pos++; R.comments.push({ type: 'Line', value: R.src.slice(2, R.pos), start: 0, end: R.pos }); }
-			next();
-			statements(TOP, root.body);
+			program(TOP, root.body);
 		}];
 	});
 }
 
-function run(source: string, { types = false, loc = true, recover = false, warn }: Options, typed: (source: string) => boolean, begin: () => [Node, () => void]): Answer {
+/** Recovering is a second reading: the first is strict, says what is wrong, and is all there is if nothing is. */
+function run(source: string, options: Options, typed: (source: string) => boolean, begin: () => [Node, () => void]): Answer {
+	const { recover, warn } = options;
+	if (!recover) return once(source, options, null, typed, begin);
+	const warnings: Parameters<NonNullable<typeof warn>>[] = [];
+	const strict = once(source, { ...options, warn: (...one) => warnings.push(one) }, null, typed, begin);
+	if (strict.broken) return once(source, options, strict.error, typed, begin);
+	if (warn) for (const one of warnings) warn(...one);
+	return strict;
+}
+function once(source: string, { types = false, loc = true, warn }: Options, known: Fault | null, typed: (source: string) => boolean, begin: () => [Node, () => void]): Answer & { broken: boolean } {
 	const resume = R.busy ? [park_names(), park_script(), park_markup()] : null;
 	R.busy = true;
 	try {
@@ -56,20 +65,23 @@ function run(source: string, { types = false, loc = true, recover = false, warn 
 		R.end = source.length;
 		R.pos = R.te = R.refn = R.scopen = R.scope = R.trying = R.has = 0;
 		R.group = R.cover = R.stop = R.cast = R.waited = -1;
-		R.fault = R.feature = null;
+		R.fault = known;
+		R.feature = null;
 		R.comments = [] as Comment[];
 		R.ts_on = typed(source);
 		R.tools = types;
-		R.recover = recover;
+		R.recover = known !== null;
 		R.lines_on = loc;
 		reset_names();
 		reset_script();
 		reset_markup(warn ?? null);
 		read_lines();
 		const [root, fill] = begin();
+		let broken = false;
 		try {
 			fill();
 		} catch (error) {
+			broken = true;
 			if (error instanceof RangeError) { R.trying = 0; note('nesting_depth', Math.min(R.pos, R.end)); }
 			else if (error !== FAULT) throw error;
 		}
@@ -78,7 +90,7 @@ function run(source: string, { types = false, loc = true, recover = false, warn 
 		if (root.type === 'Program' && R.fault === null && !R.ts_on) {
 			for (const at of exported_names) if (found[at >> 2] === -1) { note('js_parse_error', R.refs[at], undefined, `Export '${names[R.refs[at + 1]]}' is not defined`); break; }
 		}
-		return { root, error: R.fault, feature: R.feature, typescript: R.ts_on, refs: R.refs.slice(0, R.refn), found, scopes: R.scopes.slice(0, R.scopen * 2), names: names.slice(), expressions };
+		return { root, broken, error: R.fault, feature: R.feature, typescript: R.ts_on, refs: R.refs.slice(0, R.refn), found, scopes: R.scopes.slice(0, R.scopen * 2), names: names.slice(), expressions };
 	} finally {
 		R.src = R.value = '';
 		R.lines = [0];

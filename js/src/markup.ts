@@ -1,9 +1,9 @@
 import type { Node } from './tree.ts';
 import { CHILDREN } from './tree.ts';
 import { decode } from './entities.ts';
-import { AS, COMMA, comment_end, EOF, EQ, FAULT, fault, here, hold, is_space, line_end, loc, LPAREN, names, need, next, note, number_at, put_back, R, RBRACE, RPAREN, skip, spaces, starts_word, TYPE, with_character, word_end } from './reader.ts';
-import { annotation_of_context, assign, bare, binding, EACH_HEAD, expression, is_cast, parameters, settle, start_of, statements, TOP, type_parameters, variables } from './script.ts';
-import { becomes, BLOCKS, CONSTS, declare, DECLARES, FUNCTION_SCOPE, FUNCTIONS, MARKUP, open, READ, refer, WRITE } from './scopes.ts';
+import { AS, COMMA, comment_end, EOF, EQ, FAULT, fault, here, hold, is_space, line_end, loc, LPAREN, names, need, next, margin, note, number_at, put_back, R, RBRACE, RPAREN, skip, spaces, starts_word, TYPE, with_character, word_end } from './reader.ts';
+import { annotation_of_context, assign, bare, binding, EACH_HEAD, expression, is_cast, markup_after, parameters, program, settle, start_of, statements, TOP, type_parameters, variables } from './script.ts';
+import { becomes, BLOCKS, CONSTS, declare, DECLARES, find, FUNCTION_SCOPE, FUNCTIONS, MARKUP, open, READ, refer, WRITE } from './scopes.ts';
 import { read_options } from './options.ts';
 import { style } from './style.ts';
 
@@ -83,24 +83,39 @@ function enter(node: Node, into: Node[], outer: number, own = open(MARKUP), slot
 function leave(end: number) { const { node, outer } = stack.pop()!; node.end = end; R.scope = outer; }
 const Fragment = (): Node => ({ type: 'Fragment', nodes: [] }) as unknown as Node;
 
+/** Where what opened at a place closes, or where its lines say it was left: then nothing closes it there. */
 function closing(open: number): number {
 	const known = brackets.get(open);
 	if (known !== undefined) return known;
-	const src = R.src, pending = [open];
+	const { src, lines } = R, deep = margin(open), pending = [open];
+	let edge = R.end;
+	for (let line = R.line + 1; line < lines.length && lines[line] < R.end; line++) {
+		const at = lines[line] + margin(lines[line]);
+		if (at - lines[line] <= deep && !is_space(src.charCodeAt(at)) && !'})]'.includes(src[at] ?? ' ')) { edge = lines[line] - 1; break; }
+	}
 	let p = open + 1;
-	for (; p < R.end && pending.length; p++) {
+	for (; p < edge && pending.length; p++) {
 		const c = src[p];
 		if (c === '{') pending.push(p);
 		else if (c === '}') brackets.set(pending.pop()!, p);
 		else if (c === '"' || c === "'" || c === '`') {
 			let q = p + 1;
-			while (q < R.end && src[q] !== c && (c === '`' || src[q] !== '\n')) q += src[q] === '\\' ? 2 : 1;
+			while (q < edge && src[q] !== c && (c === '`' || src[q] !== '\n')) q += src[q] === '\\' ? 2 : 1;
 			if (src[q] !== c) break;
 			p = q;
-		} else if (c === '/' && src[p + 1] === '/') { const q = line_end(p); if (q >= R.end) break; p = q; }
-		else if (c === '/' && src[p + 1] === '*') { const q = comment_end(p + 2); if (q >= R.end) break; p = q + 1; }
+		} else if (c === '/' && src[p + 1] === '/') { const q = line_end(p); if (q >= edge) break; p = q; }
+		else if (c === '/' && src[p + 1] === '*') { const q = comment_end(p + 2); if (q >= edge) break; p = q + 1; }
 	}
-	for (const unclosed of pending) brackets.set(unclosed, -1);
+	// from the last one back, so that what one has looked through the next does not
+	let seen = edge, end = edge;
+	for (let i = pending.length - 1; i >= 0; i--) {
+		let q = pending[i] + 1;
+		const from = q;
+		while (q < seen && src[q] !== '\n' && !(src[q] === '<' && (src[q + 1] === '/' || starts_word(src.charCodeAt(q + 1)))) && !(src[q] === '>' && src[q - 1] !== '=')) q++;
+		if (q < seen) end = q;
+		brackets.set(pending[i], end);
+		seen = Math.min(seen, from);
+	}
 	return brackets.get(open)!;
 }
 
@@ -110,19 +125,41 @@ function guarded(open: number, read: () => Node): Node {
 	try { return read(); } catch (error) {
 		if (error !== FAULT) throw error;
 		const end = closing(open);
-		if (end === -1) throw error;
 		put_back(held);
 		R.cover = R.stop = -1;
-		R.pos = end;
-		token();
-		return { type: 'Identifier', start, end, name: '' };
+		left(end);
+		return { type: 'Identifier', start: Math.min(start, end), end, name: '' };
+	}
+}
+/** `{#each a. as b}`: the word after the dot is the block's, once it is known that something is wrong. */
+function unfinished(node: Node, words: string[]): Node {
+	if (!R.recover || R.tk === RBRACE || node.type !== 'MemberExpression' || node.computed || !words.includes(node.property.name) || !is_space(R.src.charCodeAt(node.property.start - 1))) return node;
+	note('expected_token', R.ts, R.ts, '}');
+	R.pos = node.property.start;
+	token();
+	return { type: 'Identifier', start: node.start, end: R.ts - 1, name: '' };
+}
+/** At the end of a tag that is broken: the brace, or as if nothing were after it. */
+function left(end: number) {
+	R.refn = Math.min(R.refn, find(end));
+	while (R.comments.length && R.comments[R.comments.length - 1].start >= end) R.comments.pop();
+	R.pos = end;
+	if (R.src[end] === '}') return token();
+	R.ts = R.te = R.last = end;
+	R.tk = EOF;
+}
+/** The rest of a block's head. What cannot be read of it is not there, and the block is. */
+function head(start: number, read: () => void) {
+	try { read(); } catch (error) {
+		if (error !== FAULT || !R.recover) throw error;
+		left(closing(start));
 	}
 }
 function closed(open: number) {
 	if (R.tk !== RBRACE) {
 		soft('expected_token', R.ts, R.ts, '}');
 		const end = closing(open);
-		R.pos = end === -1 ? R.ts : end + 1;
+		R.pos = R.src[end] === '}' ? end + 1 : Math.max(end, R.last);
 	} else R.pos = R.te;
 }
 /** Where the last of them began, before any parenthesis. */
@@ -162,7 +199,7 @@ function tag() {
 			return node;
 		}));
 		closed(start);
-		if (declaration.type === 'Identifier') { const { end } = declaration; append({ type: 'DeclarationTag', start, end: R.pos, declaration: { type: 'VariableDeclaration', start: from, end, kind: word, declarations: [{ type: 'VariableDeclarator', start: end, end, id: { type: 'Identifier', start: end, end, name: '' }, init: null }] } }); return; }
+		if (declaration.type === 'Identifier') { const { end } = declaration; append({ type: 'DeclarationTag', start, end: R.pos, declaration: { type: 'VariableDeclaration', start: Math.min(from, end), end, kind: word, declarations: [{ type: 'VariableDeclarator', start: end, end, id: { type: 'Identifier', start: end, end, name: '' }, init: null }] } }); return; }
 		append({ type: 'DeclarationTag', start, end: R.pos, declaration });
 		return;
 	}
@@ -199,6 +236,8 @@ function special(start: number) {
 		require_space();
 		const id = context(CONSTS, '=');
 		if (R.tk !== EQ) fault('expected_token', R.ts, R.ts, '=');
+		R.pos = R.te;
+		spaces();
 		const init = guarded(start, whole_expression), end = R.last;
 		if (init.type === 'SequenceExpression' && init.start === first) soft('const_tag_invalid_expression', init.start, init.end);
 		closed(start);
@@ -247,7 +286,7 @@ function block(start: number) {
 	} else if (skip('each')) each(start);
 	else if (skip('await')) {
 		require_space();
-		const node: Node = { type: 'AwaitBlock', start, end: -1, expression: guarded(start, whole_expression), value: null, error: null, pending: null, then: null, catch: null };
+		const node: Node = { type: 'AwaitBlock', start, end: -1, expression: unfinished(guarded(start, whole_expression), ['then', 'catch']), value: null, error: null, pending: null, then: null, catch: null };
 		const which = R.src.startsWith('then', R.ts) ? 'then' : R.src.startsWith('catch', R.ts) ? 'catch' : 'pending';
 		if (which !== 'pending') {
 			const from = (R.pos = R.ts + which.length);
@@ -275,7 +314,7 @@ function branch_head(start: number, node: Node, which: 'then' | 'catch', outer: 
 	open(MARKUP);
 	if (!skip('}')) {
 		require_space();
-		node[which === 'then' ? 'value' : 'error'] = context(BLOCKS, '}');
+		head(start, () => { node[which === 'then' ? 'value' : 'error'] = context(BLOCKS, '}'); });
 		closed(start);
 	}
 	node[which] = Fragment();
@@ -285,7 +324,7 @@ function snippet(start: number) {
 	const found = name_here(), outer = R.scope;
 	if (found === null) soft('expected_identifier', R.pos);
 	else declare(found.start, found.name, FUNCTIONS);
-	const id = found === null ? { type: 'Identifier', start: R.pos, end: R.pos, name: '' } : named(found);
+	const id = found === null ? { type: 'Identifier', start: R.pos, end: R.pos, name: '', loc: name_loc(R.pos, R.pos) } : named(found);
 	open(FUNCTION_SCOPE);
 	spaces();
 	let typeParams: string | undefined;
@@ -298,11 +337,12 @@ function snippet(start: number) {
 		R.pos = R.last;
 		spaces();
 	}
-	if (!here('(')) fault('expected_token', R.pos, R.pos, '(');
-	const comments = R.comments.length;
+	const comments = R.comments.length, called = here('(');
+	if (!called) soft('expected_token', R.pos, R.pos, '(');
 	token();
-	const params = parameters();
-	no_comment('}');
+	let params: Node[] = [];
+	if (called) head(start, () => { params = parameters(); no_comment('}'); });
+	else no_comment('}');
 	for (const param of params) attach(param, comments);
 	closed(start);
 	const node: Node = { type: 'SnippetBlock', start, end: -1, expression: id, typeParams, parameters: params, body: Fragment() };
@@ -313,14 +353,14 @@ function each(start: number) {
 	require_space();
 	const node: Node = { type: 'EachBlock', start, end: -1, expression: null, body: Fragment(), context: null, index: undefined, key: undefined };
 	const outer = R.scope;
-	node.expression = guarded(start, () => whole(each_expression));
+	node.expression = unfinished(guarded(start, () => whole(each_expression)), ['as']);
 	const scope = open(MARKUP);
-	if (R.src.startsWith('as', R.ts) && R.tk !== EOF) {
+	if (R.src.startsWith('as', R.ts) && R.tk !== EOF) head(start, () => {
 		R.pos = R.ts + 2;
 		require_space();
 		node.context = context(BLOCKS, '}');
-	}
-	if (R.tk === COMMA) {
+	});
+	if (R.tk === COMMA) head(start, () => {
 		R.pos = R.te;
 		spaces();
 		const index = name_here();
@@ -329,13 +369,23 @@ function each(start: number) {
 		node.index = names[index!.name];
 		token();
 		no_comment('}');
-	}
+	});
 	if (R.tk === LPAREN) {
 		R.pos = R.te;
-		node.key = whole_expression();
-		if (R.tk !== RPAREN) fault('expected_token', R.ts, R.ts, ')');
-		next();
-		no_comment('}');
+		const open = R.pos, held = hold();
+		try {
+			node.key = whole_expression();
+			if (R.tk !== RPAREN) fault('expected_token', R.ts, R.ts, ')');
+			next();
+			no_comment('}');
+		} catch (error) {
+			const end = closing(start), last = R.src.lastIndexOf(')', end);
+			if (error !== FAULT || !R.recover || last < open) throw error;
+			put_back(held);
+			node.key = { type: 'Identifier', start: open, end: last, name: '' };
+			R.pos = last + 1;
+			token();
+		}
 	}
 	closed(start);
 	append(node);
@@ -497,6 +547,8 @@ function element(root: Node) {
 		leave(start);
 		auto_closed = { tag: parent.name, reason: name, depth: stack.length };
 	}
+	// one that stands as far out as what is still open was not meant to be in it
+	if (R.recover && stack.length > 1 && (name === 'script' || name === 'style') && R.src.charCodeAt(start - 1) === 10 && margin(stack[1].node.start) === 0) while (stack.length > 1) leave(start);
 	if (stack.length === 1 && (name === 'script' || name === 'style')) return name === 'script' ? script(root, start) : sheet(root, start);
 
 	const level = stack[stack.length - 1], outer = R.scope, logged = R.refn, calls = COMPONENTS.has(type);
@@ -526,9 +578,8 @@ function element(root: Node) {
 	const alone = skip('/') || is_void(name), ended = skip('>');
 	if (!ended) {
 		soft('expected_token', R.pos, R.pos, '>');
-		const last = node.attributes[node.attributes.length - 1], p = R.pos;
-		if (last?.type === 'Attribute' && last.name === '<') { R.pos = last.start; node.attributes.pop(); }
-		else if (R.src[p - 2] === '{' && R.src[p - 1] === '/') R.pos -= 2;
+		const p = R.pos;
+		if (R.src[p - 2] === '{' && R.src[p - 1] === '/') R.pos -= 2;
 		else if (R.src[p - 1] === '{' && '#@:'.includes(R.src[p] ?? ' ')) R.pos--;
 		else spaces();
 		if (R.pos <= start) R.pos = start + 1;
@@ -637,6 +688,7 @@ function attribute(scope: number): Node | null {
 		need('}');
 		return Attribute(start, R.pos, id.name, id.loc, Tag(id.start, id.end, id));
 	}
+	if (R.recover && here('<')) return null;
 	const name = tag_name(true);
 	if (name === '') return null;
 	const to = R.pos;
@@ -700,12 +752,19 @@ function each_name(node: Node, take: (at: number) => void) {
 function attribute_value(): Node | Node[] {
 	const quote = skip("'") ? 39 : skip('"') ? 34 : 0, before = R.fault;
 	if (quote !== 0 && R.src.charCodeAt(R.pos) === quote) { R.pos++; return [{ type: 'Text', start: R.pos - 1, end: R.pos - 1, raw: '', data: '' }]; }
+	const end = R.end;
+	if (quote !== 0 && R.recover) {
+		const close = R.src.indexOf(String.fromCharCode(quote), R.pos), line = line_end(R.pos);
+		// a quote that closes nowhere, or on a line where another opens, ends with its tag
+		if (close === -1 || close >= R.end || (close > line && R.src[close - 1] === '=')) { const to = R.src.slice(R.pos, line).search(/\s*\/?>/); if (to !== -1) R.end = R.pos + to; }
+	}
 	try {
 		const { parts, closed } = sequence((c) => (quote !== 0 ? c === quote : is_space(c) || c === 34 || c === 39 || c === 61 || c === 60 || c === 62 || c === 96 || (c === 47 && R.src.charCodeAt(R.pos + 1) === 62)), 'in attribute value');
 		if (parts.length === 0 && quote === 0) { soft('expected_attribute_value', R.pos); return parts; }
 		if (quote !== 0 && closed) R.pos++;
 		return quote !== 0 || parts.length > 1 || parts[0].type === 'Text' ? parts : parts[0];
 	} finally {
+		R.end = end;
 		// in `a={{b: 1} />` it is the brace that is missing, not an operand after `/`
 		const found = R.fault;
 		if (before === null && found?.code === 'js_parse_error' && R.src.slice(found.start - 1, found.start + 1) === '/>') R.fault = { code: 'expected_token', start: found.start, end: found.start, value: quote === 0 ? '}' : String.fromCharCode(quote) };
@@ -750,6 +809,21 @@ function static_attribute(): Node | null {
 }
 
 function static_attributes(): Node[] {
+	const from = R.pos;
+	try { return all_static(); } catch (error) {
+		if (error !== FAULT || !R.recover) throw error;
+		// what stands on the line is what there is of the tag
+		const ended = R.src.slice(R.src.lastIndexOf('<', from - 1), from).includes('\n');
+		const line = ended ? '' : /^[^>\n]*/.exec(R.src.slice(from, R.end))![0], found = line.matchAll(/([\w-]+)(?:=(["']?)([\w-]*)\2)?/g);
+		R.pos = Math.min(R.end, from + line.length + (R.src[from + line.length] === '>' ? 1 : 0));
+		if (/\bts\b/.test(line)) R.ts_on = true;
+		return [...found].map(({ 0: { length }, 1: name, 2: quote, 3: text, index }) => {
+			const start = from + index, to = start + name.length, at = to + 1 + quote?.length;
+			return Attribute(start, start + length, name, name_loc(start, to), text === undefined ? true : [Text(at, at + text.length)]);
+		});
+	}
+}
+function all_static(): Node[] {
 	const attributes: Node[] = [], seen = new Set<string>();
 	for (let found; (found = static_attribute()) !== null; spaces()) {
 		if (seen.has(found.name)) fault('attribute_duplicate', found.start, found.end);
@@ -781,7 +855,7 @@ function script(root: Node, start: number) {
 	let to = from;
 	for (; ; to += 8) {
 		to = R.src.indexOf('</script', to);
-		if (to === -1 || to >= R.end) fault('element_unclosed', R.end, R.end, 'script');
+		if (to === -1 || to >= R.end) { soft('element_unclosed', R.end, R.end, 'script'); to = markup_after(from, start); break; }
 		let p = to + 8;
 		while (is_space(R.src.charCodeAt(p))) p++;
 		if (R.src[p] === '>') break;
@@ -795,24 +869,25 @@ function script(root: Node, start: number) {
 	}
 
 	const end = R.end, scope = R.scope, body: Node[] = [], comments = R.comments.length;
-	const program: Node = { type: 'Program', start: from, end: to, loc: null, body, sourceType: 'module' };
+	const content: Node = { type: 'Program', start: from, end: to, loc: null, body, sourceType: 'module' };
 	R.scope = where === 'module' ? 0 : 1;
 	R.end = to;
-	try { token(); statements(TOP, body); } catch (error) {
+	try { R.te = R.pos; program(TOP, body, start); } catch (error) {
 		if (error !== FAULT || !R.recover) throw error;
 		R.cover = R.stop = -1;
 	}
 	R.scope = scope;
+	content.end = to = R.end;
 	R.end = end;
-	attach(program, comments);
-	R.pos = R.src.indexOf('>', to) + 1;
-	program.loc = loc(start, R.pos);
+	attach(content, comments);
+	R.pos = to + /^(<\/s(c(r(i(pt?)?)?)?)?\s*(>|(?=\n)|$))?/.exec(R.src.slice(to, end))![0].length;
+	content.loc = loc(start, R.pos);
 
 	const leading = comments_before(root, start).reverse();
-	if (R.tools && leading.length) program.leadingComments = leading.map(({ data, start, end }) => ({ type: 'Line', value: data, start, end }));
+	if (R.tools && leading.length) content.leadingComments = leading.map(({ data, start, end }) => ({ type: 'Line', value: data, start, end }));
 	const key = where === 'module' ? 'module' : 'instance';
 	if (root[key]) fault('script_duplicate', start);
-	root[key] = { type: 'Script', start, end: R.pos, context: where, content: program, attributes };
+	root[key] = { type: 'Script', start, end: R.pos, context: where, content, attributes };
 }
 
 /** Whether the first script that names a language names TypeScript. Types change how markup above it reads. */
