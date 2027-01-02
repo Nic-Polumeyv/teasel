@@ -1,28 +1,42 @@
-import { comment_end, FAULT, fault, here, is_space, margin, need, note, R, skip, spaces } from './reader.ts';
-import type { Node } from './tree.ts';
+/** @import { Node } from './types.js' */
+import { comment_end, FAULT, fault, here, is_space, margin, need, note, R, skip, spaces } from './reader.js';
 
 const MATCHER = /[~^$*|]?=/y, FLAGS = /[a-zA-Z]+/y, COMBINATOR = /\+|~|>|\|\|/y, PERCENTAGE = /\d+(\.\d+)?%/y;
 // `2nof` is one token, so a space stands before `of`, but none has to follow it where a selector begins by itself
 const NTH = /(even|odd|[+-]?(\d+|\d*[nN](\s*[+-]\s*\d+)?))((?=\s*[,)])|\s+of(\s+|(?=[.#[*:&])))/y;
 const PROPERTY_END = /[\s:]/g, CODE = /\\([0-9a-fA-F]{1,6})(\r\n|\s)?/y;
 
-let comments: Node[] = [];
+/** @type {Node[]} */
+let comments = [];
 /** How much was read again after a fault, which has to end. */
 let spent = 0;
 
-function match(pattern: RegExp): string | null {
+/**
+ * @param {RegExp} pattern
+ * @returns {string | null}
+ */
+function match(pattern) {
 	pattern.lastIndex = R.pos;
 	const found = pattern.exec(R.src);
 	return found === null || R.pos + found[0].length > R.end ? null : found[0];
 }
-function read(pattern: RegExp): string | null {
+/**
+ * @param {RegExp} pattern
+ * @returns {string | null}
+ */
+function read(pattern) {
 	const found = match(pattern);
 	if (found !== null) R.pos += found.length;
 	return found;
 }
 
-export function style(start: number, attributes: Node[]): Node {
-	const from = R.pos, children: Node[] = [];
+/**
+ * @param {number} start
+ * @param {Node[]} attributes
+ * @returns {Node}
+ */
+export function style(start, attributes) {
+	const from = R.pos, /** @type {Node[]} */ children = [];
 	comments = [];
 	spent = 0;
 	try { rules(children, true); } catch (error) {
@@ -30,7 +44,7 @@ export function style(start: number, attributes: Node[]): Node {
 		const close = R.src.indexOf('</style', from);
 		R.pos = close === -1 ? R.end : close;
 	}
-	const to = R.pos, node: Node = { type: 'StyleSheet', start, end: to, attributes, children, comments, content: { start: from, end: to, styles: R.src.slice(from, to), comment: null } };
+	const to = R.pos, /** @type {Node} */ node = { type: 'StyleSheet', start, end: to, attributes, children, comments, content: { start: from, end: to, styles: R.src.slice(from, to), comment: null } };
 	comments = [];
 	if (!here('</style')) {
 		note('expected_token', R.pos, R.pos, '</style');
@@ -42,8 +56,10 @@ export function style(start: number, attributes: Node[]): Node {
 	node.end = R.pos;
 	return node;
 }
-export function stylesheet(): Node {
-	const children: Node[] = [];
+/** @returns {Node} */
+export function stylesheet() {
+	/** @type {Node[]} */
+	const children = [];
 	comments = [];
 	try {
 		rules(children, false);
@@ -51,13 +67,21 @@ export function stylesheet(): Node {
 	} finally { comments = []; }
 }
 
-/** Whether the line here is indented no deeper than the one a block opened on, and so is outside of it. */
-function left(open: number): boolean {
+/**
+ * Whether the line here is indented no deeper than the one a block opened on, and so is outside of it.
+ * @param {number} open
+ * @returns {boolean}
+ */
+function left(open) {
 	const deep = margin(R.pos);
 	return R.src.lastIndexOf('\n', R.pos - 1) >= open && R.src.slice(R.lines[R.line], R.pos).trim() === '' && deep <= margin(open);
 }
-/** One rule or declaration. When recovering, one that cannot be read is left out, and the next line indented no deeper goes on. */
-function sound(into: Node[], read: () => Node) {
+/**
+ * One rule or declaration. When recovering, one that cannot be read is left out, and the next line indented no deeper goes on.
+ * @param {Node[]} into
+ * @param {() => Node} read
+ */
+function sound(into, read) {
 	if (!R.recover) { into.push(read()); return; }
 	const start = R.pos, kept = comments.length;
 	try { into.push(read()); } catch (error) {
@@ -76,26 +100,34 @@ function sound(into: Node[], read: () => Node) {
 	}
 }
 
-function rules(into: Node[], inside: boolean) {
+/**
+ * @param {Node[]} into
+ * @param {boolean} inside
+ */
+function rules(into, inside) {
 	for (;;) {
 		blanks(true, true);
 		if (R.pos >= R.end || (inside && here('</style'))) return;
 		sound(into, () => (here('@') ? at_rule() : rule()));
 	}
 }
-function at_rule(): Node {
+/** @returns {Node} */
+function at_rule() {
 	const start = R.pos++, name = identifier(), prelude = value(true);
-	let body: Node | null = null;
+	/** @type {Node | null} */
+	let body = null;
 	if (here('{')) body = block();
 	else need(';');
 	return { type: 'Atrule', start, end: R.pos, name, prelude, block: body };
 }
-function rule(): Node {
+/** @returns {Node} */
+function rule() {
 	const start = R.pos, prelude = selectors(false), body = block();
 	return { type: 'Rule', start, end: R.pos, prelude, block: body };
 }
-function block(): Node {
-	const start = R.pos, children: Node[] = [];
+/** @returns {Node} */
+function block() {
+	const start = R.pos, /** @type {Node[]} */ children = [];
 	need('{');
 	while (R.pos < R.end) {
 		blanks(true, false);
@@ -106,14 +138,16 @@ function block(): Node {
 	if (!skip('}')) { note('expected_token', R.pos, R.pos, '}'); if (!R.recover) throw FAULT; }
 	return { type: 'Block', start, end: R.pos, children };
 }
-function holds_rule(): boolean {
+/** @returns {boolean} */
+function holds_rule() {
 	const start = R.pos;
 	value(false);
 	const is = here('{');
 	R.pos = start;
 	return is;
 }
-function declaration(): Node {
+/** @returns {Node} */
+function declaration() {
 	const start = R.pos;
 	PROPERTY_END.lastIndex = start;
 	const found = PROPERTY_END.exec(R.src);
@@ -130,8 +164,12 @@ function declaration(): Node {
 	return { type: 'Declaration', start, end, property, value: text };
 }
 
-/** The text to `;`, `{` or `}` without its comments, each of which says where in it it stood. */
-function value(keep: boolean): string {
+/**
+ * The text to `;`, `{` or `}` without its comments, each of which says where in it it stood.
+ * @param {boolean} keep
+ * @returns {string}
+ */
+function value(keep) {
 	const src = R.src, first = comments.length;
 	let out = '', from = R.pos, p = from, url = false, quote = 0;
 	for (; p < R.end; p++) {
@@ -162,24 +200,35 @@ function value(keep: boolean): string {
 	R.pos = R.end;
 	return fault('unexpected_eof', R.end);
 }
-function comment(): Node {
+/** @returns {Node} */
+function comment() {
 	const start = R.pos, from = start + 2, to = comment_end(from);
 	if (from >= R.end) fault('unexpected_eof', R.end);
 	if (to + 2 > R.end) fault('expected_token', R.end, R.end, '*/');
 	R.pos = to + 2;
 	return { type: 'CSSComment', start, end: R.pos, value: R.src.slice(from, to) };
 }
-function blanks(keep: boolean, top: boolean) {
+/**
+ * @param {boolean} keep
+ * @param {boolean} top
+ */
+function blanks(keep, top) {
 	for (spaces(); ; spaces()) {
 		if (here('/*')) { const found = comment(); if (keep) comments.push(found); }
 		else if (!top || (!skip('<!--') && !skip('-->'))) return;
 	}
 }
 
-const ends = (nested: boolean) => here(nested ? ')' : '{');
+/** @type {(nested: boolean) => boolean} */
+const ends = (nested) => here(nested ? ')' : '{');
 
-function selectors(nested: boolean): Node {
-	const children: Node[] = [];
+/**
+ * @param {boolean} nested
+ * @returns {Node}
+ */
+function selectors(nested) {
+	/** @type {Node[]} */
+	const children = [];
 	blanks(true, false);
 	const start = R.pos;
 	while (R.pos < R.end) {
@@ -192,9 +241,14 @@ function selectors(nested: boolean): Node {
 	}
 	return fault('unexpected_eof', R.end);
 }
-const Relative = (combinator: Node | null, start: number): Node => ({ type: 'RelativeSelector', start, end: -1, combinator, selectors: [] });
-function selector(nested: boolean): Node {
-	const start = R.pos, children: Node[] = [];
+/** @type {(combinator: Node | null, start: number) => Node} */
+const Relative = (combinator, start) => ({ type: 'RelativeSelector', start, end: -1, combinator, selectors: [] });
+/**
+ * @param {boolean} nested
+ * @returns {Node}
+ */
+function selector(nested) {
+	const start = R.pos, /** @type {Node[]} */ children = [];
 	let relative = Relative(null, start);
 	while (R.pos < R.end) {
 		const one = simple(nested);
@@ -216,14 +270,18 @@ function selector(nested: boolean): Node {
 	}
 	return fault('unexpected_eof', R.end);
 }
-function simple(nested: boolean): Node | null {
+/**
+ * @param {boolean} nested
+ * @returns {Node | null}
+ */
+function simple(nested) {
 	const start = R.pos;
 	if (skip('&')) return { type: 'NestingSelector', start, end: R.pos, name: '&' };
 	if (skip('*')) return typed(start, '*');
 	if (skip('#')) { const name = identifier(); return { type: 'IdSelector', start, end: R.pos, name }; }
 	if (skip('.')) { const name = identifier(); return { type: 'ClassSelector', start, end: R.pos, name }; }
 	if (skip('::')) {
-		const name = identifier(), args = arguments_(), node: Node = { type: 'PseudoElementSelector', start, end: R.pos, name };
+		const name = identifier(), args = arguments_(), /** @type {Node} */ node = { type: 'PseudoElementSelector', start, end: R.pos, name };
 		if (args !== null) node.args = args;
 		return node;
 	}
@@ -236,23 +294,34 @@ function simple(nested: boolean): Node | null {
 	if (percentage !== null) return { type: 'Percentage', start, end: R.pos, value: percentage };
 	return match(COMBINATOR) === null ? typed(start, identifier()) : null;
 }
-function typed(start: number, name: string): Node {
+/**
+ * @param {number} start
+ * @param {string} name
+ * @returns {Node}
+ */
+function typed(start, name) {
 	if (!skip('|')) return { type: 'TypeSelector', start, end: R.pos, name };
 	const local = skip('*') ? '*' : identifier();
 	return { type: 'TypeSelector', start, end: R.pos, name: local, namespace: name };
 }
-function arguments_(): Node | null {
+/** @returns {Node | null} */
+function arguments_() {
 	if (!skip('(')) return null;
 	const list = selectors(true);
 	need(')');
 	return list;
 }
-function attribute(start: number): Node {
+/**
+ * @param {number} start
+ * @returns {Node}
+ */
+function attribute(start) {
 	spaces();
 	const name = identifier();
 	spaces();
 	const matcher = read(MATCHER);
-	let text: string | null = null;
+	/** @type {string | null} */
+	let text = null;
 	if (matcher !== null) { spaces(); text = attribute_value(); }
 	spaces();
 	const flags = read(FLAGS);
@@ -260,7 +329,8 @@ function attribute(start: number): Node {
 	need(']');
 	return { type: 'AttributeSelector', start, end: R.pos, name, matcher, value: text, flags };
 }
-function attribute_value(): string {
+/** @returns {string} */
+function attribute_value() {
 	const quote = skip('"') ? 34 : skip("'") ? 39 : 0, from = R.pos;
 	for (let p = from; p < R.end; p++) {
 		const c = R.src.charCodeAt(p);
@@ -272,7 +342,8 @@ function attribute_value(): string {
 	}
 	return fault('unexpected_eof', R.end);
 }
-function combined(): Node | null {
+/** @returns {Node | null} */
+function combined() {
 	const from = R.pos;
 	spaces();
 	const start = R.pos, name = read(COMBINATOR);
@@ -280,8 +351,10 @@ function combined(): Node | null {
 	return start === from ? null : { type: 'Combinator', start: from, end: start, name: ' ' };
 }
 
-const in_name = (c: number) => c >= 160 || (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c === 45 || c === 95;
-function identifier(): string {
+/** @type {(c: number) => boolean} */
+const in_name = (c) => c >= 160 || (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c === 45 || c === 95;
+/** @returns {string} */
+function identifier() {
 	const start = R.pos, src = R.src;
 	const first = src.charCodeAt(start + (src.charCodeAt(start) === 45 ? 1 : 0));
 	if (first >= 48 && first <= 57) fault('css_expected_identifier', start);

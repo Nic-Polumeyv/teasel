@@ -13,11 +13,11 @@
 		"node": ">=22.18"
 	},
 	"exports": {
-		".": "./src/index.ts",
+		".": "./src/index.js",
 		"./package.json": "./package.json"
 	},
 	"scripts": {
-		"test": "node test/tree.ts && node test/judge.ts && node test/style.ts && node --max-semi-space-size=128 test/rules.ts && node test/log.ts && node test/scopes.ts && node test/typing.ts && node test/script.ts && node test/verdict.ts",
+		"test": "node test/tree.js && node test/judge.js && node test/style.js && node --max-semi-space-size=128 test/rules.js && node test/log.js && node test/scopes.js && node test/typing.js && node test/script.js && node test/verdict.js",
 		"types": "tsc -p tsconfig.json"
 	},
 	"devDependencies": {

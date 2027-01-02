@@ -1,8 +1,13 @@
 const PIECES = ['{', '}', '(', ')', '[', ']', '<', '>', '/', '"', "'", '`', '${', '=>', ':', '?', ',', ';', '...', '{#each ', ' as ', '{:else}', '{/each}', '<p>', '</p>', '<script>', '</script>', '<!--', '-->', '//', '/*', '*/', '=', '&', '\\', '\n', ' ', 'a', 'async ', 'await ', '!', '{}', '\u2028', 'é', '😀', '\ud800'];
 
-/** Breaks a source in one to three places, the same way each time for a seed. */
-export function damage(seed: number): (source: string) => string {
-	const random = (n: number) => { seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff; return (seed >>> 8) % n; };
+/**
+ * Breaks a source in one to three places, the same way each time for a seed.
+ * @param {number} seed
+ * @returns {(source: string) => string}
+ */
+export function damage(seed) {
+	/** @type {(n: number) => number} */
+	const random = (n) => { seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff; return (seed >>> 8) % n; };
 	return (source) => {
 		const parts = source.match(/[\w$]+|\s+|[^\w\s]/g) ?? [''];
 		for (let n = 1 + random(3); n-- && parts.length; ) {

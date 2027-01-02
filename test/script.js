@@ -1,19 +1,23 @@
-// node test/script.ts [DIR...]: modules against acorn. The conformance suite (test/test262-parser-tests, or $TEST262) if it is there, then every .js file
+// node test/script.js [DIR...]: modules against acorn. The conformance suite (test/test262-parser-tests, or $TEST262) if it is there, then every .js file
 // under the directories, as they are and damaged
+/** @import { Answer } from '../src/types.js' */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as acorn from 'acorn';
 import { tsPlugin } from '@sveltejs/acorn-typescript';
-import { damage } from './damage.ts';
-import { components, differ, TYPED } from './judge.ts';
-import { type Answer, read_script } from '../src/index.ts';
+import { damage } from './damage.js';
+import { components, differ, TYPED } from './judge.js';
+import { read_script } from '../src/index.js';
 
 const [part, parts] = (process.env.PART ?? '0/1').split('/').map(Number), rounds = Number(process.env.ROUNDS ?? 2);
 const suite = process.env.TEST262 ?? fileURLToPath(new URL('./test262-parser-tests', import.meta.url));
 
-/** Where we differ and mean to. */
-const DIFFERENCES: [RegExp, string][] = [
+/**
+ * Where we differ and mean to.
+ * @type {[RegExp, string][]}
+ */
+const DIFFERENCES = [
 	[/^tree: \S*\.loc\.(start|end)\.(line|column)/, 'lines end at \\n only, where acorn also ends them at \\r, U+2028 and U+2029'],
 	[/^we refuse: js_parse_error Unexpected character '\P{ID_Start}'/u, 'what is a letter is the engine\'s to say, and acorn has a table of its own'],
 	[/^a case is refused: Export /, 'an exported name that is only a type is not looked up yet'],
@@ -33,13 +37,19 @@ const DIFFERENCES: [RegExp, string][] = [
 	[/^we read: (type|interface|enum)? ?'.*' has already been declared/, 'types declared twice: for the type checker, since nothing is left of them'],
 	[/^we (read|refuse): .*'?await'?/, '`await` as the name of a type or a namespace, which a module cannot have']
 ];
-const kinds = new Map<string, [number, string, string]>();
+/** @type {Map<string, [number, string, string]>} */
+const kinds = new Map();
 let same = 0, neither = 0, place = 0, meant = 0, wrong = 0, outside = 0;
 
-const typescript = acorn.Parser.extend(tsPlugin() as any);
-function look(name: string, source: string, typed = false) {
-	let ours: Answer, theirs: any, no: any, kind = '';
-	try { ours = read_script(source, { types: true, typescript: typed }); } catch (error: any) { ours = { error: { code: 'CRASH', start: 0, end: 0, value: error.stack.split('\n').slice(0, 3).join(' ') } } as Answer; }
+const typescript = acorn.Parser.extend(/** @type {any} */ (tsPlugin()));
+/**
+ * @param {string} name
+ * @param {string} source
+ * @param {boolean} [typed]
+ */
+function look(name, source, typed = false) {
+	let /** @type {Answer} */ ours, /** @type {any} */ theirs, /** @type {any} */ no, kind = '';
+	try { ours = read_script(source, { types: true, typescript: typed }); } catch (/** @type {any} */ error) { ours = /** @type {Answer} */ ({ error: { code: 'CRASH', start: 0, end: 0, value: error.stack.split('\n').slice(0, 3).join(' ') } }); }
 	if (ours.error?.code === 'outside') { outside++; return; }
 	try { theirs = (typed ? typescript : acorn.Parser).parse(source, { ecmaVersion: 16, sourceType: 'module', locations: true }); } catch (error) { no = error; }
 	const { error } = ours;
@@ -62,7 +72,8 @@ function look(name: string, source: string, typed = false) {
 	if (!seen) kinds.set(kind, [1, source, name]);
 	else { seen[0]++; if (source.length < seen[1].length) { seen[1] = source; seen[2] = name; } }
 }
-const report = (what: string) => {
+/** @type {(what: string) => void} */
+const report = (what) => {
 	console.log(`${what}: ${same} the same tree, ${neither} refused by both (${place} at the same place), ${meant} differ as listed, ${wrong} wrong${outside ? `, ${outside} outside the grammar so far` : ''}`);
 	for (const [kind, [count, source, name]] of [...kinds].sort((a, b) => b[1][0] - a[1][0]).slice(0, Number(process.env.SHOW ?? 25))) console.log(`  ${count} ${kind.slice(0, 170)}  ${JSON.stringify(source.length > 130 ? `${source.slice(0, 130)}…` : source)} ${name}`);
 	if (wrong) process.exitCode = 1;

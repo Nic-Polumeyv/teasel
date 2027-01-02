@@ -1,6 +1,6 @@
-import { FAULT, note, R } from './reader.ts';
-import { is_cast } from './script.ts';
-import type { Node } from './tree.ts';
+/** @import { Node } from './types.js' */
+import { FAULT, note, R } from './reader.js';
+import { is_cast } from './script.js';
 
 const name_part = '[a-z0-9_.\xB7\xC0-\xD6\xD8-\xF6\xF8-\u037D\u037F-\u1FFF\u200C-\u200D\u203F-\u2040\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD\u{10000}-\u{EFFFF}-]';
 const tag_name = new RegExp(`^[a-z]${name_part}*-${name_part}*$`, 'u');
@@ -8,9 +8,13 @@ const TAKEN = new Set('annotation-xml color-profile font-face font-face-src font
 const SPACES = new Map([['http://www.w3.org/2000/svg', 'svg'], ['http://www.w3.org/1998/Math/MathML', 'mathml'], ['html', 'html'], ['svg', 'svg'], ['mathml', 'mathml']]);
 const TYPES = new Set(['String', 'Number', 'Boolean', 'Array', 'Object']);
 
-/** What `<svelte:options>` says. A bad attribute is a fault, and the rest is still read when recovering. */
-export function read_options(element: Node): Node {
-	const { start, end, attributes } = element, options = { start, end, attributes } as unknown as Node;
+/**
+ * What `<svelte:options>` says. A bad attribute is a fault, and the rest is still read when recovering.
+ * @param {Node} element
+ * @returns {Node}
+ */
+export function read_options(element) {
+	const { start, end, attributes } = element, options = /** @type {Node} */ (/** @type {unknown} */ ({ start, end, attributes }));
 	for (const attribute of attributes) {
 		try { read(options, attribute); } catch (error) { if (error !== FAULT || !R.recover) throw error; }
 	}
@@ -21,16 +25,28 @@ export function read_options(element: Node): Node {
 	}
 	return options;
 }
-function bad(code: string, { start, end }: Node, value = ''): never {
+/**
+ * @param {string} code
+ * @param {Node} options
+ * @param {string} [value]
+ * @returns {never}
+ */
+function bad(code, { start, end }, value = '') {
 	note(code, start, end, value);
 	throw FAULT;
 }
-const kind = (node: Node) => (is_cast(node) ? '' : node.type);
+/** @type {(node: Node) => string} */
+const kind = (node) => (is_cast(node) ? '' : node.type);
 
-function read(options: Node, attribute: Node) {
+/**
+ * @param {Node} options
+ * @param {Node} attribute
+ */
+function read(options, attribute) {
 	if (attribute.type !== 'Attribute') bad('svelte_options_invalid_attribute', attribute);
 	const { name, value } = attribute, is = constant(value);
-	const not = (list: string) => bad('svelte_options_invalid_attribute_value', attribute, list);
+	/** @type {(list: string) => never} */
+	const not = (list) => bad('svelte_options_invalid_attribute_value', attribute, list);
 	switch (name) {
 		case 'runes': case 'immutable': case 'preserveWhitespace': case 'accessors':
 			if (typeof is !== 'boolean') not('true or false');
@@ -42,8 +58,8 @@ function read(options: Node, attribute: Node) {
 			options.customRenderer = is;
 			return;
 		case 'namespace':
-			if (!SPACES.has(is as string)) not('"html", "mathml" or "svg"');
-			options.namespace = SPACES.get(is as string);
+			if (!SPACES.has(/** @type {string} */ (is))) not('"html", "mathml" or "svg"');
+			options.namespace = SPACES.get(/** @type {string} */ (is));
 			return;
 		case 'css':
 			if (is !== 'injected') not('"injected"');
@@ -53,18 +69,30 @@ function read(options: Node, attribute: Node) {
 	}
 	bad('svelte_options_unknown_attribute', attribute, name);
 }
-const only = (value: any): Node | undefined => (Array.isArray(value) ? value[0] : value);
-/** Whether a value is one piece whose value stands in the source. */
-const fixed = (value: any) => !(value.length > 1) && (only(value)?.type === 'Text' || (only(value) !== undefined && kind(only(value)!.expression) === 'Literal'));
-function constant(value: any): unknown {
+/** @type {(value: any) => Node | undefined} */
+const only = (value) => (Array.isArray(value) ? value[0] : value);
+/**
+ * Whether a value is one piece whose value stands in the source.
+ * @type {(value: any) => boolean}
+ */
+const fixed = (value) => !(value.length > 1) && (only(value)?.type === 'Text' || (only(value) !== undefined && kind(/** @type {Node} */ (only(value)).expression) === 'Literal'));
+/**
+ * @param {any} value
+ * @returns {unknown}
+ */
+function constant(value) {
 	const chunk = only(value);
 	if (value === true || chunk === undefined) return true;
 	return !fixed(value) ? null : chunk.type === 'Text' ? chunk.data : chunk.expression.value;
 }
 
-function custom_element(options: Node, attribute: Node) {
+/**
+ * @param {Node} options
+ * @param {Node} attribute
+ */
+function custom_element(options, attribute) {
 	const invalid = () => bad('svelte_options_invalid_customelement', attribute), bad_props = () => bad('svelte_options_invalid_customelement_props', attribute);
-	const found: any = {}, chunk: Node = attribute.value === true || attribute.value.length === 0 ? invalid() : only(attribute.value)!;
+	const /** @type {any} */ found = {}, /** @type {Node} */ chunk = attribute.value === true || attribute.value.length === 0 ? invalid() : /** @type {Node} */ (only(attribute.value));
 	if (chunk.type === 'Text') {
 		found.tag = constant(attribute.value);
 		tag(attribute, found.tag);
@@ -76,14 +104,14 @@ function custom_element(options: Node, attribute: Node) {
 		if (kind(expression) === 'Literal' && expression.value === null) return;
 		invalid();
 	}
-	const named = new Map<string, Node>(), plain = (one: Node) => one.type === 'Property' && !one.computed && one.key.type === 'Identifier';
+	const /** @type {Map<string, Node>} */ named = new Map(), plain = (/** @type {Node} */ one) => one.type === 'Property' && !one.computed && one.key.type === 'Identifier';
 	for (const one of expression.properties) {
 		if (!plain(one)) invalid();
 		if (!named.has(one.key.name)) named.set(one.key.name, one.value);
 	}
 	if (named.has('tag')) {
-		const { value } = kind(named.get('tag')!) === 'Literal' ? named.get('tag')! : ({} as Node);
-		tag(named.get('tag')!, value);
+		const { value } = kind(/** @type {Node} */ (named.get('tag'))) === 'Literal' ? /** @type {Node} */ (named.get('tag')) : (/** @type {Node} */ ({}));
+		tag(/** @type {Node} */ (named.get('tag')), value);
 		found.tag = value;
 	}
 	const props = named.get('props');
@@ -92,7 +120,8 @@ function custom_element(options: Node, attribute: Node) {
 		found.props = {};
 		for (const one of props.properties) {
 			if (!plain(one) || kind(one.value) !== 'ObjectExpression') bad_props();
-			const own: any = (found.props[one.key.name] = {});
+			/** @type {any} */
+			const own = (found.props[one.key.name] = {});
 			for (const fact of one.value.properties) {
 				if (!plain(fact) || kind(fact.value) !== 'Literal') bad_props();
 				const { value } = fact.value, { name } = fact.key;
@@ -110,8 +139,12 @@ function custom_element(options: Node, attribute: Node) {
 	if (named.has('extend')) found.extend = named.get('extend');
 	options.customElement = found;
 }
-function tag(where: Node, value: unknown) {
+/**
+ * @param {Node} where
+ * @param {unknown} value
+ */
+function tag(where, value) {
 	if (typeof value !== 'string') bad('svelte_options_invalid_tagname', where);
-	if (value && !tag_name.test(value as string)) bad('svelte_options_invalid_tagname', where);
-	if (TAKEN.has(value as string)) bad('svelte_options_reserved_tagname', where);
+	if (value && !tag_name.test(/** @type {string} */ (value))) bad('svelte_options_invalid_tagname', where);
+	if (TAKEN.has(/** @type {string} */ (value))) bad('svelte_options_reserved_tagname', where);
 }

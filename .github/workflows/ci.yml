@@ -30,7 +30,7 @@ jobs:
       - run: npm ci
       - if: matrix.test == 'script'
         run: git clone --depth 1 https://github.com/tc39/test262-parser-tests test/test262-parser-tests
-      - run: node --max-semi-space-size=128 test/${{ matrix.test }}.ts
+      - run: node --max-semi-space-size=128 test/${{ matrix.test }}.js
 
   types:
     runs-on: ubuntu-latest

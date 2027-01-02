@@ -1,5 +1,6 @@
+/** @import { Kind } from './types.js' */
 /** `?` is a field a node can be without, `*` one that holds nodes. */
-export const TREE = {
+export const TREE = /** @satisfies {Record<string, string>} */ ({
 	AnimateDirective: 'name name_loc expression* modifiers',
 	ArrayExpression: 'elements*',
 	ArrayPattern: 'elements* typeAnnotation?* optional?',
@@ -197,18 +198,10 @@ export const TREE = {
 	VariableDeclarator: 'id* init* definite?',
 	WhileStatement: 'test* body*',
 	YieldExpression: 'delegate argument*',
-} satisfies Record<string, string>;
+});
 
-export type Kind = keyof typeof TREE;
-
-export interface Node {
-	type: string;
-	start: number;
-	end: number;
-	[field: string]: any;
-}
-
-export const CHILDREN: Record<string, string[]> = {};
+/** @type {Record<string, string[]>} */
+export const CHILDREN = {};
 for (const kind in TREE) {
-	CHILDREN[kind] = TREE[kind as Kind].split(' ').filter((field) => field.endsWith('*')).map((field) => field.replace(/[?*]/g, ''));
+	CHILDREN[kind] = TREE[/** @type {Kind} */ (kind)].split(' ').filter((field) => field.endsWith('*')).map((field) => field.replace(/[?*]/g, ''));
 }

@@ -1,48 +1,35 @@
-import type { Node } from './tree.ts';
-import { type Comment, FAULT, type Fault, names, note, park_names, R, read_lines, reset_names, skip } from './reader.ts';
-import { exported_names, park_script, program, reset_script, TOP } from './script.ts';
-import { declared_twice, FUNCTION_SCOPE, MARKUP, open, owns, resolve } from './scopes.ts';
-import { stylesheet } from './style.ts';
-import { facts, park_markup, reset_markup, speaks_typescript, template } from './markup.ts';
+/** @import { Answer, Comment, Fault, Node, Options, ScriptOptions } from './types.js' */
+import { FAULT, names, note, park_names, R, reset_lines, reset_names, skip } from './reader.js';
+import { exported_names, park_script, program, reset_script, TOP } from './script.js';
+import { declared_twice, FUNCTION_SCOPE, MARKUP, open, owns, resolve } from './scopes.js';
+import { stylesheet } from './style.js';
+import { facts, park_markup, reset_markup, speaks_typescript, template, warn_with } from './markup.js';
 
-export interface Options {
-	types?: boolean;
-	/** Lines and columns on script nodes. Without them a place is its `start` and `end`. */
-	loc?: boolean;
-	/** Answer a tree whatever the source holds, beside the first error. */
-	recover?: boolean;
-	warn?: (code: string, start: number, end: number, value: string) => void;
-}
-export interface Answer {
-	root: Node;
-	error: Fault | null;
-	typescript: boolean;
-	/** The first TypeScript in it that a compiler cannot drop: enums, decorators and the like. */
-	feature: Fault | null;
-	/** Names as they stand in the source: [position, name, scope, flags], and for each the entry that declares it or -1. */
-	refs: Int32Array; found: Int32Array; scopes: Int32Array; names: string[];
-	/** For each name its node, or null if the tree has none, and the node a declared or written one gets its value from. */
-	nodes: (Node | null)[]; givers: (Node | null)[];
-	/** For each scope the node that opened it, or null for a parenthesis and a script that is not there. */
-	owners: (Node | null)[];
-	/** What the expressions of markup hold, functions not looked into: [position, bits], sorted. One that is not listed holds nothing. */
-	facts: number[];
-}
-interface ScriptOptions extends Options { typescript?: boolean }
-
-export function read(source: string, options: Options = {}): Answer {
+/**
+ * @param {string} source
+ * @param {Options} [options]
+ * @returns {Answer}
+ */
+export function read(source, options = {}) {
 	return run(source, options, speaks_typescript, () => {
-		const root: Node = { type: 'Root', css: null, js: [], start: 0, end: R.src.length, fragment: { type: 'Fragment', nodes: [] }, options: null, comments: R.comments, instance: undefined, module: undefined };
+		/** @type {Node} */
+		const root = { type: 'Root', css: null, js: [], start: 0, end: R.src.length, fragment: { type: 'Fragment', nodes: [] }, options: null, comments: R.comments, instance: undefined, module: undefined };
 		R.end = R.src.trimEnd().length;
 		// the module's names, the instance's inside them, and the template's inside those: markup can stand before both
 		open(FUNCTION_SCOPE); open(FUNCTION_SCOPE); open(MARKUP);
 		return [root, () => template(root)];
 	});
 }
-/** A module of its own, such as `.svelte.js`. */
-export function read_script(source: string, options: ScriptOptions = {}): Answer {
+/**
+ * A module of its own, such as `.svelte.js`.
+ * @param {string} source
+ * @param {ScriptOptions} [options]
+ * @returns {Answer}
+ */
+export function read_script(source, options = {}) {
 	return run(source, options, () => options.typescript === true, () => {
-		const root: Node = { type: 'Program', start: 0, end: R.src.length, loc: undefined, body: [], sourceType: 'module' };
+		/** @type {Node} */
+		const root = { type: 'Program', start: 0, end: R.src.length, loc: undefined, body: [], sourceType: 'module' };
 		owns(open(FUNCTION_SCOPE), root);
 		return [root, () => {
 			if (skip('#!')) { while (R.pos < R.end && !/[\n\r\u2028\u2029]/.test(R.src[R.pos])) R.pos++; R.comments.push({ type: 'Line', value: R.src.slice(2, R.pos), start: 0, end: R.pos }); }
@@ -51,17 +38,33 @@ export function read_script(source: string, options: ScriptOptions = {}): Answer
 	});
 }
 
-/** Recovering is a second reading: the first is strict, says what is wrong, and is all there is if nothing is. */
-function run(source: string, options: Options, typed: (source: string) => boolean, begin: () => [Node, () => void]): Answer {
+/**
+ * Recovering is a second reading: the first is strict, says what is wrong, and is all there is if nothing is.
+ * @param {string} source
+ * @param {Options} options
+ * @param {(source: string) => boolean} typed
+ * @param {() => [Node, () => void]} begin
+ * @returns {Answer}
+ */
+function run(source, options, typed, begin) {
 	const { recover, warn } = options;
 	if (!recover) return once(source, options, null, typed, begin);
-	const warnings: Parameters<NonNullable<typeof warn>>[] = [];
+	/** @type {Parameters<NonNullable<typeof warn>>[]} */
+	const warnings = [];
 	const strict = once(source, { ...options, warn: (...one) => warnings.push(one) }, null, typed, begin);
 	if (strict.broken) return once(source, options, strict.error, typed, begin);
 	if (warn) for (const one of warnings) warn(...one);
 	return strict;
 }
-function once(source: string, { types = false, loc = true, warn }: Options, known: Fault | null, typed: (source: string) => boolean, begin: () => [Node, () => void]): Answer & { broken: boolean } {
+/**
+ * @param {string} source
+ * @param {Options} options
+ * @param {Fault | null} known
+ * @param {(source: string) => boolean} typed
+ * @param {() => [Node, () => void]} begin
+ * @returns {Answer & { broken: boolean }}
+ */
+function once(source, { types = false, loc = true, warn }, known, typed, begin) {
 	const resume = R.busy ? [park_names(), park_script(), park_markup()] : null;
 	R.busy = true;
 	try {
@@ -72,16 +75,16 @@ function once(source: string, { types = false, loc = true, warn }: Options, know
 		R.group = R.cover = R.stop = R.cast = R.waited = -1;
 		R.fault = known;
 		R.feature = null;
-		R.comments = [] as Comment[];
+		R.comments = /** @type {Comment[]} */ ([]);
 		R.nodes = []; R.givers = []; R.owners = [];
 		R.ts_on = typed(source);
 		R.tools = types;
 		R.recover = known !== null;
 		R.lines_on = loc;
-		reset_names();
-		reset_script();
-		reset_markup(warn ?? null);
-		read_lines();
+		// what the last parse left is cleared when it ends, and one inside another starts from what was parked
+		if (resume !== null) { reset_names(); reset_script(); reset_markup(); }
+		warn_with(warn ?? null);
+		reset_lines();
 		const [root, fill] = begin();
 		let broken = false;
 		try {
@@ -112,12 +115,21 @@ function once(source: string, { types = false, loc = true, warn }: Options, know
 	}
 }
 
-export function parse(source: string, options: Options = {}): Node {
+/**
+ * @param {string} source
+ * @param {Options} [options]
+ * @returns {Node}
+ */
+export function parse(source, options = {}) {
 	const { root, error } = read(source, options);
 	if (error !== null && !options.recover) throw error;
 	return root;
 }
-export function parse_css(source: string): Node {
+/**
+ * @param {string} source
+ * @returns {Node}
+ */
+export function parse_css(source) {
 	if (source.charCodeAt(0) === 0xfeff) source = source.slice(1);
 	const resume = R.busy ? park_names() : null;
 	R.src = source;
@@ -134,4 +146,5 @@ export function parse_css(source: string): Node {
 		resume?.();
 	}
 }
-export const outside = (error: any) => error?.code === 'outside';
+/** @type {(error: any) => boolean} */
+export const outside = (error) => error?.code === 'outside';

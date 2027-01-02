@@ -1,15 +1,23 @@
-// node test/judge.ts [DIR...]: the slice's own cases, then every component under the directories, against Svelte's parse
+// node test/judge.js [DIR...]: the slice's own cases, then every component under the directories, against Svelte's parse
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parse as svelte_parse } from 'svelte/compiler';
 
-export const svelte = (source: string, loose = false): any => svelte_parse(source, { modern: true, loose } as any);
+/** @type {(source: string, loose?: boolean) => any} */
+export const svelte = (source, loose = false) => svelte_parse(source, /** @type {any} */ ({ modern: true, loose }));
 
-const show = (value: unknown) => (value === undefined ? 'nothing' : typeof value === 'object' && value !== null ? ((value as any).type ?? (Array.isArray(value) ? `list of ${value.length}` : 'object')) : typeof value === 'bigint' ? `${value}n` : JSON.stringify(value));
+/** @type {(value: unknown) => any} */
+const show = (value) => (value === undefined ? 'nothing' : typeof value === 'object' && value !== null ? ((/** @type {any} */ (value)).type ?? (Array.isArray(value) ? `list of ${value.length}` : 'object')) : typeof value === 'bigint' ? `${value}n` : JSON.stringify(value));
 
-/** The first place two trees differ, or null. A field that is undefined is a field that is not there. */
-export function differ(a: any, b: any, path = '$'): string | null {
+/**
+ * The first place two trees differ, or null. A field that is undefined is a field that is not there.
+ * @param {any} a
+ * @param {any} b
+ * @param {string} [path]
+ * @returns {string | null}
+ */
+export function differ(a, b, path = '$') {
 	if (a === b || (a !== a && b !== b)) return null;
 	if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return `${path}: ${show(a)} for ${show(b)}`;
 	if (a instanceof RegExp && b instanceof RegExp) return String(a) === String(b) ? null : `${path}: ${a} for ${b}`;
@@ -23,8 +31,11 @@ export function differ(a: any, b: any, path = '$'): string | null {
 	return null;
 }
 
-/** Where we differ and mean to, or do not go yet. The reason stands beside each. */
-export const DIFFERENCES: [RegExp, string][] = [
+/**
+ * Where we differ and mean to, or do not go yet. The reason stands beside each.
+ * @type {[RegExp, string][]}
+ */
+export const DIFFERENCES = [
 	[/^tree: \S*\.loc\.(start|end)\.(line|column)/, 'lines end at \\n only, where acorn also ends them at \\r, U+2028 and U+2029; and `{#each a ?? b as c}` has the loc its end has'],
 	[/^we refuse: expected_attribute_value/, 'a <script> attribute whose quote never closes'],
 	[/^we refuse: js_parse_error (Unexpected token|Binding rvalue) {2}[^]*\([^()]*(:|\?\))/, 'Svelte reads `(a : T)` and `f(a?)`, which are Flow and not TypeScript'],
@@ -40,11 +51,19 @@ export const DIFFERENCES: [RegExp, string][] = [
 	[/^tree: [^]*abstract\n/, '`abstract` and a class on the next line are two statements'],
 	[/^tree: \S*\.callee\.optional: nothing for true/, 'Svelte marks the `f` of `f?.<T>()` as optional too']
 ];
-export const meant = (kind: string, source: string) => DIFFERENCES.some(([shape]) => shape.test(`${kind}  ${source}`));
+/** @type {(kind: string, source: string) => boolean} */
+export const meant = (kind, source) => DIFFERENCES.some(([shape]) => shape.test(`${kind}  ${source}`));
 
-export function components(dirs: string[], ending = '.svelte'): string[] {
-	const files: string[] = [];
-	const walk = (dir: string) => {
+/**
+ * @param {string[]} dirs
+ * @param {string} [ending]
+ * @returns {string[]}
+ */
+export function components(dirs, ending = '.svelte') {
+	/** @type {string[]} */
+	const files = [];
+	/** @type {(dir: string) => void} */
+	const walk = (dir) => {
 		for (const entry of readdirSync(dir, { withFileTypes: true })) {
 			if (entry.name === 'node_modules' || entry.name[0] === '.' || entry.isSymbolicLink()) continue;
 			const path = join(dir, entry.name);
@@ -101,11 +120,13 @@ export const CASES = [
 ];
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
-	const { parse, outside } = await import('../src/index.ts');
+	const { parse, outside } = await import('../src/index.js');
 	let same = 0, listed = 0, out = 0, refused = 0, wrong = 0;
-	const why = new Map<string, number>();
-	const look = (name: string, source: string, inside: boolean) => {
-		let theirs: any, ours: any, no: any, nos: any;
+	/** @type {Map<string, number>} */
+	const why = new Map();
+	/** @type {(name: string, source: string, inside: boolean) => void} */
+	const look = (name, source, inside) => {
+		let /** @type {any} */ theirs, /** @type {any} */ ours, /** @type {any} */ no, /** @type {any} */ nos;
 		try { theirs = svelte(source); } catch (e) { no = e; }
 		try { ours = parse(source, { types: true }); } catch (e) { nos = e; }
 		if (nos && outside(nos) && !inside) { out++; why.set(nos.value, (why.get(nos.value) ?? 0) + 1); return; }

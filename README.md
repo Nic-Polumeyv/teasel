@@ -59,7 +59,7 @@ npm test
 npm run types
 ```
 
-The tests compare trees, errors and scopes with what Svelte's own compiler makes of the same source. Most take directories, and then read every component in them: `node test/judge.ts ../my-app/src`.
+The tests compare trees, errors and scopes with what Svelte's own compiler makes of the same source. Most take directories, and then read every component in them: `node test/judge.js ../my-app/src`.
 
 ## License
 

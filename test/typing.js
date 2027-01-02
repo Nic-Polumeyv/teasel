@@ -1,8 +1,8 @@
-// node test/typing.ts [DIR...]: code as it stands while someone types, and how much of the rest of the tree is still there
+// node test/typing.js [DIR...]: code as it stands while someone types, and how much of the rest of the tree is still there
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { CASES, components, differ, svelte } from './judge.ts';
-import { read } from '../src/index.ts';
+import { CASES, components, differ, svelte } from './judge.js';
+import { read } from '../src/index.js';
 
 /** Broken markup that Svelte's own loose mode reads, which editors already depend on. */
 const LOOSE = [
@@ -11,24 +11,36 @@ const LOOSE = [
 	'<div>\n\t<Comp foo={bar}\n</div>\n\n<div>\n\t<span foo={bar}\n</div>', '{#if foo}\n\t<Comp foo={bar}\n{/if}', '{#if foo}\n\t<Comp foo={bar}\n\t{#if bar}\n\t\t{bar}\n\t{/if}\n{/if}\n\n<div foo={bar}', '<div>\n\t<Comp>\n</div>', '<div>\n\t<span\n</div>', '<div>\n\t<Comp.\n</div>\n\n<div>\n\t<comp.\n</div>', '{#if foo}\n\t<div>\n{/if}', '<div>\n<p>hi</p>\n\n<open-ended'
 ];
 
-type Edit = [name: string, from: number, to: number, text: string];
-const TYPED: [string, string][] = [['{', '{'], ['<', '<'], ['<C', '<Comp'], ['{#if', '{#if '], ['{}', '{}'], ['a.', 'a.'], ['(', '('], ['"', '"'], ['let', 'let '], ['const', 'const x = '], ['if', 'if (']];
+/** @typedef {[name: string, from: number, to: number, text: string]} Edit */
+/** @type {[string, string][]} */
+const TYPED = [['{', '{'], ['<', '<'], ['<C', '<Comp'], ['{#if', '{#if '], ['{}', '{}'], ['a.', 'a.'], ['(', '('], ['"', '"'], ['let', 'let '], ['const', 'const x = '], ['if', 'if (']];
 
-/** One of each kind of edit, at places a seed picks. */
-export function edits(source: string, random: (n: number) => number): Edit[] {
-	const all: Edit[] = [], words = [...source.matchAll(/[\w$]+/g)], marks = [...source.matchAll(/[)}\]>"'`]|<\/\w+>|\{\/\w+\}/g)], lines = [...source.matchAll(/\S.*$/gm)];
-	const pick = <T>(list: T[]): T | undefined => list[random(list.length || 1)];
+/**
+ * One of each kind of edit, at places a seed picks.
+ * @param {string} source
+ * @param {(n: number) => number} random
+ * @returns {Edit[]}
+ */
+export function edits(source, random) {
+	const /** @type {Edit[]} */ all = [], words = [...source.matchAll(/[\w$]+/g)], marks = [...source.matchAll(/[)}\]>"'`]|<\/\w+>|\{\/\w+\}/g)], lines = [...source.matchAll(/\S.*$/gm)];
+	const pick = /** @template T @returns {T | undefined} */ (/** @type {T[]} */ list) => list[random(list.length || 1)];
 	const line = pick(lines), word = pick(words), mark = pick(marks), at = pick(words), into = pick(lines);
 	if (line) { const from = line.index + 1 + random(line[0].length); all.push(['half a line', from, line.index + line[0].length, '']); }
 	if (word) { const end = word.index + word[0].length; all.push(['a dot', end, end, '.']); }
 	if (mark) all.push(['no closing', mark.index, mark.index + mark[0].length, '']);
 	if (at) all.push(['no name', at.index, at.index + at[0].length, '']);
-	if (into) { const [, text] = pick(TYPED)!; all.push(['a new line', into.index, into.index, text + '\n']); }
+	if (into) { const [, text] = /** @type {[string, string]} */ (pick(TYPED)); all.push(['a new line', into.index, into.index, text + '\n']); }
 	return all;
 }
-const key = (node: any, shift: number) => `${node.type} ${node.start + shift} ${node.end + shift}`;
-function nodes(root: any, each: (node: any) => void) {
-	const visit = (node: any) => {
+/** @type {(node: any, shift: number) => string} */
+const key = (node, shift) => `${node.type} ${node.start + shift} ${node.end + shift}`;
+/**
+ * @param {any} root
+ * @param {(node: any) => void} each
+ */
+function nodes(root, each) {
+	/** @type {(node: any) => void} */
+	const visit = (node) => {
 		if (typeof node !== 'object' || node === null) return;
 		if (Array.isArray(node)) return node.forEach(visit);
 		if (typeof node.type === 'string' && typeof node.start === 'number' && node.type !== 'Text') each(node);
@@ -36,9 +48,16 @@ function nodes(root: any, each: (node: any) => void) {
 	};
 	visit(root);
 }
-/** How many nodes the edit does not touch, and how many of those a tree still has. */
-export function kept(before: any, after: any, [, from, to, text]: Edit): [number, number] {
-	const has = new Set<string>();
+/**
+ * How many nodes the edit does not touch, and how many of those a tree still has.
+ * @param {any} before
+ * @param {any} after
+ * @param {Edit} options
+ * @returns {[number, number]}
+ */
+export function kept(before, after, [, from, to, text]) {
+	/** @type {Set<string>} */
+	const has = new Set();
 	if (after) nodes(after, (node) => has.add(key(node, 0)));
 	let all = 0, still = 0;
 	nodes(before, (node) => {
@@ -60,10 +79,11 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
 	if (unlike) process.exitCode = 1;
 	let agree = 0, given = 0, more = 0, fewer = 0;
 	let seed = 11;
-	const random = (n: number) => { seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff; return (seed >>> 8) % n; };
+	/** @type {(n: number) => number} */
+	const random = (n) => { seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff; return (seed >>> 8) % n; };
 	const [part, parts] = (process.env.PART ?? '0/1').split('/').map(Number), dirs = process.argv.slice(2), rounds = Number(process.env.ROUNDS ?? (dirs.length ? 1 : 20)), worst = process.env.WORST ? Number(process.env.WORST) : 0;
 	const sources = dirs.length ? components(dirs).filter((_, i) => i % parts === part).map((f) => readFileSync(f, 'utf8')) : CASES;
-	const sums = new Map<string, number[]>(), bad: [number, string][] = [];
+	const /** @type {Map<string, number[]>} */ sums = new Map(), /** @type {[number, string][]} */ bad = [];
 	for (const source of sources) {
 		const whole = read(source, { types: true });
 		if (whole.error) continue;
@@ -71,7 +91,8 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
 			const [name, from, to, text] = edit, broken = source.slice(0, from) + text + source.slice(to);
 			const ours = read(broken, { types: true, recover: true });
 			if (!ours.error) continue;
-			let theirs: any = null;
+			/** @type {any} */
+			let theirs = null;
 			try { theirs = svelte(broken, true); } catch {}
 			const [all, mine] = kept(whole.root, ours.root, edit), [, other] = kept(whole.root, theirs, edit);
 			if (theirs && mine > other) more++; else if (mine < other) fewer++;
