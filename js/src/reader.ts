@@ -1,3 +1,4 @@
+import type { Node } from './tree.ts';
 import { declared_twice } from './scopes.ts';
 
 export const R = {
@@ -24,6 +25,8 @@ export const R = {
 	feature: null as Fault | null,
 	refs: new Int32Array(1 << 12), refn: 0,
 	scopes: new Int32Array(1 << 10), scopen: 0, scope: 0,
+	// these hold nodes, so each parse has its own
+	nodes: [] as (Node | null)[], givers: [] as (Node | null)[], owners: [] as (Node | null)[],
 	/** Whether the source has line breaks other than `\n`: a comment ends at them, though no line is counted. */
 	odd_breaks: false,
 	line: 0, lines: [0] as number[], close_from: 0, close_at: -1,

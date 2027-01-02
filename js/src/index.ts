@@ -1,9 +1,9 @@
 import type { Node } from './tree.ts';
 import { type Comment, FAULT, type Fault, names, note, park_names, R, read_lines, reset_names, skip } from './reader.ts';
 import { exported_names, park_script, program, reset_script, TOP } from './script.ts';
-import { declared_twice, FUNCTION_SCOPE, MARKUP, open, resolve } from './scopes.ts';
+import { declared_twice, FUNCTION_SCOPE, MARKUP, open, owns, resolve } from './scopes.ts';
 import { stylesheet } from './style.ts';
-import { expressions, park_markup, reset_markup, speaks_typescript, template } from './markup.ts';
+import { facts, park_markup, reset_markup, speaks_typescript, template } from './markup.ts';
 
 export interface Options {
 	types?: boolean;
@@ -21,7 +21,12 @@ export interface Answer {
 	feature: Fault | null;
 	/** Names as they stand in the source: [position, name, scope, flags], and for each the entry that declares it or -1. */
 	refs: Int32Array; found: Int32Array; scopes: Int32Array; names: string[];
-	expressions: number[];
+	/** For each name its node, or null if the tree has none, and the node a declared or written one gets its value from. */
+	nodes: (Node | null)[]; givers: (Node | null)[];
+	/** For each scope the node that opened it, or null for a parenthesis and a script that is not there. */
+	owners: (Node | null)[];
+	/** What the expressions of markup hold, functions not looked into: [position, bits], sorted. One that is not listed holds nothing. */
+	facts: number[];
 }
 interface ScriptOptions extends Options { typescript?: boolean }
 
@@ -38,7 +43,7 @@ export function read(source: string, options: Options = {}): Answer {
 export function read_script(source: string, options: ScriptOptions = {}): Answer {
 	return run(source, options, () => options.typescript === true, () => {
 		const root: Node = { type: 'Program', start: 0, end: R.src.length, loc: undefined, body: [], sourceType: 'module' };
-		open(FUNCTION_SCOPE);
+		owns(open(FUNCTION_SCOPE), root);
 		return [root, () => {
 			if (skip('#!')) { while (R.pos < R.end && !/[\n\r\u2028\u2029]/.test(R.src[R.pos])) R.pos++; R.comments.push({ type: 'Line', value: R.src.slice(2, R.pos), start: 0, end: R.pos }); }
 			program(TOP, root.body);
@@ -68,6 +73,7 @@ function once(source: string, { types = false, loc = true, warn }: Options, know
 		R.fault = known;
 		R.feature = null;
 		R.comments = [] as Comment[];
+		R.nodes = []; R.givers = []; R.owners = [];
 		R.ts_on = typed(source);
 		R.tools = types;
 		R.recover = known !== null;
@@ -90,11 +96,14 @@ function once(source: string, { types = false, loc = true, warn }: Options, know
 		if (root.type === 'Program' && R.fault === null && !R.ts_on) {
 			for (const at of exported_names) if (found[at >> 2] === -1) { note('js_parse_error', R.refs[at], undefined, `Export '${names[R.refs[at + 1]]}' is not defined`); break; }
 		}
-		return { root, broken, error: R.fault, feature: R.feature, typescript: R.ts_on, refs: R.refs.slice(0, R.refn), found, scopes: R.scopes.slice(0, R.scopen * 2), names: names.slice(), expressions };
+		R.nodes.length = R.givers.length = R.refn >> 2;
+		R.owners.length = R.scopen;
+		return { root, broken, error: R.fault, feature: R.feature, typescript: R.ts_on, refs: R.refs.slice(0, R.refn), found, scopes: R.scopes.slice(0, R.scopen * 2), names: names.slice(), nodes: R.nodes, givers: R.givers, owners: R.owners, facts };
 	} finally {
 		R.src = R.value = '';
 		R.lines = [0];
 		R.comments = [];
+		R.nodes = []; R.givers = []; R.owners = [];
 		R.fault = null;
 		R.busy = false;
 		if (R.refs.length > 1 << 16) R.refs = new Int32Array(1 << 12);

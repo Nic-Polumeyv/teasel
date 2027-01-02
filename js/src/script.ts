@@ -7,14 +7,14 @@ import {
 	UNIQUE, VAR, VOID, WHILE, widen, WITH, YIELD
 } from './reader.ts';
 import {
-	becomes, BLOCK, BODY, CAUGHT, CAUGHT_NAME, close, CONSTS, declare, DECLARES, find, FUNCTION_SCOPE, FUNCTIONS, GROUP, IMPLIED, IMPORTS, LETS, MARKUP, open, PARAMS, READ, refer, VARS, waits, WRITE
+	becomes, BLOCK, BODY, CAUGHT, CAUGHT_NAME, CHANGES, close, CONSTS, declare, DECLARES, find, FUNCTION_SCOPE, FUNCTIONS, gives, GROUP, IMPLIED, IMPORTS, LETS, MARKUP, open, owns, PARAMS, READ, refer, stands, VARS, waits, WRITE
 } from './scopes.ts';
 
 const AWAITS = 1, IN_FUNCTION = 2, EACH = 4, MIDDLE = 8, NO_IN = 16, YIELDS = 32, SUPERS = 64, SUPER_CALLS = 128, TARGETS = 256, FIELD = 512, BREAKS = 1024, CONTINUES = 2048, ONE = 4096, AMBIENT = 8192, HERITAGE = 16384;
 export const TOP = AWAITS, EACH_HEAD = AWAITS | EACH;
 const ARROWS = SUPERS | SUPER_CALLS | TARGETS | FIELD, KEPT = AWAITS | IN_FUNCTION | YIELDS | ARROWS;
 
-export const HAS_AWAIT = 1, HAS_CALL = 2, HAS_MEMBER = 4, HAS_ASSIGNMENT = 8;
+export const HAS_AWAIT = 1, HAS_CALL = 2, HAS_MEMBER = 4, HAS_ASSIGNMENT = 8, PARENTHESIZED = 16, HAS_SPREAD = 32;
 
 const NONE: Node = { type: '', start: 0, end: 0 };
 const built = (type: string, start: number): Node => ({ type, start, end: R.last, loc: loc(start, R.last) });
@@ -37,7 +37,7 @@ function another(start: number): boolean {
 /** What stands for a name or an expression that is not there yet. */
 function hole(): Node { missing(); return Identifier(R.last, R.last, ''); }
 
-export const Identifier = (start: number, end: number, name: string): Node => ({ type: 'Identifier', start, end, loc: loc(start, end), name });
+export const Identifier = (start: number, end: number, name: string): Node => stands({ type: 'Identifier', start, end, loc: loc(start, end), name });
 const Literal = (start: number, end: number, value: unknown): Node => ({ type: 'Literal', start, end, loc: loc(start, end), value, raw: R.src.slice(start, end) });
 const Binary = (type: string, start: number, left: Node, operator: string, right: Node): Node => ({ type, start, end: R.last, loc: loc(start, R.last), left, operator, right });
 const Property = (start: number, method: boolean, shorthand: boolean, computed: boolean, key: Node, value: Node, kind = 'init'): Node => ({ type: 'Property', start, end: R.last, loc: loc(start, R.last), method, shorthand, computed, key, value, kind });
@@ -73,11 +73,20 @@ export function assign(ctx: number): Node {
 	if (op === EQ) {
 		target(left, WRITE, -1);
 	} else if (bare(left).type === 'Identifier') target(bare(left), READ | WRITE, -1);
-	else if (bare(left).type !== 'MemberExpression') complain('js_parse_error', start, start, 'Assigning to rvalue');
+	else if (bare(left).type === 'MemberExpression') changes(left);
+	else complain('js_parse_error', start, start, 'Assigning to rvalue');
 	R.has |= HAS_ASSIGNMENT;
 	next();
 	const right = assign(ctx);
-	return Binary('AssignmentExpression', start, left, TEXT[op], right);
+	return gives(left.start, left.end, Binary('AssignmentExpression', start, left, TEXT[op], right));
+}
+/** `a.b.c = d` changes what `a` holds. */
+export function changes(node: Node) {
+	const plain = (node: Node): Node => (node.type === 'TSInstantiationExpression' ? plain(node.expression) : bare(node) === node ? node : plain(bare(node)));
+	for (node = plain(node); node.type === 'MemberExpression';) node = plain(node.object);
+	if (node.type !== 'Identifier' || node.name === '') return;
+	const at = find(node.start);
+	if (at < R.refn && R.refs[at] === node.start) R.refs[at + 3] |= CHANGES;
 }
 const ENDS = new Set([RPAREN, RBRACK, RBRACE, COLON, COMMA, SEMI, EOF, QUESTION, IN, INSTANCEOF, DOT, QDOT, ARROW]);
 function yielded(ctx: number): Node {
@@ -102,7 +111,7 @@ function target(node: Node, flags: number, scope: number): Node {
 			if (node.name === 'eval' || node.name === 'arguments') complain('js_parse_error', node.start, undefined, `${scope === -1 ? 'Assigning to' : 'Binding'} ${node.name} in strict mode`);
 			becomes(node.start, flags, scope);
 			return node;
-		case 'MemberExpression': if (scope === -1) return node; break;
+		case 'MemberExpression': if (scope === -1) { changes(node); return node; } break;
 		case 'ArrayExpression': case 'ObjectExpression': {
 			if (R.cover >= node.start) R.cover = -1;
 			const array = node.type === 'ArrayExpression', items: (Node | null)[] = array ? node.elements : node.properties;
@@ -282,9 +291,10 @@ function generic(start: number, node: Node, params: Node): Node {
 function update(start: number, operator: string, prefix: boolean, argument: Node): Node {
 	const to = bare(argument);
 	if (to.type === 'Identifier') target(to, READ | WRITE, -1);
-	else if (to.type !== 'MemberExpression') complain('js_parse_error', prefix ? to.start : start, undefined, 'Assigning to rvalue');
+	else if (to.type === 'MemberExpression') changes(to);
+	else complain('js_parse_error', prefix ? to.start : start, undefined, 'Assigning to rvalue');
 	R.has |= HAS_ASSIGNMENT;
-	return { type: 'UpdateExpression', start, end: R.last, loc: loc(start, R.last), operator, prefix, argument };
+	return gives(to.start, to.end, { type: 'UpdateExpression', start, end: R.last, loc: loc(start, R.last), operator, prefix, argument });
 }
 
 function postfix(ctx: number, node: Node, start: number, calls: boolean): Node {
@@ -371,7 +381,9 @@ function list(ctx: number, closing: number): any[] {
 function spread(ctx: number): Node {
 	const start = R.ts;
 	next();
-	return Wrapped('SpreadElement', start, assign(ctx & KEPT));
+	const argument = assign(ctx & KEPT);
+	R.has |= HAS_SPREAD;
+	return Wrapped('SpreadElement', start, argument);
 }
 
 function primary(ctx: number): Node {
@@ -476,7 +488,6 @@ function construct(ctx: number): Node {
 	const args = R.tk === LPAREN ? list(ctx, RPAREN) : [];
 	const node: Node = { type: 'NewExpression', start, end: R.last, loc: loc(start, R.last), callee, arguments: args };
 	if (types !== null && types !== NONE) node.typeArguments = types;
-	R.has |= HAS_CALL;
 	return node;
 }
 
@@ -499,6 +510,7 @@ function imported_(ctx: number): Node {
 }
 
 function template(ctx: number, tagged = false, read = () => expression(ctx & KEPT)): Node {
+	if (tagged) R.has |= HAS_CALL;
 	const start = R.ts, quasis: Node[] = [], expressions: Node[] = [];
 	for (;;) {
 		const from = R.pos, value = read_chunk(tagged), to = R.pos, tail = R.src.charCodeAt(to) === 96;
@@ -579,8 +591,10 @@ function accesses(kind: string, value: Node): Node {
 }
 
 function parenthesized(ctx: number, start: number, called: number): Node {
-	const waited = R.waited, node = in_parentheses(ctx, start, called);
+	const { waited, has } = R, node = in_parentheses(ctx, start, called);
 	if (waited !== -1) R.waited = waited;
+	// its parameters' defaults are its own
+	if (node.type === 'ArrowFunctionExpression' && node.start === start) R.has = has;
 	return node;
 }
 function in_parentheses(ctx: number, start: number, called: number): Node {
@@ -629,7 +643,7 @@ function in_parentheses(ctx: number, start: number, called: number): Node {
 	}
 	close(scope);
 	if (must !== -1) unexpected(must);
-	if (called !== 0) return Call(start, Identifier(start, start + 5, 'async'), items, false, null);
+	if (called !== 0) return Call(start, (R.nodes[callee >> 2] = Identifier(start, start + 5, 'async')), items, false, null);
 	if (items.length === 0) { if (!R.mend || R.trying !== 0) unexpected(from); return Identifier(last, last, ''); }
 	if (comma !== -1) unexpected(comma);
 	R.group = to;
@@ -689,7 +703,7 @@ function returning(ctx: number, start: number, scope: number, items: Node[], is_
 		R.scopes[other.mine * 2 + 1] = GROUP;
 		return finish_arrow(start, scope, items, is_async, body, returns);
 	}
-	ahead = { colon: colon.ts, node: Func('ArrowFunctionExpression', other.from, null, false, other.params, body, null), end: hold() };
+	ahead = { colon: colon.ts, node: owns(other.mine, Func('ArrowFunctionExpression', other.from, null, false, other.params, body, null)), end: hold() };
 	token_of(colon);
 	R.scope = scope;
 	return null;
@@ -698,7 +712,7 @@ function finish_arrow(start: number, scope: number, items: Node[], is_async: boo
 	for (let i = 0; i < items.length; i++) items[i] = target(items[i], PARAM, scope);
 	close(scope);
 	simple(start, items, body);
-	return Func('ArrowFunctionExpression', start, null, is_async, items, body, returns);
+	return owns(scope, Func('ArrowFunctionExpression', start, null, is_async, items, body, returns));
 }
 
 function arrow(ctx: number, start: number, scope: number, items: Node[], is_async: boolean, returns: Node | null): Node {
@@ -708,14 +722,14 @@ function arrow(ctx: number, start: number, scope: number, items: Node[], is_asyn
 	const body = arrow_body(ctx, is_async);
 	close(scope);
 	simple(start, items, body);
-	return Func('ArrowFunctionExpression', start, null, is_async, items, body, returns);
+	return owns(scope, Func('ArrowFunctionExpression', start, null, is_async, items, body, returns));
 }
 function arrow_from(ctx: number, start: number, name: number, end: number): Node {
 	const scope = open(FUNCTION_SCOPE);
 	bind(start, name, PARAMS);
 	const param = Identifier(start, end, names[name]), body = arrow_body(ctx, false);
 	close(scope);
-	return Func('ArrowFunctionExpression', start, null, false, [param], body, null);
+	return owns(scope, Func('ArrowFunctionExpression', start, null, false, [param], body, null));
 }
 function arrow_of_one(ctx: number, start: number, is_async: boolean): Node {
 	const scope = open(FUNCTION_SCOPE);
@@ -724,7 +738,7 @@ function arrow_of_one(ctx: number, start: number, is_async: boolean): Node {
 	if (R.nl) unexpected();
 	const body = arrow_body(ctx, is_async);
 	close(scope);
-	return Func('ArrowFunctionExpression', start, null, is_async, [param], body, null);
+	return owns(scope, Func('ArrowFunctionExpression', start, null, is_async, [param], body, null));
 }
 function arrow_body(ctx: number, is_async: boolean): Node {
 	expect(ARROW);
@@ -768,12 +782,12 @@ function func(type: string, start: number, is_async: boolean, named = true, ambi
 			id = word();
 			const node = func_rest(type, start, id, is_async, generator, 0);
 			close(own);
-			return node;
+			return gives(id.start, id.end, owns(own, node));
 		}
 		id = word();
 	} else if ((R.tk !== LPAREN && !(R.ts_on && R.tk === LT)) || (type === 'FunctionDeclaration' && named)) unexpected();
 	const node = func_rest(type, start, id, is_async, generator, ambient, type === 'FunctionDeclaration' ? 'TSDeclareFunction' : '');
-	if (node.type !== 'TSDeclareFunction') return node;
+	if (node.type !== 'TSDeclareFunction') return id === null ? node : gives(id.start, id.end, node);
 	// only the signature with a body declares the name
 	R.refn = logged;
 	return only_types(start, node);
@@ -798,6 +812,7 @@ function func_rest(type: string, start: number, id: Node | null, is_async: boole
 	R.has = has;
 	R.waited = waited;
 	close(scope);
+	if (node.type === type) owns(scope, node);
 	if (typed !== null && R.tools) node.typeParameters = typed;
 	return node;
 }
@@ -1483,7 +1498,7 @@ function block(ctx: number, prologue: boolean, kind = BLOCK): Node {
 	const start = R.ts, scope = open(kind), body: Node[] = [];
 	listed(ctx, prologue, body);
 	close(scope);
-	return { type: 'BlockStatement', start, end: R.last, loc: loc(start, R.last), body };
+	return owns(scope, { type: 'BlockStatement', start, end: R.last, loc: loc(start, R.last), body });
 }
 function listed(ctx: number, prologue: boolean, body: Node[]) {
 	braced(() => {
@@ -1589,11 +1604,14 @@ function labeled(ctx: number, label: Node, top: boolean): Node {
 	const is_loop = R.tk === FOR || R.tk === WHILE || R.tk === DO ? 1 : 0, at = labels.length;
 	for (let i = at - 3; i >= R.labels_from && labels[i + 1] === start; i -= 3) { labels[i + 1] = R.ts; labels[i + 2] = is_loop; }
 	labels.push(id, R.ts, is_loop);
-	const body = statement(ctx | ONE, false, false);
-	labels.length = at;
 	// 1 is the scope of an instance's script
-	if (top && name === '$' && R.scope === 1 && body.expression?.type === 'AssignmentExpression') each_name(body.expression.left, (from, to) => { if (to[0] !== '$') R.refs[find(from) + 3] |= IMPLIED; });
-	return { type: 'LabeledStatement', start, end: R.last, loc: loc(start, R.last), body, label };
+	const reactive = top && name === '$' && R.scope === 1, scope = reactive ? open(BLOCK) : -1;
+	const body = statement(ctx | ONE, false, false);
+	if (reactive) close(scope);
+	labels.length = at;
+	if (reactive && body.expression?.type === 'AssignmentExpression') each_name(body.expression.left, (from, to) => { if (to[0] !== '$') R.refs[find(from) + 3] |= IMPLIED; });
+	const node: Node = { type: 'LabeledStatement', start, end: R.last, loc: loc(start, R.last), body, label };
+	return reactive ? owns(scope, node) : node;
 }
 function jump(ctx: number, kind: number): Node {
 	const start = R.ts, { labels } = R;
@@ -1636,7 +1654,7 @@ function loop(ctx: number): Node {
 		const node: Node = { type: of ? 'ForOfStatement' : 'ForInStatement', start, end: R.last, loc: loc(start, R.last) };
 		if (of) node.await = at !== -1;
 		node.left = init; node.right = right; node.body = body;
-		return node;
+		return gives(init.start, init.end, owns(scope, node));
 	}
 	settle();
 	if (at !== -1) unexpected(at);
@@ -1647,7 +1665,7 @@ function loop(ctx: number): Node {
 	expect(RPAREN);
 	const body = statement(inner, false, false);
 	close(scope);
-	return { type: 'ForStatement', start, end: R.last, loc: loc(start, R.last), init, test, update, body };
+	return owns(scope, { type: 'ForStatement', start, end: R.last, loc: loc(start, R.last), init, test, update, body });
 }
 function switch_(ctx: number): Node {
 	const start = R.ts, cases: Node[] = [];
@@ -1672,7 +1690,7 @@ function switch_(ctx: number): Node {
 		cases.push({ type: 'SwitchCase', start: from, end: R.last, loc: loc(from, R.last), consequent, test });
 	});
 	close(scope);
-	return { type: 'SwitchStatement', start, end: R.last, loc: loc(start, R.last), discriminant, cases };
+	return owns(scope, { type: 'SwitchStatement', start, end: R.last, loc: loc(start, R.last), discriminant, cases });
 }
 function try_(ctx: number): Node {
 	const start = R.ts;
@@ -1691,6 +1709,7 @@ function try_(ctx: number): Node {
 		const body = block(ctx, false, scope === -1 ? BLOCK : BODY);
 		if (scope !== -1) close(scope);
 		handler = { type: 'CatchClause', start: from, end: R.last, loc: loc(from, R.last), param, body };
+		if (param !== null) gives(param.start, param.end, owns(scope, handler));
 	}
 	const finalizer = eat(FINALLY) ? block(ctx, false) : null;
 	if (handler === null && finalizer === null) complain('js_parse_error', start, undefined, 'Missing catch or finally clause');
@@ -1737,6 +1756,8 @@ function class_(type: string, start: number, ctx: number, named: boolean, abstra
 	}
 	if (own !== -1) close(own);
 	const node: Node = { type, start, end: R.last, loc: loc(start, R.last), id, superClass, body };
+	if (own !== -1) owns(own, node);
+	if (id !== null) gives(id.start, id.end, node);
 	if (!R.tools) return node;
 	if (typed) node.typeParameters = typed;
 	if (superTypeParameters) node.superTypeParameters = superTypeParameters;
@@ -1845,7 +1866,7 @@ function static_block(start: number): Node {
 	listed(SUPERS | TARGETS | FIELD, false, body);
 	R.labels_from = from;
 	close(scope);
-	return { type: 'StaticBlock', start, end: R.last, loc: loc(start, R.last), body };
+	return owns(scope, { type: 'StaticBlock', start, end: R.last, loc: loc(start, R.last), body });
 }
 
 export function settle() { if (R.cover !== -1) { const at = R.cover; R.cover = -1; fault('js_parse_error', at, at, R.src[at] === '=' ? 'Shorthand property assignments are valid only in destructuring patterns' : 'Redefinition of __proto__ property'); } }
@@ -1868,7 +1889,7 @@ export function variables(ctx: number, kind: number, head = false): Node {
 		if (!taken && init === null && !(ctx & AMBIENT) && (kind === CONST || id.type !== 'Identifier')) missing();
 		const node: Node = { type: 'VariableDeclarator', start: from, end: R.last, loc: loc(from, R.last), id, init };
 		if (definite && R.tools) node.definite = true;
-		declarations.push(node);
+		declarations.push(gives(from, id.end, node));
 	} while (eat(COMMA));
 	if (!head) semicolon();
 	return { type: 'VariableDeclaration', start, end: R.last, loc: loc(start, R.last), declarations, kind: TEXT[kind] };
@@ -1947,6 +1968,7 @@ function finish_import(start: number, importKind: string, specifiers: Node[], go
 	semicolon();
 	if (!R.tools && (importKind === 'type' || (gone && specifiers.length === 0))) return erased(start);
 	const node: Node = { type: 'ImportDeclaration', start, end: R.last, loc: loc(start, R.last), specifiers, source, attributes };
+	gives(start, R.last, node);
 	if (R.ts_on && R.tools) { node.importKind = importKind; if (attributes.length === 0) node.attributes = undefined; }
 	return node;
 }
@@ -1984,7 +2006,7 @@ function import_equals(start: number, importKind: string, isExport: boolean): No
 		while (eat(DOT)) { const left = moduleReference, right = word(); moduleReference = { ...built('TSQualifiedName', from), left, right }; }
 	}
 	semicolon();
-	return { ...built('TSImportEqualsDeclaration', start), importKind, isExport, id, moduleReference };
+	return gives(id.start, id.end, { ...built('TSImportEqualsDeclaration', start), importKind, isExport, id, moduleReference });
 }
 
 function module_name(): Node {
@@ -2066,7 +2088,7 @@ function exports_(ctx: number, decorators: Node[] | null = null): Node {
 			if (typed) { if (exportKind === 'type') unexpected(); next(); }
 			const at = R.ts, name = R.name, usable = is_name(R.tk), local = module_name(), types = typed || exportKind === 'type';
 			if (types) gone = true;
-			else if (usable) { locals.push(R.refn); refer(at, name); } else if (wrong === -1) wrong = at;
+			else if (usable) { locals.push(R.refn); refer(at, name); stands(local); } else if (wrong === -1) wrong = at;
 			const named = eat(AS) ? module_name() : local.type === 'Literal' ? local : Identifier(at, local.end, local.name);
 			if (!types) exports_name(named.name ?? named.value, named.start);
 			if (!types || R.tools) specifiers.push({ type: 'ExportSpecifier', start: from, end: R.last, loc: loc(from, R.last), local, exported: named });

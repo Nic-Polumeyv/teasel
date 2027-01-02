@@ -1,3 +1,4 @@
+import type { Node } from './tree.ts';
 import { type Fault, names, R } from './reader.ts';
 
 // A name where it is read or written or declared: [position, name, scope, flags]. The reader meets names in the order
@@ -5,6 +6,8 @@ import { type Fault, names, R } from './reader.ts';
 export const READ = 1, WRITE = 2, DECLARES = 4, WAITS = 8;
 /** The `a` of `$: a = b`, which declares it if nothing else does. */
 export const IMPLIED = 1 << 7;
+/** The `a` of `a.b = c`, which is read, and what it holds is changed. */
+export const CHANGES = 1 << 8;
 export const LETS = 1 << 4, CONSTS = 2 << 4, VARS = 3 << 4, FUNCTIONS = 4 << 4, PARAMS = 5 << 4, IMPORTS = 6 << 4, BLOCKS = 7 << 4;
 // A scope: [parent, kind]. A parent's number is the lower. Every parenthesis opens one: if `=>` follows it is the
 // arrow's, and if not it declares nothing and no lookup sees it.
@@ -18,9 +21,11 @@ export function open(kind: number): number {
 	if (at === R.scopes.length) R.scopes = grown(R.scopes);
 	R.scopes[at] = R.scope;
 	R.scopes[at + 1] = kind;
+	R.owners[R.scopen] = null;
 	return (R.scope = R.scopen++);
 }
 export function close(scope: number) { R.scope = R.scopes[scope * 2]; }
+export function owns(scope: number, node: Node): Node { R.owners[scope] = node; return node; }
 
 /** The name 0 is no name: an `await`, or an entry that turned out to be none. */
 function log(position: number, name: number, scope: number, flags: number) {
@@ -28,6 +33,7 @@ function log(position: number, name: number, scope: number, flags: number) {
 	if (at === R.refs.length) R.refs = grown(R.refs);
 	const refs = R.refs;
 	refs[at] = position; refs[at + 1] = name; refs[at + 2] = scope; refs[at + 3] = flags;
+	R.nodes[at >> 2] = R.givers[at >> 2] = null;
 	R.refn = at + 4;
 }
 export const refer = (position: number, name: number) => log(position, name, R.scope, READ);
@@ -50,7 +56,21 @@ export function find(position: number, refs = R.refs, n = R.refn): number {
 export function becomes(position: number, flags: number, scope = -1) {
 	const at = find(position);
 	R.refs[at + 3] = flags;
+	R.givers[at >> 2] = null;
 	if (scope !== -1) R.refs[at + 2] = scope;
+}
+
+/** The node of the name that was logged last. */
+export function stands(node: Node): Node {
+	const at = R.refn - 4;
+	if (at >= 0 && R.refs[at] === node.start && R.nodes[at >> 2] === null) R.nodes[at >> 2] = node;
+	return node;
+}
+/** What the names declared or written between two places get their value from, if nothing in there gave them one. Parameters are left out: what owns their scope is their function. */
+export function gives(from: number, to: number, node: Node): Node {
+	const { refs, refn, givers } = R;
+	for (let i = find(from); i < refn && refs[i] < to; i += 4) if (refs[i + 3] & (DECLARES | WRITE) && (refs[i + 3] & 0x70) !== PARAMS && givers[i >> 2] === null) givers[i >> 2] = node;
+	return node;
 }
 
 const again = (start: number, value: string): Fault => ({ code: 'js_parse_error', start, end: start, value });

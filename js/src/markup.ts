@@ -2,8 +2,8 @@ import type { Node } from './tree.ts';
 import { CHILDREN } from './tree.ts';
 import { decode } from './entities.ts';
 import { AS, COMMA, comment_end, EOF, EQ, FAULT, fault, here, hold, is_space, line_end, loc, LPAREN, names, need, next, margin, note, number_at, put_back, R, RBRACE, RPAREN, skip, spaces, starts_word, TYPE, with_character, word_end } from './reader.ts';
-import { annotation_of_context, assign, bare, binding, EACH_HEAD, expression, is_cast, markup_after, parameters, program, settle, start_of, statements, TOP, type_parameters, variables } from './script.ts';
-import { becomes, BLOCKS, CONSTS, declare, DECLARES, find, FUNCTION_SCOPE, FUNCTIONS, MARKUP, open, READ, refer, WRITE } from './scopes.ts';
+import { annotation_of_context, assign, bare, binding, changes, EACH_HEAD, expression, is_cast, markup_after, parameters, PARENTHESIZED, program, settle, start_of, statements, TOP, type_parameters, variables } from './script.ts';
+import { becomes, BLOCKS, declare, DECLARES, find, FUNCTION_SCOPE, FUNCTIONS, gives, MARKUP, open, owns, READ, refer, stands, WRITE } from './scopes.ts';
 import { read_options } from './options.ts';
 import { style } from './style.ts';
 
@@ -13,16 +13,16 @@ let stack: Level[] = [];
 /** Where each bracket closes, kept so that broken code is not searched twice. */
 let brackets = new Map<number, number>();
 let auto_closed: { tag: string; reason: string; depth: number } | null = null;
-export let expressions: number[] = [];
+export let facts: number[] = [];
 let metas = new Set<string>();
 let warn: ((code: string, start: number, end: number, value: string) => void) | null = null;
 
 export function reset_markup(on_warning: typeof warn = null) {
-	stack = []; brackets = new Map(); metas = new Set(); auto_closed = null; expressions = []; warn = on_warning;
+	stack = []; brackets = new Map(); metas = new Set(); auto_closed = null; facts = []; warn = on_warning;
 }
 export function park_markup() {
-	const held = { stack, brackets, metas, auto_closed, expressions, warn };
-	return () => { ({ stack, brackets, metas, auto_closed, expressions, warn } = held); };
+	const held = { stack, brackets, metas, auto_closed, facts, warn };
+	return () => { ({ stack, brackets, metas, auto_closed, facts, warn } = held); };
 }
 
 function soft(code: string, start: number, end = start, value = '') {
@@ -34,7 +34,8 @@ function token() { R.te = R.pos; next(); }
 function until(text: string) { const i = R.src.indexOf(text, R.pos); return i === -1 || i > R.end ? R.end : i; }
 
 export function template(root: Node) {
-	enter(root, root.fragment.nodes, R.scope, R.scope);
+	owns(R.scope, root.fragment);
+	enter(root, root.fragment, R.scope, R.scope);
 	while (R.pos < R.end) {
 		const start = R.pos;
 		if (!R.recover) item(root);
@@ -73,11 +74,13 @@ function item(root: Node) {
 	}
 }
 function append(node: Node) { stack[stack.length - 1].into.push(node); }
-function enter(node: Node, into: Node[], outer: number, own = open(MARKUP), slots = outer) {
+/** Without a scope given, a fragment has one of its own. */
+function enter(node: Node, fragment: Node, outer: number, own = -1, slots = outer) {
+	if (own === -1) owns(own = open(MARKUP), fragment);
 	const above = stack[stack.length - 1], { type } = node;
 	const head = type === 'SvelteHead' || (type !== 'RegularElement' && type !== 'Component' && above?.head === true);
 	const shadow = above?.shadow === true || (type === 'RegularElement' && node.attributes.some((a: Node) => a.type === 'Attribute' && a.name === 'shadowrootmode'));
-	stack.push({ node, into, outer, own, slots, head, shadow });
+	stack.push({ node, into: fragment.nodes, outer, own, slots, head, shadow });
 	R.scope = own;
 }
 function leave(end: number) { const { node, outer } = stack.pop()!; node.end = end; R.scope = outer; }
@@ -165,15 +168,16 @@ function closed(open: number) {
 /** Where the last of them began, before any parenthesis. */
 let first = -1;
 function whole(read: () => Node): Node {
-	const from = R.comments.length, has = R.has;
+	const from = R.comments.length, had = R.has;
 	R.has = 0;
 	token();
 	first = R.ts;
 	const node = read();
 	settle();
 	attach(node, from);
-	expressions.push(start_of(node), R.has);
-	R.has = has;
+	const has = R.has | (start_of(node) === first ? 0 : PARENTHESIZED);
+	if (has !== 0) facts.push(bare(node).start, has);
+	R.has = had;
 	return node;
 }
 const whole_expression = () => whole(() => expression(TOP));
@@ -234,14 +238,15 @@ function special(start: number) {
 		append({ type: 'DebugTag', start, end: R.pos, identifiers });
 	} else if (skip('const')) {
 		require_space();
-		const id = context(CONSTS, '=');
+		const id = context(BLOCKS, '=');
 		if (R.tk !== EQ) fault('expected_token', R.ts, R.ts, '=');
 		R.pos = R.te;
 		spaces();
 		const init = guarded(start, whole_expression), end = R.last;
 		if (init.type === 'SequenceExpression' && init.start === first) soft('const_tag_invalid_expression', init.start, init.end);
 		closed(start);
-		append({ type: 'ConstTag', start, end: R.pos, declaration: { type: 'VariableDeclaration', start: start + 2, end: R.pos - 1, kind: 'const', declarations: [{ type: 'VariableDeclarator', start: id.start, end, id, init }] } });
+		const declarator = gives(id.start, id.end, { type: 'VariableDeclarator', start: id.start, end, id, init });
+		append({ type: 'ConstTag', start, end: R.pos, declaration: { type: 'VariableDeclaration', start: start + 2, end: R.pos - 1, kind: 'const', declarations: [declarator] } });
 	} else if (skip('render')) {
 		require_space();
 		const node = guarded(start, whole_expression);
@@ -260,7 +265,7 @@ function name_here(): { start: number; end: number; name: number } | null {
 	return { start, end, name };
 }
 const RESERVED = new Set('arguments await break case catch class const continue debugger default delete do else enum eval export extends false finally for function if implements import in instanceof interface let new null package private protected public return static super switch this throw true try typeof var void while with yield'.split(' '));
-const named = (at: { start: number; end: number; name: number }): Node => ({ type: 'Identifier', name: names[at.name], start: at.start, end: at.end, loc: { start: with_character(at.start), end: with_character(at.end) } });
+const named = (at: { start: number; end: number; name: number }): Node => stands({ type: 'Identifier', name: names[at.name], start: at.start, end: at.end, loc: { start: with_character(at.start), end: with_character(at.end) } });
 
 function require_space() {
 	if (!is_space(R.src.charCodeAt(R.pos)) || R.pos >= R.end) fault('expected_whitespace', R.pos);
@@ -282,7 +287,7 @@ function block(start: number) {
 		const node: Node = { type: 'IfBlock', start, end: -1, elseif: false, test: guarded(start, whole_expression), consequent: Fragment(), alternate: null };
 		closed(start);
 		append(node);
-		enter(node, node.consequent.nodes, outer);
+		enter(node, node.consequent, outer);
 	} else if (skip('each')) each(start);
 	else if (skip('await')) {
 		require_space();
@@ -294,27 +299,31 @@ function block(start: number) {
 			if (!here('}')) R.pos = from;
 			branch_head(start, node, which, outer);
 			append(node);
-			return enter(node, node[which].nodes, outer);
+			return enter(node, node[which], outer);
 		}
 		closed(start);
 		node.pending = Fragment();
 		append(node);
-		enter(node, node.pending.nodes, outer);
+		enter(node, node.pending, outer);
 	} else if (skip('key')) {
 		require_space();
 		const node: Node = { type: 'KeyBlock', start, end: -1, expression: guarded(start, whole_expression), fragment: Fragment() };
 		closed(start);
 		append(node);
-		enter(node, node.fragment.nodes, outer);
+		enter(node, node.fragment, outer);
 	} else if (skip('snippet')) snippet(start);
 	else fault('expected_block_type', R.pos);
 }
 function branch_head(start: number, node: Node, which: 'then' | 'catch', outer: number) {
 	R.scope = outer;
-	open(MARKUP);
+	const scope = open(MARKUP);
 	if (!skip('}')) {
 		require_space();
-		head(start, () => { node[which === 'then' ? 'value' : 'error'] = context(BLOCKS, '}'); });
+		head(start, () => {
+			const pattern = context(BLOCKS, '}');
+			node[which === 'then' ? 'value' : 'error'] = owns(scope, pattern);
+			gives(pattern.start, pattern.end, node);
+		});
 		closed(start);
 	}
 	node[which] = Fragment();
@@ -325,7 +334,7 @@ function snippet(start: number) {
 	if (found === null) soft('expected_identifier', R.pos);
 	else declare(found.start, found.name, FUNCTIONS);
 	const id = found === null ? { type: 'Identifier', start: R.pos, end: R.pos, name: '', loc: name_loc(R.pos, R.pos) } : named(found);
-	open(FUNCTION_SCOPE);
+	const scope = open(FUNCTION_SCOPE);
 	spaces();
 	let typeParams: string | undefined;
 	if (R.ts_on && here('<')) {
@@ -346,8 +355,8 @@ function snippet(start: number) {
 	for (const param of params) attach(param, comments);
 	closed(start);
 	const node: Node = { type: 'SnippetBlock', start, end: -1, expression: id, typeParams, parameters: params, body: Fragment() };
-	append(node);
-	enter(node, node.body.nodes, outer);
+	append(gives(id.start, id.end, owns(scope, node)));
+	enter(node, node.body, outer);
 }
 function each(start: number) {
 	require_space();
@@ -355,10 +364,12 @@ function each(start: number) {
 	const outer = R.scope;
 	node.expression = unfinished(guarded(start, () => whole(each_expression)), ['as']);
 	const scope = open(MARKUP);
+	owns(scope, node);
 	if (R.src.startsWith('as', R.ts) && R.tk !== EOF) head(start, () => {
 		R.pos = R.ts + 2;
 		require_space();
-		node.context = context(BLOCKS, '}');
+		const pattern = (node.context = context(BLOCKS, '}'));
+		gives(pattern.start, pattern.end, node);
 	});
 	if (R.tk === COMMA) head(start, () => {
 		R.pos = R.te;
@@ -366,6 +377,7 @@ function each(start: number) {
 		const index = name_here();
 		if (index === null) fault('expected_identifier', R.pos);
 		declare(index!.start, index!.name, BLOCKS);
+		gives(index!.start, index!.end, node);
 		node.index = names[index!.name];
 		token();
 		no_comment('}');
@@ -389,7 +401,7 @@ function each(start: number) {
 	}
 	closed(start);
 	append(node);
-	enter(node, node.body.nodes, outer, scope);
+	enter(node, node.body, outer, scope);
 }
 
 /**
@@ -407,14 +419,13 @@ function each_expression(): Node {
 		R.stop = -1;
 	} else if (!R.ts_on && R.tk === COMMA) {
 		// `{#each a, b as c}` is a sequence, `{#each a, i}` an index
-		const first = hold();
 		put_back(start);
 		R.trying++;
 		let list: Node | null = null;
 		try { list = expression(EACH_HEAD); } catch (error) { if (error !== FAULT) throw error; } finally { R.trying--; }
 		if (list !== null && R.tk === AS) return list;
-		R.refn = first.refn;
-		put_back(first);
+		put_back(start);
+		node = assign(EACH_HEAD);
 	}
 	return node;
 }
@@ -448,7 +459,7 @@ function clause(start: number) {
 		if (node[which]) fault('block_duplicate_clause', from, from, `{:${which}}`);
 		branch_head(start, node, which, level.outer);
 		stack.pop();
-		return enter(node, node[which].nodes, level.outer);
+		return enter(node, node[which], level.outer);
 	}
 	if (node.type !== 'IfBlock' && node.type !== 'EachBlock') return soft('block_invalid_continuation_placement', from);
 	const is_if = node.type === 'IfBlock', field = is_if ? 'alternate' : 'fallback';
@@ -459,13 +470,13 @@ function clause(start: number) {
 	node[field] = Fragment();
 	stack.pop();
 	R.scope = level.outer;
-	enter(node, node[field].nodes, level.outer);
+	enter(node, node[field], level.outer);
 	if (is_if && skip('if')) {
 		require_space();
 		const child: Node = { type: 'IfBlock', start, end: -1, elseif: true, test: guarded(start, whole_expression), consequent: Fragment(), alternate: null };
 		closed(start);
 		append(child);
-		enter(child, child.consequent.nodes, R.scope);
+		enter(child, child.consequent, R.scope);
 	} else need('}');
 }
 
@@ -554,6 +565,7 @@ function element(root: Node) {
 	const level = stack[stack.length - 1], outer = R.scope, logged = R.refn, calls = COMPONENTS.has(type);
 	if (type === 'Component') { const dot = name.indexOf('.'); refer(from, number_at(from, dot === -1 ? to : from + dot)); }
 	const scope = open(MARKUP);
+	owns(scope, node);
 	if (calls) R.scope = outer;
 	const seen = new Set<string>();
 	let slotted = false;
@@ -568,7 +580,7 @@ function element(root: Node) {
 	}
 	if (slotted) {
 		if (calls) {
-			for (let i = logged + (type === 'Component' ? 4 : 0); i < R.refn; i += 4) if (R.refs[i + 2] === outer) R.refs[i + 2] = scope;
+			for (let i = logged; i < R.refn; i += 4) if (R.refs[i + 2] === outer) R.refs[i + 2] = scope;
 			for (let i = scope + 1; i < R.scopen; i++) if (R.scopes[i * 2] === outer) R.scopes[i * 2] = scope;
 		}
 		if (COMPONENTS.has(level.node.type)) R.scopes[scope * 2] = level.slots;
@@ -587,6 +599,7 @@ function element(root: Node) {
 	if (alone || !ended) node.end = R.pos;
 	else if (name === 'textarea') {
 		node.end = R.end;
+		owns(open(MARKUP), node.fragment);
 		node.fragment.nodes = sequence((c) => c === 60 && textarea_end() !== -1, 'inside <textarea>').parts;
 		const close = textarea_end();
 		node.end = R.pos = close === -1 ? R.end : close;
@@ -596,8 +609,8 @@ function element(root: Node) {
 		R.pos = to;
 		if (!skip(close)) soft('expected_token', R.pos, R.pos, close);
 		node.end = R.pos;
-	} else if (calls) return enter(node, node.fragment.nodes, outer, scope, slotted ? scope : outer);
-	else return enter(node, node.fragment.nodes, outer);
+	} else if (calls) return enter(node, node.fragment, outer, scope, slotted ? scope : outer);
+	else return enter(node, node.fragment, outer);
 	R.scope = outer;
 }
 const METAS = new Map([['svelte:head', 'SvelteHead'], ['svelte:options', 'SvelteOptions'], ['svelte:window', 'SvelteWindow'], ['svelte:document', 'SvelteDocument'], ['svelte:body', 'SvelteBody'], ['svelte:element', 'SvelteElement'], ['svelte:component', 'SvelteComponent'], ['svelte:self', 'SvelteSelf'], ['svelte:fragment', 'SvelteFragment'], ['svelte:boundary', 'SvelteBoundary']]);
@@ -682,8 +695,8 @@ function attribute(scope: number): Node | null {
 			soft('attribute_empty_shorthand', start);
 			if (c !== '}') throw FAULT;
 		}
+		if (name !== null) refer(name.start, name.name);
 		const id = name === null ? { type: 'Identifier', name: '', start: R.pos, end: R.pos, loc: name_loc(R.pos, R.pos) } : named(name);
-		if (name !== null) { refer(name.start, name.name); expressions.push(name.start, 0); }
 		spaces();
 		need('}');
 		return Attribute(start, R.pos, id.name, id.loc, Tag(id.start, id.end, id));
@@ -736,10 +749,11 @@ function directive(type: string, start: number, end: number, to: number, full: s
 	}
 	if (expression === null && (type === 'BindDirective' || type === 'ClassDirective')) {
 		expression = { type: 'Identifier', start: from, end, name };
-		if (shorthand) refer(from, number_at(from, until));
+		if (shorthand) { refer(from, number_at(from, until)); stands(expression); }
 	}
-	if (type === 'BindDirective' && (shorthand || chunk?.type === 'ExpressionTag')) { const to = bare(expression!); if (to.type === 'Identifier' && to.name !== '') becomes(to.start, READ | WRITE); }
+	if (type === 'BindDirective' && (shorthand || chunk?.type === 'ExpressionTag')) { const to = bare(expression!); if (to.type === 'Identifier' && to.name !== '') becomes(to.start, READ | WRITE); else changes(to); }
 	const node: Node = { ...base, expression, modifiers };
+	if (type === 'BindDirective' || type === 'LetDirective') gives(start, end, node);
 	if (type === 'TransitionDirective') { node.intro = full[0] !== 'o'; node.outro = full[0] !== 'i'; }
 	return node;
 }
@@ -871,6 +885,7 @@ function script(root: Node, start: number) {
 	const end = R.end, scope = R.scope, body: Node[] = [], comments = R.comments.length;
 	const content: Node = { type: 'Program', start: from, end: to, loc: null, body, sourceType: 'module' };
 	R.scope = where === 'module' ? 0 : 1;
+	owns(R.scope, content);
 	R.end = to;
 	try { R.te = R.pos; program(TOP, body, start); } catch (error) {
 		if (error !== FAULT || !R.recover) throw error;

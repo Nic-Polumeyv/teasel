@@ -91,7 +91,7 @@ function check(source: string) {
 	if (unplaced) return say('lines or none', source, unplaced);
 	const leaner = differ(lean_loose.root, lean.root);
 	if (leaner) return say('strict and recovery, without types', source, leaner);
-	for (const key of ['refs', 'found', 'scopes', 'expressions'] as const) if (String(strict[key]) !== String(lean[key])) return say('types built or not', source, `${key} differ`);
+	for (const key of ['refs', 'found', 'scopes', 'facts'] as const) if (String(strict[key]) !== String(lean[key])) return say('types built or not', source, `${key} differ`);
 }
 
 // ---------- time ----------
