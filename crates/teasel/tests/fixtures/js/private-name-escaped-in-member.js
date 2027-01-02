@@ -1,1 +1,0 @@
-class A { #a; m() { this.#\u0061 } }

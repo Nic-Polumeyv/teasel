@@ -1,9 +1,0 @@
-{
-	"node": null,
-	"error": {
-		"code": "void_element_invalid_content",
-		"values": {},
-		"pos": 5,
-		"end": 5
-	}
-}

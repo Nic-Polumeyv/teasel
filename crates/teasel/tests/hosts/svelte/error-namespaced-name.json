@@ -1,9 +1,0 @@
-{
-	"node": null,
-	"error": {
-		"code": "tag_invalid_name",
-		"values": {},
-		"pos": 13,
-		"end": 16
-	}
-}

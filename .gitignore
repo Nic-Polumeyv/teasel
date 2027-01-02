@@ -1,8 +1,2 @@
-target/
 node_modules/
-/crates/teasel/tests/test262-parser-tests/
-*.node
-/crates/teasel/tests/TypeScript/
-/npm/dist/
-/target*/
-/crates/teasel/tests/svelte/
+/test/test262-parser-tests
