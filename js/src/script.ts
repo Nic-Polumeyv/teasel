@@ -1193,10 +1193,10 @@ function entity(): Node {
 let tried = new Set<number>();
 let functions = new Map<number, boolean>();
 let opened: number[] = [];
-export function reset_script() { tried = new Set(); functions = new Map(); opened = []; casts = new Map(); fixed = new Set(); commas = new Map(); grouped = new Map(); ahead = null; unasked = false; }
+export function reset_script() { tried = new Set(); functions = new Map(); opened = []; casts = new Map(); fixed = new Set(); commas = new Map(); grouped = new Map(); ahead = null; unasked = false; typed_at = -1; exported_names = []; }
 export function park_script() {
-	const held = { tried, functions, opened, casts, fixed, commas, grouped, ahead, unasked };
-	return () => { ({ tried, functions, opened, casts, fixed, commas, grouped, ahead, unasked } = held); };
+	const held = { tried, functions, opened, casts, fixed, commas, grouped, ahead, unasked, typed_at, exported, exported_names };
+	return () => { ({ tried, functions, opened, casts, fixed, commas, grouped, ahead, unasked, typed_at, exported, exported_names } = held); };
 }
 
 const after_type = (start: number) => R.tk === GT && R.ts > start;

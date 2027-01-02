@@ -145,5 +145,21 @@ for (const name in DEEP) for (const recover of [false, true]) { const { error } 
 	const { R } = await import('../src/reader.ts');
 	if (R.src !== '' || R.comments.length || R.lines.length !== 1 || R.value !== '' || R.fault !== null || R.busy) say('nothing is kept', '', JSON.stringify(R).slice(0, 200));
 }
+// A place kept from one text means something in the next only if something stands there too.
+{
+	const before = ['type A = 1;', 'interface A {}', 'declare let a;', 'function a(): void;', 'import type a from "a";', 'import { type a } from "a";', 'export type { a };', 'enum A {}', 'namespace A {}', '(a): b => c;', 'a ? (b) : c => d;', '(a, b) => c;', '<T>a;', 'a!;', '[a] = b;', '{a} ;', 'label: for (;;) break label;', 'class A { #a; b() { this.#a } }'];
+	const after = ['export let n = 1;', 'export default 1;', 'export default class {}', 'export { };', 'export function f() {}', 'let n = (a) => 1;', 'f(a, b);', '(a);', '[a] = b;', 'n: for (;;) {}', 'class B { c = 1 }'];
+	const at = (code: string, typed: boolean, place: number) => `<script${typed ? ' lang="ts"' : ''}>`.padEnd(place) + code + '</script>';
+	for (const typed of [false, true]) for (const next of after) {
+		const source = at(next, typed, 30);
+		read(' ');
+		const alone = JSON.stringify(read(source).root);
+		for (const first of before) for (let place = 18; place < 45; place++) {
+			read(at(first, true, place));
+			const found = JSON.stringify(read(source).root);
+			if (found !== alone) { say('nothing is kept', source, `after ${at(first, true, place)} it reads ${found.slice(0, 200)}`); break; }
+		}
+	}
+}
 console.log(wrong ? `${wrong} breaks` : 'every rule holds');
 if (wrong) process.exitCode = 1;
