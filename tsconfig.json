@@ -1,0 +1,21 @@
+{
+	"compilerOptions": {
+		"target": "es2022",
+		"module": "nodenext",
+		"strict": true,
+		"noEmit": true,
+		"skipLibCheck": true,
+		"types": [
+			"node"
+		],
+		"allowJs": true,
+		"checkJs": true
+	},
+	"include": [
+		"src",
+		"test"
+	],
+	"exclude": [
+		"test/test262-parser-tests"
+	]
+}

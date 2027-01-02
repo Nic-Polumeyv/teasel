@@ -1,9 +1,0 @@
-{
-	"node": null,
-	"error": {
-		"code": "render_tag_invalid_expression",
-		"values": {},
-		"pos": 39,
-		"end": 40
-	}
-}

@@ -1,2 +1,0 @@
-@dec abstract
-class A {}

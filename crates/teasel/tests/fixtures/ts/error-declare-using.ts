@@ -1,1 +1,0 @@
-declare using y: T;

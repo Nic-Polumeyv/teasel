@@ -1,0 +1,29 @@
+{
+	"name": "@teasel/parser",
+	"version": "0.1.1",
+	"private": true,
+	"description": "A Svelte parser: markup, JavaScript, TypeScript and CSS read in one go, with the scopes beside the tree.",
+	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/Nic-Polumeyv/teasel.git"
+	},
+	"type": "module",
+	"engines": {
+		"node": ">=22.18"
+	},
+	"exports": {
+		".": "./src/index.js",
+		"./package.json": "./package.json"
+	},
+	"scripts": {
+		"test": "node test/tree.js && node test/judge.js && node test/style.js && node --max-semi-space-size=128 test/rules.js && node test/log.js && node test/scopes.js && node test/typing.js && node test/script.js && node test/verdict.js",
+		"types": "tsc -p tsconfig.json"
+	},
+	"devDependencies": {
+		"@types/estree": "1.0.9",
+		"@types/node": "^26.0.0",
+		"svelte": "5.64.0",
+		"typescript": "7.0.2"
+	}
+}

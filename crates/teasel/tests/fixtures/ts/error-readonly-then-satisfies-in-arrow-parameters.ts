@@ -1,1 +1,0 @@
-(readonly satisfies X) => 1

@@ -6,204 +6,39 @@ on:
   pull_request:
   workflow_dispatch:
 
-# a pull request's runs replace each other; pushes to main run side by side, the publish job
-# serialized on its own group
+# a pull request's runs replace each other
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.number || github.sha }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
-    # the tested builds keep the writer's checks that shipped builds drop
-    env:
-      CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS: 'true'
-    steps:
-      - uses: actions/checkout@v7
-      # rust-toolchain.toml names the compiler; rustup warns that it will stop fetching it on first use
-      - run: rustup toolchain install --no-self-update
-      - run: rustup target add wasm32-unknown-unknown
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26
-      - run: npm install -g binaryen
-      - run: git clone --depth 1 https://github.com/tc39/test262-parser-tests crates/teasel/tests/test262-parser-tests
-      - run: git clone --depth 1 --filter=blob:none --sparse https://github.com/microsoft/TypeScript crates/teasel/tests/TypeScript && git -C crates/teasel/tests/TypeScript sparse-checkout set --no-cone '/tsc/testdata/tests/cases/conformance/**' '/tsc/testdata/baselines/reference/conformance/*.errors.txt'
-      - run: git clone --depth 1 --branch svelte@5.59.1 --filter=blob:none --sparse https://github.com/sveltejs/svelte crates/teasel/tests/svelte && git -C crates/teasel/tests/svelte sparse-checkout set --no-cone '/packages/svelte/tests/**/*.svelte'
-      - run: cargo test --release
-      - run: npm ci
-        working-directory: npm
-      - run: npm run build && npm run types && npm run build:wasm && npm run test && node scripts/check.ts ../crates/teasel/tests/test262-parser-tests/pass ../crates/teasel/tests/test262-parser-tests/pass-explicit ../crates/teasel/tests/fixtures && node --disallow-code-generation-from-strings scripts/check.ts ../crates/teasel/tests/test262-parser-tests/pass ../crates/teasel/tests/test262-parser-tests/pass-explicit ../crates/teasel/tests/fixtures
-        working-directory: npm
-      - run: node scripts/check.ts ../crates/teasel/tests/hosts/svelte && node --disallow-code-generation-from-strings scripts/check.ts ../crates/teasel/tests/hosts/svelte
-        working-directory: npm
-      # erasure against TypeScript's own emit; the version the gate reads is pinned here, apart from the package's
-      - run: npm install --no-save --prefix "$RUNNER_TEMP/tsc" typescript@6.0.3 && node scripts/erase.ts --tsc "$RUNNER_TEMP/tsc/node_modules/typescript" ../crates/teasel/tests/TypeScript/tsc/testdata/tests/cases/conformance
-        working-directory: npm
-
-  build:
-    needs: test
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-            glibc: '2.28'
-          - os: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-gnu
-            glibc: '2.28'
-          - os: macos-latest
-            target: aarch64-apple-darwin
-          - os: macos-26-intel
-            target: x86_64-apple-darwin
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-    runs-on: ${{ matrix.os }}
+        test: [tree, judge, style, rules, log, scopes, typing, script, verdict]
     steps:
       - uses: actions/checkout@v7
-      - run: rustup toolchain install --no-self-update
-      # the runner's pip installs outside a venv only through a workaround GitHub said it would remove
-      - if: matrix.glibc
-        run: python3 -m venv "$RUNNER_TEMP/zig" && "$RUNNER_TEMP/zig/bin/pip" install cargo-zigbuild==0.23.4 ziglang==0.16.0 && echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
       - uses: actions/setup-node@v7
         with:
           node-version: 26
+          cache: npm
       - run: npm ci
-        working-directory: npm
-      - run: npm run build -- --target ${{ matrix.target }} ${{ matrix.glibc && format('--glibc {0}', matrix.glibc) }}
-        working-directory: npm
-      - if: matrix.glibc
-        run: |
-          newest=$(objdump -T dist/*.node | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)
-          echo "$newest"
-          [ "$(printf '%s\n' "$newest" GLIBC_${{ matrix.glibc }} | sort -V | tail -1)" = GLIBC_${{ matrix.glibc }} ]
-        working-directory: npm
-      # a build that does not load warns and leaves the parse to WebAssembly
-      - run: node --input-type=commonjs -e "process.on('warning', () => process.exit(1)); require('@teasel/parser').parse('<script>let x</script>{x}')"
-        shell: bash
-        working-directory: npm
-      - uses: actions/upload-artifact@v7
-        with:
-          name: binding-${{ matrix.target }}
-          path: npm/dist/*.node
-          if-no-files-found: error
+      - if: matrix.test == 'script'
+        run: git clone --depth 1 https://github.com/tc39/test262-parser-tests test/test262-parser-tests
+      - run: node --max-semi-space-size=128 test/${{ matrix.test }}.js
 
-  wasm:
-    needs: test
+  types:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - run: rustup toolchain install --no-self-update
-      - run: rustup target add wasm32-unknown-unknown
       - uses: actions/setup-node@v7
         with:
           node-version: 26
-      - run: npm install -g binaryen
+          cache: npm
       - run: npm ci
-        working-directory: npm
-      - run: npm run build:wasm
-        working-directory: npm
-      # each require must parse and warn once, with the reason: the build missing, then an empty file that fails to dlopen
-      - run: |
-          npm run build:js
-          probe() { node --input-type=commonjs -e "let seen = false; process.on('warning', (w) => { if (w.code !== 'wasm_fallback' || !w.message.includes(process.argv[1])) process.exit(1); seen = true; }); process.on('exit', () => { if (!seen) process.exitCode = 1; }); require('@teasel/parser').parse('x')" "$1"; }
-          probe 'Cannot find module'
-          truncate -s 0 dist/teasel.linux-x64-gnu.node
-          probe 'too short'
-        working-directory: npm
-      - run: docker run --rm -v "$PWD:/p" -w /p node:26-alpine node --input-type=commonjs -e "process.on('warning', () => process.exit(1)); require('./dist/index.js').parse('x')"
-        working-directory: npm
-      - uses: actions/upload-artifact@v7
-        with:
-          name: wasm
-          path: npm/dist/teasel.wasm
-          if-no-files-found: error
-
-  changes:
-    runs-on: ubuntu-latest
-    outputs:
-      release: ${{ steps.diff.outputs.release }}
-      version: ${{ steps.diff.outputs.version }}
-    steps:
-      - uses: actions/checkout@v7
-      - id: diff
-        run: |
-          base='${{ github.event.pull_request.base.sha || github.event.before }}'
-          if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ] || ! git fetch --depth=1 origin "$base"; then
-            changed=all
-          else
-            changed=$(git diff --name-only "$base" HEAD)
-          fi
-          bumped=false
-          echo "$changed" | grep -qx Cargo.toml && bumped=true
-          [ '${{ github.event_name }}' = workflow_dispatch ] && bumped=true
-          version=$(jq -r .version npm/package.json)
-          release=false
-          if [ "$bumped" = true ] && [ '${{ github.ref }}' = refs/heads/main ] && ! curl -sf -o /dev/null "https://registry.npmjs.org/@teasel%2Fparser/$version"; then release=true; fi
-          printf 'release=%s\nversion=%s\n' "$release" "$version" >> "$GITHUB_OUTPUT"
-
-  version:
-    if: github.repository == 'Nic-Polumeyv/teasel' && github.ref == 'refs/heads/main' && github.event_name == 'push'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      pull-requests: write
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26
-      - run: node .github/version.js > "$RUNNER_TEMP/body.md"
-        env:
-          GH_TOKEN: ${{ github.token }}
-      - run: |
-          [ -s "$RUNNER_TEMP/body.md" ] || { echo "no changesets"; exit 0; }
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git checkout -B changeset-release/main
-          git add --all
-          git commit -m 'Version Packages'
-          git push --force origin changeset-release/main
-          number=$(gh pr list --head changeset-release/main --base main --state open --json number --jq '.[0].number')
-          if [ -n "$number" ]; then gh pr edit "$number" --title 'Version Packages' --body-file "$RUNNER_TEMP/body.md"
-          else gh pr create --head changeset-release/main --base main --title 'Version Packages' --body-file "$RUNNER_TEMP/body.md"; fi
-        env:
-          GH_TOKEN: ${{ github.token }}
-
-  publish:
-    needs: [changes, build, wasm]
-    if: github.repository == 'Nic-Polumeyv/teasel' && needs.changes.outputs.release == 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      id-token: write
-    concurrency:
-      group: release
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26
-      - run: npm ci
-        working-directory: npm
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: binding-*
-          path: npm/artifacts
-      - uses: actions/download-artifact@v8
-        with:
-          name: wasm
-          path: npm/dist
-      - run: cp README.md npm/README.md
-      - run: npm run build:js && node scripts/release.ts
-        working-directory: npm
-      - run: |
-          tag="v${{ needs.changes.outputs.version }}"
-          git ls-remote --exit-code --tags origin "$tag" || { git tag "$tag" && git push origin "$tag"; }
-          gh release view "$tag" || gh release create "$tag" --title "$tag" --generate-notes
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - run: npm run types
