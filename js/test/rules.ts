@@ -1,0 +1,113 @@
+// node test/rules.ts [DIR...]: what must hold for any text, so the inputs are the cases cut, doubled, swapped and nested
+import { readFileSync } from 'node:fs';
+import { CASES, components, differ } from './judge.ts';
+import { damage } from './damage.ts';
+import { type Answer, read } from '../src/index.ts';
+
+let wrong = 0;
+const say = (rule: string, source: string, what: string) => { if (++wrong <= 30) console.log(`${rule}: ${JSON.stringify(source.length > 160 ? source.slice(0, 160) + '…' : source)}\n    ${what}`); };
+
+// ---------- types out of a tree ----------
+const TYPES = ['typeAnnotation', 'typeParameters', 'typeArguments', 'returnType', 'importKind', 'exportKind'];
+function strip(node: any): any {
+	if (typeof node !== 'object' || node === null || node instanceof RegExp) return node;
+	if (Array.isArray(node)) return node.map(strip);
+	if (/^TS(As|Satisfies|NonNull)Expression$/.test(node.type)) return strip(node.expression);
+	if (/^TS(Interface|TypeAlias)Declaration$/.test(node.type) || (node.type === 'ImportDeclaration' && (node.importKind === 'type' || (node.specifiers.length > 0 && node.specifiers.every((s: any) => s.importKind === 'type'))))) {
+		const { start, end, loc, leadingComments, trailingComments } = node;
+		return { type: 'EmptyStatement', start, end, loc, leadingComments, trailingComments };
+	}
+	const out: any = {};
+	for (const key in node) if (!TYPES.includes(key)) out[key] = strip(node[key]);
+	if (node.type === 'ImportDeclaration') out.specifiers = node.specifiers.filter((s: any) => s.importKind !== 'type').map(strip);
+	if (node.type === 'ImportDeclaration' || node.type === 'ExportNamedDeclaration') out.attributes ??= [];
+	if (node.type === 'CallExpression') out.optional ??= false;
+	else if (node.type !== 'MemberExpression') delete out.optional;
+	return out;
+}
+const without_list = ({ comments, ...root }: any) => root;
+const spelled = (e: Answer['error']) => (e === null ? 'nothing' : `${e.code} ${e.value} at ${e.start}`);
+
+function spans(node: any, from: number, to: number): string | null {
+	if (typeof node !== 'object' || node === null) return null;
+	if (Array.isArray(node)) { for (const one of node) { const bad = spans(one, from, to); if (bad) return bad; } return null; }
+	const placed = typeof node.start === 'number' && typeof node.type === 'string';
+	if (placed && !(node.start >= 0 && node.end >= node.start && node.end <= to)) return `${node.type} is ${node.start} to ${node.end} in a source of ${to}`;
+	for (const key in node) { if (key === 'loc' || key === 'name_loc' || key === 'comments' || /Comments$/.test(key)) continue; const bad = spans(node[key], from, to); if (bad) return bad; }
+	return null;
+}
+
+function check(source: string) {
+	let strict: Answer, loose: Answer, lean: Answer, lean_loose: Answer;
+	try {
+		strict = read(source, { types: true });
+		loose = read(source, { types: true, recover: true });
+		lean = read(source);
+		lean_loose = read(source, { recover: true });
+	} catch (error: any) { return say('a crash', source, error.stack?.split('\n').slice(0, 4).join(' ') ?? String(error)); }
+	if (spelled(strict.error) !== spelled(loose.error)) return say('strict and recovery', source, `${spelled(strict.error)}, and recovering ${spelled(loose.error)}`);
+	if (spelled(strict.error) !== spelled(lean.error)) return say('types built or not', source, `${spelled(strict.error)}, and without types ${spelled(lean.error)}`);
+	if (strict.error !== null && !(strict.error.start >= 0 && strict.error.end <= source.length)) return say('an error has a place', source, spelled(strict.error));
+	const bad = spans(loose.root, 0, source.length);
+	if (bad) return say('a node has a place', source, bad);
+	for (let i = 4; i < loose.refs.length; i += 4) if (loose.refs[i] < loose.refs[i - 4]) return say('the log is in order', source, `entry ${i / 4}`);
+	if (strict.error !== null) return;
+	const same = differ(loose.root, strict.root);
+	if (same) return say('strict and recovery', source, same);
+	const types = differ(without_list(lean.root), without_list(strip(strict.root)));
+	if (types) return say('types built or not', source, types);
+	const leaner = differ(lean_loose.root, lean.root);
+	if (leaner) return say('strict and recovery, without types', source, leaner);
+	for (const key of ['refs', 'found', 'scopes', 'expressions'] as const) if (String(strict[key]) !== String(lean[key])) return say('types built or not', source, `${key} differ`);
+}
+
+// ---------- time ----------
+const inside = (s: string) => `<script lang="ts"></script>{${s}}`;
+const script = (s: string) => `<script lang="ts">${s}</script>`;
+const nested = (f: (s: string) => string, n: number) => { let s = 'x'; while (n--) s = f(s); return s; };
+const DEEP: Record<string, (n: number) => string> = {
+	'((x))': (n) => inside(nested((s) => `(${s})`, n)), '[[x]]': (n) => inside(nested((s) => `[${s}]`, n)), '({a:x})': (n) => inside(nested((s) => `({a:${s}})`, n)), 'f(x)': (n) => inside(nested((s) => `f(${s})`, n)), '`${x}`': (n) => inside(nested((s) => '`${' + s + '}`', n)),
+	'a?(x):b': (n) => inside(nested((s) => `a?(${s}):b`, n)), 'a?(b):c=>(x)': (n) => inside(nested((s) => `a?(b):c=>(${s})`, n)), 'a?(b):c=>x:d': (n) => inside(nested((s) => `a?(b):c=>(${s}):d`, n)), 'a?(b):(c)=>d=>(x)': (n) => inside(nested((s) => `a?(b):(c)=>d=>(${s})`, n)), 'a?(b:T):R=>x:c': (n) => inside(nested((s) => `a?(b:T):R=>(${s}):c`, n)),
+	'(a=x)=>1': (n) => inside(nested((s) => `(a=${s})=>1`, n)), '[x]=1': (n) => inside(nested((s) => `[a=${s}]=1`, n)), 'async(x)': (n) => inside(nested((s) => `async(${s})`, n)), 'f<T>(x)': (n) => inside(nested((s) => `f<T>(${s})`, n)), 'a<b(x)': (n) => inside(nested((s) => `a<b(${s})`, n)), 'a<a<a': (n) => inside('a<'.repeat(n) + 'x'),
+	'((T))': (n) => script(`let a:${'('.repeat(n)}T${')'.repeat(n)}`), '(a:T)=>U': (n) => script(`let a:${nested((s) => `(a:${s})=>T`, n)}`), '({a=x as T})=>U': (n) => script(`let a:${nested((s) => `({a=x as ${s}})=>T`, n)}`), 'A<A<T>>': (n) => script(`let a:${nested((s) => `A<${s}>`, n)}`),
+	'a=>{x}': (n) => script(nested((s) => `a=>{${s}}`, n)), 'if(a){x}': (n) => script(nested((s) => `if(a){${s}}`, n))
+};
+const LONG: Record<string, (n: number) => string> = {
+	'<p>': (n) => '<p><b>'.repeat(n), '</p>': (n) => '<b>' + '</p>'.repeat(n), '{': (n) => '{'.repeat(n), '{a b': (n) => '{a b '.repeat(n), '{"': (n) => '{"'.repeat(n), '{#each': (n) => '{#each a as b}'.repeat(n), '{/each}': (n) => '{/each}'.repeat(n), '<!--': (n) => '<!--'.repeat(n), '<a ': (n) => '<a '.repeat(n), '<a {': (n) => '<a {'.repeat(n), '<script': (n) => '<script '.repeat(n), '<script lang': (n) => '<script lang='.repeat(n), '&': (n) => '&am'.repeat(n), '/* a */': (n) => '{' + '/* a */'.repeat(n) + 'a}', '{// ': (n) => '{// '.repeat(n), '{\'': (n) => "{'a".repeat(n), '<p //': (n) => '<p // a '.repeat(n), '/* ': (n) => '{/* '.repeat(n), 'a/b': (n) => `{${'a '.repeat(n)}}`,
+	'names': (n) => `<script>let ${Array.from({ length: n }, (_, i) => 'n' + i).join(',')}</script>`, 'colliding names': (n) => `<script>let ${Array.from({ length: n }, (_, i) => i.toString(2).padStart(15, '0').replace(/0/g, 'Aa').replace(/1/g, 'BB')).join(',')}</script>`, 'a.b.c': (n) => `{a${'.b'.repeat(n)}}`, 'a+b+c': (n) => `{a${'+b'.repeat(n)}}`
+};
+// Read over once more at each level, so the time is the depth times the length. Nobody nests these.
+const SLOW = new Set(['a?(b):(c)=>d=>(x)', '({a=x as T})=>U']);
+function grows(name: string, make: (n: number) => string, sizes: number[]) {
+	for (const recover of [false, true]) {
+		const times = sizes.map((n) => { const source = make(n); let best = Infinity; for (let i = 0; i < 9; i++) { const t = performance.now(); read(source, { types: true, recover }); best = Math.min(best, performance.now() - t); } return best; });
+		// four times the input: 4 is linear, 16 is its square. Needs --max-semi-space-size=128, or it times the collector
+		if (times[1] > 8 && times[1] > times[0] * (SLOW.has(name) ? 30 : 10)) say('linear time', name, `${sizes.join(' and ')}${recover ? ', recovering' : ''}: ${times.map((t) => t.toFixed(1)).join(' and ')} ms`);
+	}
+}
+
+const t0 = performance.now(), damaged = damage(7);
+for (const source of CASES) check(source);
+const rounds = Number(process.env.ROUNDS ?? 300);
+let tried = 0, read_ = 0;
+for (const source of CASES) for (let i = 0; i < rounds; i++) { const text = damaged(source); check(text); tried++; if (read(text).error === null) read_++; }
+for (const file of components(process.argv.slice(2))) { const source = readFileSync(file, 'utf8'); check(source); tried++; if (source.length < 20000) for (let i = 0; i < 3; i++) { check(damaged(source)); tried++; } }
+console.log(`rules: ${tried} damaged or real inputs (${read_} damaged ones still valid), ${wrong} breaks, ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+
+for (const name in DEEP) { try { read(DEEP[name](20), { types: true }); grows(name, DEEP[name], SLOW.has(name) ? [30, 120] : [60, 240]); } catch (e: any) { say('a crash', name, String(e.stack).slice(0, 200)); } }
+for (const name in LONG) grows(name, LONG[name], [8000, 32000]);
+for (const name in DEEP) for (const recover of [false, true]) { const { error } = read(DEEP[name](100000), { types: true, recover }); if (error === null && !name.startsWith('a<a')) say('too deep is an error', name, 'read'); else if (error && error.code !== 'nesting_depth' && error.code !== 'outside') say('too deep is an error', name, spelled(error)); }
+
+// ---------- a parse inside a parse, and nothing kept ----------
+{
+	const outer = '<script lang="ts">let n: number = 1;</script><ul><li>{n}<li>{(a) => a + n}</ul>{#each n as q (q)}{q}{/each}';
+	const plain = read(outer, { types: true });
+	let calls = 0;
+	const held = read(outer, { types: true, warn: () => { calls++; read('<script>let other = (z) => z;</script>{other}{#each other as o}{o}{/each}', { recover: true }); read('{broken', {}); } });
+	const found = differ(held.root, plain.root) ?? (String(held.refs) === String(plain.refs) && String(held.found) === String(plain.found) && String(held.names) === String(plain.names) ? null : 'the log');
+	if (calls === 0 || found) say('a parse inside a parse', outer, `${calls} calls, ${found}`);
+	const { R } = await import('../src/reader.ts');
+	if (R.src !== '' || R.comments.length || R.lines.length !== 1 || R.value !== '' || R.fault !== null || R.busy) say('nothing is kept', '', JSON.stringify(R).slice(0, 200));
+}
+console.log(wrong ? `${wrong} breaks` : 'every rule holds');
+if (wrong) process.exitCode = 1;
